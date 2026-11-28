@@ -1,7 +1,7 @@
 ---
 id: "2026-11-28_cip0042-phase0-gpy-fixtures"
 title: "GPy reference fixtures for mean functions"
-status: "Ready"
+status: "Completed"
 priority: "High"
 created: "2026-11-28"
 last_updated: "2026-11-28"
@@ -25,9 +25,9 @@ Generate deterministic GPy reference fixtures for `GPRegression` with `Constant`
 
 ## Acceptance Criteria
 
-- [ ] `scripts/gen_mean_fixtures.py` runs against the local GPy checkout with fixed seeds and regenerates identical fixtures
-- [ ] A README beside the fixtures records the GPy commit used
-- [ ] Fixtures cover Constant, Linear, Additive and a multi-output case
+- [x] `scripts/gen_mean_fixtures.py` runs against the local GPy checkout with fixed seeds and regenerates identical fixtures
+- [x] A README beside the fixtures records the GPy commit used
+- [x] Fixtures cover Constant, Linear, Additive and a multi-output case
 
 ## Implementation Notes
 
@@ -42,3 +42,9 @@ Fixtures live under `testdata/mean/` as dense CSV plus `.model`-style parameter 
 ### 2026-11-28
 
 Task created from the accepted CIP-0042.
+
+### 2026-11-28 (later)
+
+Delivered `scripts/gen_mean_fixtures.py` and `testdata/mean/` (five cases: constant, linear, additive; 1-3 inputs, 1-2 outputs). Regeneration is byte-identical. The GPy checkout at `/private/tmp/gpy_main` is not a git repository, so the commit is recorded as `unknown`; the GPy version (1.15.0) is recorded. Run with `PYTHONPATH=/private/tmp/gpy_main .venv-gpy/bin/python scripts/gen_mean_fixtures.py` (the venv holds numpy, scipy, paramz, six, decorator and is not committed).
+
+Finding for Phase 1 paths: GPy's flat parameter names put the mapping under `mapping`, for example `GP_regression.mapping.linmap.A` and `GP_regression.mapping.constmap.C`; an `Additive` exposes both children under `mapping`. CIP-0042 D5 says `constmap.C`; GPc paths should be `mapping.constmap.C` to match.

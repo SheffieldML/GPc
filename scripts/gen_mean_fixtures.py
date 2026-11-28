@@ -167,6 +167,72 @@ def _sparse_case(outdir: str, name: str, kind: str, q: int, d: int, num_inducing
     dump("optimised")
 
 
+def _svgp_case(outdir: str, name: str, kind: str, q: int, d: int, num_inducing: int):
+    """GPy SVGP (Gaussian likelihood, fixed Z, random q(u)) with a mean function: full batch and a minibatch."""
+    from GPy.util import choleskies
+
+    rng = np.random.default_rng(SEED + zlib.crc32(name.encode()) % 100000)
+    X, Y, Xs = _data(q, d, rng)
+    mean = _build_mean(kind, q, d, rng)
+    Z = X[:: N // num_inducing][:num_inducing].copy()
+    kern = GPy.kern.RBF(q, variance=1.3, lengthscale=0.8)
+    m = GPy.core.SVGP(X, Y, Z, kern, GPy.likelihoods.Gaussian(variance=0.05), mean_function=mean)
+    m.Z.fix()
+    qm = 0.5 * rng.normal(size=(num_inducing, d))
+    Ls = np.zeros((d, num_inducing, num_inducing))
+    for j in range(d):
+        Ls[j] = np.tril(0.2 * rng.normal(size=(num_inducing, num_inducing)), -1)
+        Ls[j][np.diag_indices(num_inducing)] = rng.uniform(0.5, 1.0, size=num_inducing)
+    m.q_u_mean[:] = qm
+    m.q_u_chol[:] = choleskies.triang_to_flat(Ls)
+
+    cdir = os.path.join(outdir, name)
+    os.makedirs(cdir, exist_ok=True)
+    _write(os.path.join(cdir, "X.csv"), X)
+    _write(os.path.join(cdir, "Y.csv"), Y)
+    _write(os.path.join(cdir, "Xtest.csv"), Xs)
+    _write(os.path.join(cdir, "Z.csv"), Z)
+    _write(os.path.join(cdir, "q_u_mean.csv"), qm)
+    _write(os.path.join(cdir, "q_u_chol.csv"), Ls.reshape(d * num_inducing, num_inducing),
+           header="d stacked lower Cholesky factors, each M x M")
+    _write(os.path.join(cdir, "mean_at_Z.csv"), mean.f(Z))
+
+    batch = np.array([1, 4, 5, 9, 12, 17, 22, 28])
+    _write(os.path.join(cdir, "batch.csv"), batch[None, :].astype(float))
+
+    def dump(tag: str, rows):
+        m.set_data(X[rows], Y[rows])
+        m._trigger_params_changed()
+        names = m.parameter_names_flat(include_fixed=True)
+        p0 = m.param_array.copy()
+        gpy_grad = m.gradient.copy()
+        keep = [i for i, n in enumerate(names) if "inducing" not in n and "q_u" not in n]
+        fd = {}
+        for idx in keep:
+            h = 1e-6 * (1.0 + abs(p0[idx]))
+            m.param_array[idx] = p0[idx] + h
+            m._trigger_params_changed()
+            lp = np.asarray(m.log_likelihood()).item()
+            m.param_array[idx] = p0[idx] - h
+            m._trigger_params_changed()
+            lm = np.asarray(m.log_likelihood()).item()
+            m.param_array[idx] = p0[idx]
+            m._trigger_params_changed()
+            fd[idx] = (lp - lm) / (2 * h)
+        with open(os.path.join(cdir, f"params_{tag}.csv"), "w") as f:
+            f.write("name,value,gradient,gpy_reported_gradient\n")
+            for i in keep:
+                f.write(f"{names[i]},{p0[i]:.17g},{fd[i]:.17g},{gpy_grad[i]:.17g}\n")
+        with open(os.path.join(cdir, f"loglik_{tag}.csv"), "w") as f:
+            f.write(f"{np.asarray(m.log_likelihood()).item():.17g}\n")
+
+    dump("full", np.arange(N))
+    dump("batch", batch)
+    mu, var = m.predict_noiseless(Xs)
+    _write(os.path.join(cdir, "predict_noiseless.csv"), np.hstack([mu, var]),
+           header="latent mean (D cols), latent variance (D cols)")
+
+
 def _mapping_case(outdir: str, name: str, build, q: int, d: int, n: int = 15):
     """Forward values and gradients of a mapping for a fixed upstream gradient (no GP involved)."""
     rng = np.random.default_rng(SEED + zlib.crc32(name.encode()) % 100000)
@@ -237,6 +303,8 @@ def main() -> int:
     _mapping_cases(outdir)
     _sparse_case(outdir, "sparse_linear_1d", "linear", 1, 1, 4)
     _sparse_case(outdir, "sparse_additive_2d_2out", "additive", 2, 2, 8)
+    _svgp_case(outdir, "svgp_linear_1d", "linear", 1, 1, 4)
+    _svgp_case(outdir, "svgp_additive_2d_2out", "additive", 2, 2, 6)
 
     commit = "unknown"
     try:

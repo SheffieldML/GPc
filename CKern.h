@@ -1852,6 +1852,12 @@ class CReluKern: public CKern {
   double getParam(unsigned int paramNum) const;
   void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
   void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  void inducingGradX(CMatrix& gX, const CMatrix& Z, const CMatrix& X,
+                     const CMatrix& gKuf, const CMatrix* KufCached = 0) const;
+  void inducingGradZ(CMatrix& gZ, const CMatrix& Z, const CMatrix& X,
+                     const CMatrix& gKuu, const CMatrix& gKuf,
+                     const CMatrix* KuuCached = 0,
+                     const CMatrix* KufCached = 0) const;
   double getWhite() const;
   double computeElement(const CMatrix& X1, unsigned int index1,
                         const CMatrix& X2, unsigned int index2) const;
@@ -1896,6 +1902,12 @@ class CReluardKern: public CArdKern {
   double getParam(unsigned int paramNum) const;
   void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
   void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  void inducingGradX(CMatrix& gX, const CMatrix& Z, const CMatrix& X,
+                     const CMatrix& gKuf, const CMatrix* KufCached = 0) const;
+  void inducingGradZ(CMatrix& gZ, const CMatrix& Z, const CMatrix& X,
+                     const CMatrix& gKuu, const CMatrix& gKuf,
+                     const CMatrix* KuuCached = 0,
+                     const CMatrix* KufCached = 0) const;
   double getWhite() const;
   double computeElement(const CMatrix& X1, unsigned int index1,
                         const CMatrix& X2, unsigned int index2) const;

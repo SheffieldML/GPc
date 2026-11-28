@@ -85,7 +85,19 @@ void oracleInducingGradZ(CMatrix& gZ, const CKern& kern, const CMatrix& Z, const
 // CIP-003F A2: batched inducingGradX equals the default per-datum getGradX loop,
 // to 1e-12 relative, with and without a cached K_uf; and inducingGradZ for
 // kernels that gained an override (MLP family) equals the per-inducing oracle.
-void compareGradX(const CKern& kern, const string& label, bool useCache)
+// mode: 0 generic; 1 some X rows equal Z rows (theta = 0 for dot-product kernels);
+// 2 some X rows are reflections of Z rows (theta near pi when the bias is small).
+void imposeSpecial(CMatrix& X, const CMatrix& Z, int mode)
+{
+  if(mode == 0)
+    return;
+  const unsigned int n = min(X.getRows(), Z.getRows());
+  for(unsigned int i = 0; i < n; i += 2)
+    for(unsigned int q = 0; q < X.getCols(); q++)
+      X.setVal(mode == 1 ? Z.getVal(i, q) : -Z.getVal(i, q), i, q);
+}
+
+void compareGradX(const CKern& kern, const string& label, bool useCache, int mode = 0)
 {
   const unsigned int M = 6;
   const unsigned int N = 9;
@@ -94,6 +106,7 @@ void compareGradX(const CKern& kern, const string& label, bool useCache)
   CMatrix X(N, Q);
   fillRand(Z, 1.0);
   fillRand(X, 0.6);
+  imposeSpecial(X, Z, mode);
   CMatrix gKuf(M, N);
   fillRand(gKuf, 0.25);
   CMatrix gBulk(N, Q), gOracle(N, Q);
@@ -110,14 +123,14 @@ void compareGradX(const CKern& kern, const string& label, bool useCache)
   for(unsigned int i = 0; i < N; i++)
     for(unsigned int q = 0; q < Q; q++)
       expectNear(gBulk.getVal(i, q), gOracle.getVal(i, q), 1e-12 * scale,
-                 label + (useCache ? " (cached Kuf)" : "") + " gX(" + str(i) + "," + str(q) + ")");
+                 label + (useCache ? " (cached Kuf)" : "") + (mode ? (mode == 1 ? " [coincident]" : " [reflected]") : "") + " gX(" + str(i) + "," + str(q) + ")");
   // accumulates rather than overwrites
   kern.inducingGradX(gBulk, Z, X, gKuf, 0);
   expectNear(gBulk.getVal(1, 1), 2.0 * gOracle.getVal(1, 1), 2e-12 * scale,
              label + " gX accumulates");
 }
 
-void compareGradZ(const CKern& kern, const string& label)
+void compareGradZ(const CKern& kern, const string& label, double tol = 1e-9, int mode = 0)
 {
   const unsigned int M = 5;
   const unsigned int N = 11;
@@ -126,6 +139,7 @@ void compareGradZ(const CKern& kern, const string& label)
   CMatrix X(N, Q);
   fillRand(Z, 1.0);
   fillRand(X, 0.8);
+  imposeSpecial(X, Z, mode);
   CMatrix gKuu(M, M);
   CMatrix gKuf(M, N);
   fillRand(gKuu, 0.3);
@@ -138,8 +152,9 @@ void compareGradZ(const CKern& kern, const string& label)
   oracleInducingGradZ(gOracle, kern, Z, X, gKuu, gKuf);
   for(unsigned int i = 0; i < M; i++)
     for(unsigned int q = 0; q < Q; q++)
-      expectNear(gBulk.getVal(i, q), gOracle.getVal(i, q), 1e-9,
-                 label + " gZ(" + str(i) + "," + str(q) + ")");
+ 
+      expectNear(gBulk.getVal(i, q), gOracle.getVal(i, q), tol,
+                 label + (mode ? (mode == 1 ? " [coincident]" : " [reflected]") : "") + " gZ(" + str(i) + "," + str(q) + ")");
 }
 
 void testMlpBulkCompute()
@@ -315,6 +330,44 @@ int main()
       mlpard.setParam(0.7, 5);
       compareGradZ(mlpard, "MLP-ARD");
       compareGradX(mlpard, "MLP-ARD", false);
+    }
+    {
+      // CIP-0043 Phase 1: ReLU kernels, batched against the per-datum oracle at 1e-12.
+      CReluKern relu(3);
+      relu.setParam(2.5, 0);
+      relu.setParam(1.5, 1);
+      relu.setParam(0.8, 2);
+      CReluKern reluSmallBias(3);
+      reluSmallBias.setParam(2.0, 0);
+      reluSmallBias.setParam(1e-3, 1);
+      reluSmallBias.setParam(1.4, 2);
+      CReluardKern reluard(3);
+      reluard.setParam(1.7, 0);
+      reluard.setParam(0.6, 1);
+      reluard.setParam(1.3, 2);
+      reluard.setParam(0.3, 3);
+      reluard.setParam(1.1, 4);
+      reluard.setParam(0.7, 5);
+      CReluardKern reluardSmallBias(3);
+      reluardSmallBias.setParam(2.0, 0);
+      reluardSmallBias.setParam(1e-3, 1);
+      reluardSmallBias.setParam(1.4, 2);
+      reluardSmallBias.setParam(0.9, 3);
+      reluardSmallBias.setParam(0.4, 4);
+      reluardSmallBias.setParam(0.6, 5);
+      for(int mode = 0; mode < 3; mode++)
+      {
+        compareGradZ(relu, "ReLU", 1e-12, mode);
+        compareGradZ(reluard, "ReLU-ARD", 1e-12, mode);
+        compareGradX(relu, "ReLU", false, mode);
+        compareGradX(relu, "ReLU", true, mode);
+        compareGradX(reluard, "ReLU-ARD", false, mode);
+        compareGradX(reluard, "ReLU-ARD", true, mode);
+      }
+      compareGradZ(reluSmallBias, "ReLU (small bias)", 1e-12, 2);
+      compareGradX(reluSmallBias, "ReLU (small bias)", false, 2);
+      compareGradZ(reluardSmallBias, "ReLU-ARD (small bias)", 1e-12, 2);
+      compareGradX(reluardSmallBias, "ReLU-ARD (small bias)", false, 2);
     }
     {
       CRbfKern rbf(3);

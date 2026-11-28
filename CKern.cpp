@@ -15441,6 +15441,87 @@ void reluDiagGradX(CMatrix& gX, const CMatrix& X, bool addG, double w, double va
     }
 }
 
+// out(p,:) += sum_q G(p,q) dk(A_p, B_q)/dA_p (CIP-0043 Phase 1).  With T1 = G (.) (pi - t) and
+// r_p = sum_q G sqrt(a a') sin t / a_p, the gradient is c0 w s_j [ (T1 B)(p,j) + r_p A(p,j) ]:
+// one GEMM for the Gram matrix and one for T1 B.  Finite at t = 0 and t = pi.
+void reluFirstArgGrad(CMatrix& out, const CMatrix& G, const CMatrix& A, const CMatrix& Bm,
+                      double w, double beta, double var, const CMatrix* sc)
+{
+  const unsigned int P = A.getRows();
+  const unsigned int Q = Bm.getRows();
+  const unsigned int d = A.getCols();
+  DIMENSIONMATCH(G.getRows() == P && G.getCols() == Q);
+  DIMENSIONMATCH(Bm.getCols() == d);
+  DIMENSIONMATCH(out.getRows() == P && out.getCols() == d);
+  CMatrix As = reluScaledCopy(A, sc);
+  CMatrix Bs = reluScaledCopy(Bm, sc);
+  CMatrix N(P, Q);
+  N.gemm(As, Bs, 1.0, 0.0, "n", "t");
+  vector<double> nA(P), nB(Q);
+  for(unsigned int p = 0; p < P; p++)
+    nA[p] = As.norm2Row(p);
+  for(unsigned int q = 0; q < Q; q++)
+    nB[q] = Bs.norm2Row(q);
+  CMatrix T(P, Q);
+  vector<double> r(P, 0.0);
+  for(unsigned int q = 0; q < Q; q++)
+    for(unsigned int p = 0; p < P; p++)
+    {
+      const ReluGeom e = reluGeom(w, beta, N.getVal(p, q), nA[p], nB[q]);
+      const double g = G.getVal(p, q);
+      T.setVal(g * e.dP, p, q);
+      r[p] += g * e.r * e.sinT / e.a;
+    }
+  CMatrix R(P, d);
+  R.gemm(T, Bm, 1.0, 0.0, "n", "n");
+  const double c0 = var / (2.0 * M_PI);
+  for(unsigned int p = 0; p < P; p++)
+    for(unsigned int j = 0; j < d; j++)
+    {
+      const double s = (sc != 0) ? sc->getVal(j) : 1.0;
+      out.addVal(c0 * w * s * (R.getVal(p, j) + r[p] * A.getVal(p, j)), p, j);
+    }
+}
+
+// gX(b,:) += sum_m gKuf(m,b) dk(z_m, x_b)/dx_b.
+void reluInducingGradX(CMatrix& gX, const CMatrix& Z, const CMatrix& X, const CMatrix& gKuf,
+                       double w, double beta, double var, const CMatrix* sc)
+{
+  DIMENSIONMATCH(gKuf.getRows() == Z.getRows() && gKuf.getCols() == X.getRows());
+  DIMENSIONMATCH(gX.getRows() == X.getRows() && gX.getCols() == Z.getCols());
+  CMatrix G(X.getRows(), Z.getRows());
+  for(unsigned int m = 0; m < Z.getRows(); m++)
+    for(unsigned int b = 0; b < X.getRows(); b++)
+      G.setVal(gKuf.getVal(m, b), b, m);
+  reluFirstArgGrad(gX, G, X, Z, w, beta, var, sc);
+}
+
+// gZ = d/dZ of <gKuf, K_uf> + <gKuu, K_uu> (overwrites gZ), as for the MLP kernels.
+void reluInducingGradZ(CMatrix& gZ, const CKern& kern, const CMatrix& Z, const CMatrix& X,
+                       const CMatrix& gKuu, const CMatrix& gKuf, double w, double beta,
+                       double var, const CMatrix* sc)
+{
+  const unsigned int M = Z.getRows();
+  const unsigned int d = Z.getCols();
+  DIMENSIONMATCH(gKuu.getRows() == M && gKuu.getCols() == M);
+  DIMENSIONMATCH(gKuf.getRows() == M && gKuf.getCols() == X.getRows());
+  DIMENSIONMATCH(X.getCols() == d);
+  gZ.resize(M, d);
+  gZ.zeros();
+  reluFirstArgGrad(gZ, gKuf, Z, X, w, beta, var, sc);
+  // K_uu symmetric: factor 2 off the diagonal; the diagonal uses d k(z,z)/dz (getDiagGradX).
+  CMatrix Gu(gKuu);
+  Gu.scale(2.0);
+  for(unsigned int i = 0; i < M; i++)
+    Gu.setVal(0.0, i, i);
+  reluFirstArgGrad(gZ, Gu, Z, Z, w, beta, var, sc);
+  CMatrix dgKX(M, d);
+  kern.getDiagGradX(dgKX, Z);
+  for(unsigned int i = 0; i < M; i++)
+    for(unsigned int j = 0; j < d; j++)
+      gZ.addVal(dgKX.getVal(i, j) * gKuu.getVal(i, i), i, j);
+}
+
 } // namespace
 
 // ---- CReluKern ----
@@ -15734,4 +15815,28 @@ double CReluardKern::getGradParam(unsigned int index, const CMatrix& X, const CM
   CMatrix g(1, nParams);
   getGradParams(g, X, covGrad, false);
   return g.getVal(index);
+}
+
+// CIP-0043 Phase 1: batched inducing gradients.
+void CReluKern::inducingGradX(CMatrix& gX, const CMatrix& Z, const CMatrix& X,
+                          const CMatrix& gKuf, const CMatrix* /*KufCached*/) const
+{
+  reluInducingGradX(gX, Z, X, gKuf, weightVariance, biasVariance, variance, 0);
+}
+void CReluKern::inducingGradZ(CMatrix& gZ, const CMatrix& Z, const CMatrix& X,
+                          const CMatrix& gKuu, const CMatrix& gKuf,
+                          const CMatrix* /*KuuCached*/, const CMatrix* /*KufCached*/) const
+{
+  reluInducingGradZ(gZ, *this, Z, X, gKuu, gKuf, weightVariance, biasVariance, variance, 0);
+}
+void CReluardKern::inducingGradX(CMatrix& gX, const CMatrix& Z, const CMatrix& X,
+                          const CMatrix& gKuf, const CMatrix* /*KufCached*/) const
+{
+  reluInducingGradX(gX, Z, X, gKuf, weightVariance, biasVariance, variance, &scales);
+}
+void CReluardKern::inducingGradZ(CMatrix& gZ, const CMatrix& Z, const CMatrix& X,
+                          const CMatrix& gKuu, const CMatrix& gKuf,
+                          const CMatrix* /*KuuCached*/, const CMatrix* /*KufCached*/) const
+{
+  reluInducingGradZ(gZ, *this, Z, X, gKuu, gKuf, weightVariance, biasVariance, variance, &scales);
 }

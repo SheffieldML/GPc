@@ -129,8 +129,9 @@ void CSvgp::setInducingType(const string& typeName)
     CInducingHermite::checkKernelSupport(*pkern, d);
     CMatrix V;
     vector<unsigned int> ks;
-    CInducingHermite::makeLayout(V, ks, numInducing, d);
-    setInducing(new CInducingHermite(V, ks));
+    const HermiteDegreeFamily fam = pkern->hermiteDegreeFamily();
+    CInducingHermite::makeLayout(V, ks, numInducing, d, 7u, 9, fam);
+    setInducing(new CInducingHermite(V, ks, fam));
   }
   else
     throw ndlexceptions::Error("CSvgp::setInducingType: unknown type \"" + typeName + "\"");

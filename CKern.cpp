@@ -11078,14 +11078,14 @@ void CKern::wsHermiteCrossCompute(CMatrix& /*Kfu*/, const CMatrix& /*X*/, const 
 {
   throw ndlexceptions::NotImplementedError(
       "Hermite inducing (E2): wsHermiteCrossCompute not implemented for kernel type " +
-      getType() + "; use an 'mlp' or 'mlpard' kernel.");
+      getType() + "; use an 'mlp', 'mlpard', 'relu' or 'reluard' kernel.");
 }
 void CKern::wsHermiteGradParams(CMatrix& /*g*/, const CMatrix& /*X*/, const CMatrix& /*V*/,
                                 const vector<unsigned int>& /*ks*/, const CMatrix& /*gKfu*/) const
 {
   throw ndlexceptions::NotImplementedError(
       "Hermite inducing (E2): wsHermiteGradParams not implemented for kernel type " +
-      getType() + "; use an 'mlp' or 'mlpard' kernel.");
+      getType() + "; use an 'mlp', 'mlpard', 'relu' or 'reluard' kernel.");
 }
 
 void CKern::wsHermiteGradX(CMatrix& /*gX*/, const CMatrix& /*X*/, const CMatrix& /*V*/,
@@ -11093,7 +11093,7 @@ void CKern::wsHermiteGradX(CMatrix& /*gX*/, const CMatrix& /*X*/, const CMatrix&
 {
   throw ndlexceptions::NotImplementedError(
       "Hermite inducing (E2): wsHermiteGradX not implemented for kernel type " +
-      getType() + "; use an 'mlp' or 'mlpard' kernel.");
+      getType() + "; use an 'mlp', 'mlpard', 'relu' or 'reluard' kernel.");
 }
 
 void CKern::wsRidgeCrossCompute(CMatrix& /*Kfu*/, const CMatrix& /*X*/, const CMatrix& /*V*/,
@@ -13030,6 +13030,16 @@ bool CCmpndKern::supportsRidgeWindows() const
     signal = components[i].get();
   }
   return signal != 0 && signal->supportsRidgeWindows();
+}
+
+HermiteDegreeFamily CCmpndKern::hermiteDegreeFamily() const
+{
+  // Family of the (single) signal component; plain ODD when there is none (the Hermite hooks
+  // themselves then raise through wsSelectCompoundSignal).
+  for(size_t i = 0; i < components.size(); i++)
+    if(wsIsSignalType(components[i]->getType()))
+      return components[i]->hermiteDegreeFamily();
+  return HERMITE_DEGREES_ODD;
 }
 
 void CCmpndKern::wsCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& W, double s) const
@@ -16241,4 +16251,208 @@ void CReluardKern::wsRidgeGradVA(CMatrix& gV, CMatrix& ga, const CMatrix& X, con
   DIMENSIONMATCH(X.getCols() == d);
   reluRidgeGradAll(variance, reluSigmaDiag(d, weightVariance, biasVariance, &scales), X, V, a, s,
                    gKfu, 0, 0, &gV, &ga, 0, 0);
+}
+
+// ---------------------------------------------------------------------------------------------
+// CIP-0043 Phase 2b: fixed Hermite ridge windows for ReLU.
+//
+// Window psi_{v,k}(omega) = He_k(v . omega) / sqrt(k!) sqrt(N(omega; 0, I)), |v| = 1, so
+//   K_fu = sqrt(variance) E_N[ relu(omega . x_hat) He_k(v . omega) ] / sqrt(k!).
+// Gaussian integration by parts moves the k derivatives onto the feature:
+//   E[F(omega) He_k(v . omega)] = E[(v . grad)^k F] = t^k E[relu^(k)(z)],  z ~ N(0, n^2),
+// with t = v . x_hat, n = |x_hat| (> 0 because the bias coordinate is positive).  Then
+//   k = 0 : E relu(z)  = n / sqrt(2 pi)
+//   k = 1 : E step(z)  = 1/2
+//   k >= 2: relu^(k) = delta^(k-2), whose expectation is (-1)^((k-2)/2) (k-3)!! / (sqrt(2 pi) n^(k-1))
+//           for even k and 0 for odd k.
+// All three live cases collapse to
+//   K_fu = sqrt(variance) C_k n rho^k,   rho = t / n  (|rho| <= 1),
+//   C_0 = 1/sqrt(2 pi), C_1 = 1/2, C_k = (-1)^((k-2)/2) (k-3)!! / (sqrt(k!) sqrt(2 pi)) (k even >= 2).
+// Odd k >= 3 give identically zero features and are refused (never silently zero).
+// Unlike the MLP erf windows there is no "+1" in the denominator, so K_fu is homogeneous.
+// ---------------------------------------------------------------------------------------------
+namespace {
+
+inline double reluHermiteCk(unsigned int k)
+{
+  const double r2pi = 1.0 / sqrt(2.0 * M_PI);
+  if(k == 0)
+    return r2pi;
+  if(k == 1)
+    return 0.5;
+  const unsigned int j = (k - 2) / 2; // (k-3)!! = (2j-1)!! = (2j)! / (2^j j!)
+  const double logAbs = lgamma(2.0 * j + 1.0) - j * log(2.0) - lgamma(j + 1.0)
+                        - 0.5 * lgamma((double)k + 1.0);
+  return ((j % 2) ? -1.0 : 1.0) * exp(logAbs) * r2pi;
+}
+
+inline void reluHermiteCheckDegrees(const vector<unsigned int>& ks)
+{
+  for(size_t m = 0; m < ks.size(); m++)
+    if(ks[m] > 1 && (ks[m] % 2) == 1)
+      throw ndlexceptions::Error(
+          "relu Hermite windows: window " + to_string(m) + " has odd degree " +
+          to_string(ks[m]) + " >= 3, for which the ReLU feature vanishes identically; "
+          "use degrees 0, 1 or even (HermiteDegreeFamily HERMITE_DEGREES_RELU).");
+}
+
+void reluHermiteKfu(CMatrix& Kfu, double variance, const vector<double>& sigmaDiag,
+                    const CMatrix& X, const CMatrix& V, const vector<unsigned int>& ks)
+{
+  const unsigned int N = X.getRows(), M = V.getRows(), d = X.getCols();
+  DIMENSIONMATCH(V.getCols() == d + 1);
+  DIMENSIONMATCH(ks.size() == M);
+  DIMENSIONMATCH(sigmaDiag.size() == d + 1);
+  BOUNDCHECK(variance > 0.0);
+  for(unsigned int j = 0; j <= d; j++)
+    BOUNDCHECK(sigmaDiag[j] > 0.0);
+  reluHermiteCheckDegrees(ks);
+  const double sig = sqrt(variance);
+  vector<double> ck(M), sq(d + 1);
+  for(unsigned int m = 0; m < M; m++)
+    ck[m] = reluHermiteCk(ks[m]);
+  for(unsigned int j = 0; j <= d; j++)
+    sq[j] = sqrt(sigmaDiag[j]);
+  Kfu.resize(N, M);
+  for(unsigned int n = 0; n < N; n++)
+  {
+    double n2 = sigmaDiag[d];
+    for(unsigned int j = 0; j < d; j++)
+    {
+      const double xj = sq[j] * X.getVal(n, j);
+      n2 += xj * xj;
+    }
+    const double nrm = sqrt(n2);
+    for(unsigned int m = 0; m < M; m++)
+    {
+      double t = V.getVal(m, d) * sq[d];
+      for(unsigned int j = 0; j < d; j++)
+        t += V.getVal(m, j) * sq[j] * X.getVal(n, j);
+      Kfu.setVal(sig * ck[m] * nrm * pow(t / nrm, (int)ks[m]), n, m);
+    }
+  }
+}
+
+// <gKfu, dK_fu/d(.)> for K = e n rho^k, e = sqrt(variance) C_k:
+//   dK = e [ (1-k) rho^k dn + k rho^(k-1) dt ]  (k = 0: second term absent)
+//   dn/dSigma_j = xe_j^2 / (2 n),  dt/dSigma_j = v_j xe_j / (2 sq_j)      (xe_d = 1, bias)
+//   dn/dx_j     = Sigma_j x_j / n, dt/dx_j     = v_j sq_j
+void reluHermiteGrads(vector<double>& gSig, double& gVar, CMatrix* gX, double variance,
+                      const vector<double>& sigmaDiag, const CMatrix& X, const CMatrix& V,
+                      const vector<unsigned int>& ks, const CMatrix& gKfu)
+{
+  const unsigned int N = X.getRows(), M = V.getRows(), d = X.getCols();
+  DIMENSIONMATCH(V.getCols() == d + 1);
+  DIMENSIONMATCH(ks.size() == M);
+  DIMENSIONMATCH(sigmaDiag.size() == d + 1);
+  DIMENSIONMATCH(gKfu.getRows() == N && gKfu.getCols() == M);
+  BOUNDCHECK(variance > 0.0);
+  for(unsigned int j = 0; j <= d; j++)
+    BOUNDCHECK(sigmaDiag[j] > 0.0);
+  reluHermiteCheckDegrees(ks);
+  gSig.assign(d + 1, 0.0);
+  gVar = 0.0;
+  if(gX)
+  {
+    gX->resize(N, d);
+    gX->zeros();
+  }
+  const double sig = sqrt(variance);
+  vector<double> ck(M), sq(d + 1), xe(d + 1);
+  for(unsigned int m = 0; m < M; m++)
+    ck[m] = reluHermiteCk(ks[m]);
+  for(unsigned int j = 0; j <= d; j++)
+    sq[j] = sqrt(sigmaDiag[j]);
+  for(unsigned int n = 0; n < N; n++)
+  {
+    for(unsigned int j = 0; j < d; j++)
+      xe[j] = X.getVal(n, j);
+    xe[d] = 1.0;
+    double n2 = 0.0;
+    for(unsigned int j = 0; j <= d; j++)
+      n2 += sigmaDiag[j] * xe[j] * xe[j];
+    const double nrm = sqrt(n2);
+    for(unsigned int m = 0; m < M; m++)
+    {
+      const double w = gKfu.getVal(n, m);
+      if(w == 0.0)
+        continue;
+      double t = 0.0;
+      for(unsigned int j = 0; j <= d; j++)
+        t += V.getVal(m, j) * sq[j] * xe[j];
+      const unsigned int k = ks[m];
+      const double rho = t / nrm;
+      const double e = w * sig * ck[m];
+      const double rk = pow(rho, (int)k);
+      gVar += e * nrm * rk / (2.0 * variance);
+      const double cn = e * (1.0 - (double)k) * rk;                       // multiplies dn
+      const double ct = (k > 0) ? e * (double)k * pow(rho, (int)k - 1) : 0.0; // multiplies dt
+      for(unsigned int j = 0; j <= d; j++)
+      {
+        gSig[j] += cn * xe[j] * xe[j] / (2.0 * nrm) + ct * V.getVal(m, j) * xe[j] / (2.0 * sq[j]);
+        if(gX && j < d)
+          gX->addVal(cn * sigmaDiag[j] * xe[j] / nrm + ct * V.getVal(m, j) * sq[j], n, j);
+      }
+    }
+  }
+}
+
+} // namespace
+
+void CReluKern::wsHermiteCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
+                                      const vector<unsigned int>& ks) const
+{
+  DIMENSIONMATCH(X.getCols() == getInputDim());
+  reluHermiteKfu(Kfu, variance, reluSigmaDiag(getInputDim(), weightVariance, biasVariance, 0),
+                 X, V, ks);
+}
+void CReluKern::wsHermiteGradParams(CMatrix& g, const CMatrix& X, const CMatrix& V,
+                                    const vector<unsigned int>& ks, const CMatrix& gKfu) const
+{
+  const unsigned int d = getInputDim();
+  DIMENSIONMATCH(X.getCols() == d && g.getCols() == getNumParams());
+  vector<double> gSig;
+  double gVar = 0.0;
+  reluHermiteGrads(gSig, gVar, 0, variance, reluSigmaDiag(d, weightVariance, biasVariance, 0),
+                   X, V, ks, gKfu);
+  reluRidgeParamRow(g, gSig, gVar, d, weightVariance, 0);
+}
+void CReluKern::wsHermiteGradX(CMatrix& gX, const CMatrix& X, const CMatrix& V,
+                               const vector<unsigned int>& ks, const CMatrix& gKfu) const
+{
+  const unsigned int d = getInputDim();
+  DIMENSIONMATCH(X.getCols() == d);
+  vector<double> gSig;
+  double gVar = 0.0;
+  reluHermiteGrads(gSig, gVar, &gX, variance, reluSigmaDiag(d, weightVariance, biasVariance, 0),
+                   X, V, ks, gKfu);
+}
+
+void CReluardKern::wsHermiteCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
+                                         const vector<unsigned int>& ks) const
+{
+  DIMENSIONMATCH(X.getCols() == getInputDim());
+  reluHermiteKfu(Kfu, variance,
+                 reluSigmaDiag(getInputDim(), weightVariance, biasVariance, &scales), X, V, ks);
+}
+void CReluardKern::wsHermiteGradParams(CMatrix& g, const CMatrix& X, const CMatrix& V,
+                                       const vector<unsigned int>& ks, const CMatrix& gKfu) const
+{
+  const unsigned int d = getInputDim();
+  DIMENSIONMATCH(X.getCols() == d && g.getCols() == getNumParams());
+  vector<double> gSig;
+  double gVar = 0.0;
+  reluHermiteGrads(gSig, gVar, 0, variance, reluSigmaDiag(d, weightVariance, biasVariance, &scales),
+                   X, V, ks, gKfu);
+  reluRidgeParamRow(g, gSig, gVar, d, weightVariance, &scales);
+}
+void CReluardKern::wsHermiteGradX(CMatrix& gX, const CMatrix& X, const CMatrix& V,
+                                  const vector<unsigned int>& ks, const CMatrix& gKfu) const
+{
+  const unsigned int d = getInputDim();
+  DIMENSIONMATCH(X.getCols() == d);
+  vector<double> gSig;
+  double gVar = 0.0;
+  reluHermiteGrads(gSig, gVar, &gX, variance, reluSigmaDiag(d, weightVariance, biasVariance, &scales),
+                   X, V, ks, gKfu);
 }

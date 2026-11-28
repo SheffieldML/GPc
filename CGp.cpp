@@ -1227,8 +1227,9 @@ void CGp::setInducingType(const string& typeName)
     CInducingHermite::checkKernelSupport(*pkern, d); // E2
     CMatrix V;
     vector<unsigned int> ks;
-    CInducingHermite::makeLayout(V, ks, numActive, d); // E1
-    CInducingHermite* ph = new CInducingHermite(V, ks); // E5 audit
+    const HermiteDegreeFamily fam = pkern->hermiteDegreeFamily();
+    CInducingHermite::makeLayout(V, ks, numActive, d, 7u, 9, fam); // E1
+    CInducingHermite* ph = new CInducingHermite(V, ks, fam); // E5 audit
     delete pInducing;
     pInducing = ph;
   }

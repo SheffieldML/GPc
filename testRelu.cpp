@@ -637,18 +637,19 @@ void testSupportsRidge(unsigned int d)
   expect(!e.supportsRidgeWindows(), "supportsRidgeWindows: white alone is false");
 }
 
-// Hermite and isotropic windows are deliberately not implemented for ReLU (erf is odd, ReLU is
-// not; see CIP-0043).  They must fail with typed errors, never with a wrong answer.
+// Odd Hermite degrees >= 3 vanish identically for ReLU and must be refused (never silently zero);
+// the isotropic oracle is deliberately not implemented (see CIP-0043).  Both raise typed errors.
 void testUnsupportedWindows(unsigned int d)
 {
   CReluKern relu(d);
   RidgeCase rc = ridgeCase(d);
   CMatrix K;
-  vector<unsigned int> ks(rc.V.getRows(), 1);
+  vector<unsigned int> ks(rc.V.getRows(), 2);
+  ks[1] = 3;
   bool threw = false;
   try { relu.wsHermiteCrossCompute(K, rc.X, rc.V, ks); }
-  catch(ndlexceptions::NotImplementedError&) { threw = true; }
-  expect(threw, "relu: Hermite windows raise NotImplementedError");
+  catch(ndlexceptions::Error&) { threw = true; }
+  expect(threw, "relu: Hermite degree 3 is refused");
   threw = false;
   try { relu.wsCrossCompute(K, rc.X, rc.V, rc.s); }
   catch(ndlexceptions::NotImplementedError&) { threw = true; }

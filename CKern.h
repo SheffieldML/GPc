@@ -36,6 +36,11 @@ const string KERNVERSION="0.1";
 // transformed so that they are only optimised in, for example,
 // positive half-spaces
 
+// CIP-0043: which Hermite window degrees give a non-trivial K_fu for a kernel.
+//   ODD:  odd k >= 1 (erf-type kernels: CMlpKern, CMlpardKern).
+//   RELU: k = 0, k = 1 and even k >= 2 (ReLU is not odd; odd k >= 3 vanish identically).
+enum HermiteDegreeFamily { HERMITE_DEGREES_ODD = 0, HERMITE_DEGREES_RELU = 1 };
+
 class CKern : public CMatInterface, public CStreamInterface, public CTransformable, public CRegularisable {
  public:
   CKern() : updateXused(false), inputDim(0), stationary(false) {}
@@ -333,6 +338,8 @@ class CKern : public CMatInterface, public CStreamInterface, public CTransformab
   // CIP-0043: true iff this kernel implements the weight-space ridge-window hooks
   // (wsRidge*).  Callers use this instead of testing the kernel name string.
   virtual bool supportsRidgeWindows() const { return false; }
+  // Degree family for Hermite ridge windows (see HermiteDegreeFamily); default ODD.
+  virtual HermiteDegreeFamily hermiteDegreeFamily() const { return HERMITE_DEGREES_ODD; }
 
   virtual bool isUpdateXused() const
   {
@@ -860,6 +867,7 @@ class CCmpndKern: public CComponentKern {
   void wsGradS(CMatrix& gS, const CMatrix& X, const CMatrix& W, double s,
                const CMatrix& gKfu) const;
   bool supportsRidgeWindows() const;
+  HermiteDegreeFamily hermiteDegreeFamily() const;
   void wsRidgeCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
                            const CMatrix& a, double s) const;
   void wsHermiteCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
@@ -1878,6 +1886,15 @@ class CReluKern: public CKern {
   double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
   double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const;
 
+  HermiteDegreeFamily hermiteDegreeFamily() const { return HERMITE_DEGREES_RELU; }
+  // CIP-0043 Phase 2b: fixed Hermite ridge windows. K_fu = sqrt(variance) C_k t^k |x_hat|^(1-k),
+  // t = v . x_hat, for k = 0, 1 and even k; odd k >= 3 raise (the feature vanishes identically).
+  void wsHermiteCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
+                             const std::vector<unsigned int>& ks) const;
+  void wsHermiteGradParams(CMatrix& g, const CMatrix& X, const CMatrix& V,
+                           const std::vector<unsigned int>& ks, const CMatrix& gKfu) const;
+  void wsHermiteGradX(CMatrix& gX, const CMatrix& X, const CMatrix& V,
+                      const std::vector<unsigned int>& ks, const CMatrix& gKfu) const;
   // CIP-0043 Phase 2: ridge windows in prior-whitened weight space (general Sigma).
   bool supportsRidgeWindows() const { return true; }
   void wsRidgeCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
@@ -1939,6 +1956,15 @@ class CReluardKern: public CArdKern {
   double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
   double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const;
 
+  HermiteDegreeFamily hermiteDegreeFamily() const { return HERMITE_DEGREES_RELU; }
+  // CIP-0043 Phase 2b: fixed Hermite ridge windows. K_fu = sqrt(variance) C_k t^k |x_hat|^(1-k),
+  // t = v . x_hat, for k = 0, 1 and even k; odd k >= 3 raise (the feature vanishes identically).
+  void wsHermiteCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
+                             const std::vector<unsigned int>& ks) const;
+  void wsHermiteGradParams(CMatrix& g, const CMatrix& X, const CMatrix& V,
+                           const std::vector<unsigned int>& ks, const CMatrix& gKfu) const;
+  void wsHermiteGradX(CMatrix& gX, const CMatrix& X, const CMatrix& V,
+                      const std::vector<unsigned int>& ks, const CMatrix& gKfu) const;
   // CIP-0043 Phase 2: ridge windows in prior-whitened weight space (general Sigma).
   bool supportsRidgeWindows() const { return true; }
   void wsRidgeCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,

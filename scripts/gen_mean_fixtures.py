@@ -167,6 +167,60 @@ def _sparse_case(outdir: str, name: str, kind: str, q: int, d: int, num_inducing
     dump("optimised")
 
 
+def _mapping_case(outdir: str, name: str, build, q: int, d: int, n: int = 15):
+    """Forward values and gradients of a mapping for a fixed upstream gradient (no GP involved)."""
+    rng = np.random.default_rng(SEED + zlib.crc32(name.encode()) % 100000)
+    X = rng.uniform(-2.0, 2.0, size=(n, q))
+    W = rng.normal(size=(n, d))  # dL/dF
+    mapping = build(rng)
+    mapping.update_gradients(W, X)
+    cdir = os.path.join(outdir, name)
+    os.makedirs(cdir, exist_ok=True)
+    _write(os.path.join(cdir, "X.csv"), X)
+    _write(os.path.join(cdir, "dLdF.csv"), W)
+    _write(os.path.join(cdir, "F.csv"), mapping.f(X))
+    _write(os.path.join(cdir, "gradX.csv"), mapping.gradients_X(W, X))
+    if hasattr(mapping, "Z"):
+        _write(os.path.join(cdir, "Z.csv"), mapping.Z)
+    names = mapping.parameter_names_flat()
+    with open(os.path.join(cdir, "params.csv"), "w") as f:
+        f.write("name,value,gradient\n")
+        for nm, v, g in zip(names, mapping.param_array, mapping.gradient):
+            f.write(f"{nm},{v:.17g},{g:.17g}\n")
+    return mapping
+
+
+def _mapping_cases(outdir: str):
+    def mlp(rng):
+        m = mp.MLP(2, 2, hidden_dim=3)
+        for p in (m.W1, m.b1, m.W2, m.b2):
+            p[:] = rng.normal(size=p.shape)
+        return m
+
+    def kernel(rng):
+        Z = rng.uniform(-2.0, 2.0, size=(4, 2))
+        m = mp.Kernel(2, 2, Z, GPy.kern.RBF(2, variance=1.1, lengthscale=0.9))
+        m.A[:] = rng.normal(size=m.A.shape)
+        return m
+
+    def piecewise(rng):
+        # Unsorted breaks on purpose: parameter order is the order given.
+        return mp.PiecewiseLinear(1, 1, values=[0.3, -0.8, 1.1, 0.2], breaks=[0.5, -1.2, 1.4, -0.1])
+
+    def compound(rng):
+        first = mp.MLP(2, 3, hidden_dim=2)
+        for p in (first.W1, first.b1, first.W2, first.b2):
+            p[:] = rng.normal(size=p.shape)
+        second = mp.Linear(3, 2)
+        second.A[:] = rng.normal(size=(3, 2))
+        return mp.Compound(first, second)
+
+    _mapping_case(outdir, "map_mlp_2d_2out", mlp, 2, 2)
+    _mapping_case(outdir, "map_kernel_2d_2out", kernel, 2, 2)
+    _mapping_case(outdir, "map_piecewise_1d", piecewise, 1, 1, n=25)
+    _mapping_case(outdir, "map_compound_2d_2out", compound, 2, 2)
+
+
 def main() -> int:
     outdir = sys.argv[1] if len(sys.argv) > 1 else os.path.join("testdata", "mean")
     os.makedirs(outdir, exist_ok=True)
@@ -180,6 +234,7 @@ def main() -> int:
     for name, kind, q, d in cases:
         _case(outdir, name, kind, q, d)
 
+    _mapping_cases(outdir)
     _sparse_case(outdir, "sparse_linear_1d", "linear", 1, 1, 4)
     _sparse_case(outdir, "sparse_additive_2d_2out", "additive", 2, 2, 8)
 

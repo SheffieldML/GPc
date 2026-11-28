@@ -786,6 +786,140 @@ int main()
       }
     }
 
+    // ---------- 8. the remaining mappings: GPy forward values, gradients and gradX ----------
+    {
+      struct MapCase { const char* name; };
+      const char* mapCases[] = {"map_mlp_2d_2out", "map_kernel_2d_2out", "map_piecewise_1d", "map_compound_2d_2out"};
+      for(size_t c = 0; c < 4; c++)
+      {
+        const string name = mapCases[c];
+        const string dir = "testdata/mean/" + name;
+        CMatrix X = readMatrix(dir + "/X.csv");
+        CMatrix dLdF = readMatrix(dir + "/dLdF.csv");
+        CMatrix Fref = readMatrix(dir + "/F.csv");
+        CMatrix gXref = readMatrix(dir + "/gradX.csv");
+        const unsigned int q = X.getCols(), D = dLdF.getCols();
+        unique_ptr<CMean> mean;
+        CRbfKern rbf(q);
+        if(name == "map_mlp_2d_2out")
+          mean.reset(new CMlpMean(2, 2, 3));
+        else if(name == "map_kernel_2d_2out")
+        {
+          rbf.setByPath("variance", 1.1);
+          rbf.setByPath("lengthscale", 0.9);
+          mean.reset(new CKernelMean(rbf, readMatrix(dir + "/Z.csv"), D));
+        }
+        else if(name == "map_piecewise_1d")
+          mean.reset(new CPiecewiseLinearMean(vector<double>(4, 0.0), vector<double>(4, 0.0)));
+        else
+        {
+          CMlpMean first(2, 3, 2);
+          CLinearMean second(3, 2);
+          mean.reset(new CCompoundMean(first, second));
+        }
+        vector<vector<string> > params = readCsv(dir + "/params.csv", true);
+        vector<string> ours;
+        mean->paramNames(ours);
+        bool namesOk = ours.size() == params.size() && mean->getNumParams() == params.size();
+        for(size_t r = 0; r < params.size() && namesOk; r++)
+        {
+          string nm = params[r][0];
+          const size_t b = nm.find("[[");
+          if(b != string::npos)
+          {
+            string idx = nm.substr(b + 2, nm.size() - b - 4);
+            for(size_t k = 0; k < idx.size(); k++)
+              if(idx[k] == ' ')
+                idx[k] = ',';
+            nm = nm.substr(0, b) + "[" + idx + "]";
+          }
+          namesOk = (ours[r] == nm);
+        }
+        check(namesOk, name + ": parameter names and order equal GPy's");
+        if(!namesOk)
+          continue;
+        for(size_t r = 0; r < params.size(); r++)
+          mean->setParam(atof(params[r][1].c_str()), (unsigned int)r);
+
+        CMatrix F(X.getRows(), D);
+        mean->compute(F, X);
+        check(F.equals(Fref, 1e-12), name + ": forward values equal GPy");
+        CMatrix g(1, mean->getNumParams());
+        mean->gradParams(g, dLdF, X);
+        bool gok = true;
+        for(size_t r = 0; r < params.size(); r++)
+          if(fabs(g.getVal((unsigned int)r) - atof(params[r][2].c_str())) > 1e-10 * (1.0 + fabs(atof(params[r][2].c_str()))))
+            gok = false;
+        check(gok, name + ": parameter gradients equal GPy's");
+        CMatrix gX(X.getRows(), q);
+        mean->gradX(gX, dLdF, X);
+        check(gX.equals(gXref, 1e-10), name + ": gradX equals GPy's");
+
+        // Finite differences of sum(dLdF .* mu) for both parameters and inputs.
+        auto objective = [&](const CMean& mm, const CMatrix& Xin) {
+          CMatrix Fm(Xin.getRows(), D);
+          mm.compute(Fm, Xin);
+          double s = 0.0;
+          for(unsigned int n = 0; n < Fm.getRows(); n++)
+            for(unsigned int d = 0; d < D; d++)
+              s += dLdF.getVal(n, d) * Fm.getVal(n, d);
+          return s;
+        };
+        bool fdOk = true;
+        unique_ptr<CMean> work(mean->clone());
+        for(unsigned int k = 0; k < work->getNumParams(); k++)
+        {
+          const double v0 = work->getParam(k), h = 1e-6;
+          work->setParam(v0 + h, k);
+          const double fp = objective(*work, X);
+          work->setParam(v0 - h, k);
+          const double fm = objective(*work, X);
+          work->setParam(v0, k);
+          if(fabs((fp - fm) / (2 * h) - g.getVal(k)) > 1e-6 * (1.0 + fabs(g.getVal(k))))
+            fdOk = false;
+        }
+        check(fdOk, name + ": parameter gradients match finite differences");
+        bool fdX = true;
+        for(unsigned int n = 0; n < X.getRows() && fdX; n++)
+          for(unsigned int j = 0; j < q; j++)
+          {
+            CMatrix Xp(X), Xm(X);
+            const double h = 1e-6;
+            Xp.setVal(X.getVal(n, j) + h, n, j);
+            Xm.setVal(X.getVal(n, j) - h, n, j);
+            if(fabs((objective(*mean, Xp) - objective(*mean, Xm)) / (2 * h) - gX.getVal(n, j)) > 1e-6 * (1.0 + fabs(gX.getVal(n, j))))
+              fdX = false;
+          }
+        check(fdX, name + ": gradX matches finite differences");
+
+        // Stream round trip through the factory.
+        stringstream ss;
+        mean->toStream(ss);
+        unique_ptr<CMean> back(readMeanFromStream(ss));
+        check(back->equals(*mean), name + ": stream round trip");
+        CMatrix F2(X.getRows(), D);
+        back->compute(F2, X);
+        check(F2.equals(F, 1e-14), name + ": streamed mean computes the same values");
+      }
+      // A mapping in a model: the kernel mean works inside CGp.
+      {
+        CMatrix Y;
+        CMatrix X = makeData(14, 2, 2, Y);
+        CRbfKern rbfm(2);
+        CMatrix Zb = readMatrix("testdata/mean/map_kernel_2d_2out/Z.csv");
+        CKernelMean km(rbfm, Zb, 2);
+        randomise(km, 21);
+        Model M(X, Y);
+        M.gp->setMean(km);
+        checkGradient(*M.gp, "kernel mean inside CGp");
+        CMlpMean mlp(2, 2, 3);
+        randomise(mlp, 22);
+        Model M2(X, Y);
+        M2.gp->setMean(mlp);
+        checkGradient(*M2.gp, "MLP mean inside CGp");
+      }
+    }
+
     // ---------- 6. refusals ----------
     {
       CMatrix Y;

@@ -582,13 +582,61 @@ void CGp::updateM() const
   }
 }
 
+// dL/dmu (N x D) for the Gaussian regression approximations. mu enters only through
+// the centred target m, and every approximation has the marginal N(m | 0, Q + Lambda)
+// (DTCVAR's trace term does not involve m), so dL/dmu = (Q + Lambda)^{-1} m. With
+// Woodbury and the Alpha of updateAlpha() this is
+//   FTC:        Alpha = K^{-1} m
+//   DTC/DTCVAR: beta (m - K_fu Alpha)
+//   FITC:       beta D^{-1} (m - K_fu Alpha)            (D diagonal)
+//   PITC:       beta D_b^{-1} (m_b - K_bu Alpha)        (D block diagonal)
+// with D scaled relative to 1/beta, as in updateAD().
+void CGp::_meanGradientWeights(CMatrix& G) const
+{
+  updateAlpha();
+  if(!isSparseApproximation())
+  {
+    G.deepCopy(Alpha);
+    return;
+  }
+  const double betaVal = getBetaVal();
+  G.deepCopy(m);
+  G.gemm(K_uf, Alpha, -1.0, 1.0, "t", "n");
+  switch(getApproximationType())
+  {
+  case DTC:
+  case DTCVAR:
+    G.scale(betaVal);
+    break;
+  case FITC:
+    for(unsigned int i = 0; i < getNumData(); i++)
+      G.scaleRow(i, betaVal / diagD.getVal(i));
+    break;
+  case PITC:
+    for(unsigned int b = 0; b < getNumBlocks(); b++)
+    {
+      unsigned int start = 0, endInc = 0;
+      getBlockRange(b, start, endInc);
+      const unsigned int bs = endInc - start + 1;
+      CMatrix rb(bs, getOutputDim());
+      G.getMatrix(rb, start, endInc, 0, getOutputDim() - 1);
+      CMatrix gb(bs, getOutputDim());
+      gb.symm(blockDinv[b], rb, betaVal, 0.0, "l", "l");
+      G.setMatrix(start, 0, gb);
+    }
+    break;
+  default:
+    throw ndlexceptions::Error("_meanGradientWeights: unknown approximation type");
+  }
+}
+
 void CGp::checkMeanSupported(const string& what) const
 {
   // Every path that reads the centred target must honour the mean (CIP-0042);
   // the ones that do not yet refuse here rather than silently ignore it.
-  const string why = " (CIP-0042 Phase 1 supports dense FTC regression with Gaussian noise only)";
-  if(getApproximationType()!=FTC)
-    throw ndlexceptions::NotImplementedError("Mean function with the "+getApproximationStr()+" approximation: "+what+why);
+  const string why = " (CIP-0042 supports Gaussian regression: FTC, DTC, DTCVAR, FITC and PITC)";
+  if(isSparseApproximation() && isOutputScaleLearnt())
+    throw ndlexceptions::NotImplementedError("Mean function with a sparse approximation and learnt output scales: the sparse scale gradient is not implemented ("+what+")");
   if(epInference || laplaceInference)
     throw ndlexceptions::NotImplementedError("Mean function with EP/Laplace inference: "+what+why);
   if(isOptimiseX())
@@ -2880,6 +2928,8 @@ double CGp::sparsePpaElboGpTerms() const
       "sparsePpaElboGpTerms: DTC/DTCVAR only (FITC/PITC use interim monitor)");
   if(!isSpherical())
     throw ndlexceptions::NotImplementedError("sparsePpaElboGpTerms: non-spherical not implemented");
+  if(hasMean())
+    throw ndlexceptions::NotImplementedError("sparsePpaElboGpTerms: mean function not supported (CIP-0042)");
 
   ensureMUpToDate();
   ensureKUpToDate();
@@ -3063,10 +3113,11 @@ double CGp::logLikelihoodGradient(CMatrix& g) const
   }
   if(pmean)
   {
-    // mu enters m with a minus sign, so dL/dmu = +Alpha = K^{-1} m (GPy's dL_dm).
-    updateAlpha();
+    // mu enters m with a minus sign, so dL/dmu = -dL/dm (GPy's dL_dm for the dense case).
+    CMatrix dLdMu;
+    _meanGradientWeights(dLdMu);
     CMatrix gm(1, pmean->getNumParams());
-    pmean->gradParams(gm, Alpha, *pX);
+    pmean->gradParams(gm, dLdMu, *pX);
     for(unsigned int i=0; i<pmean->getNumParams(); i++)
     {
       if(isMeanParamFixed(i))

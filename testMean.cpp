@@ -94,8 +94,11 @@ CMatrix readMatrix(const string& path)
 string gpcPath(string name)
 {
   const string pre = "GP_regression.";
+  const string spre = "sparse_gp.";
   if(name.compare(0, pre.size(), pre) == 0)
     name = name.substr(pre.size());
+  else if(name.compare(0, spre.size(), spre) == 0)
+    name = name.substr(spre.size());
   if(name == "Gaussian_noise.variance")
     return "likelihood.variance";
   size_t b = name.find("[[");
@@ -161,8 +164,45 @@ struct Model
   }
 };
 
+// Sparse counterpart of Model: inducing inputs are every `stride`-th row of X.
+struct SparseModel
+{
+  unique_ptr<CCmpndKern> kern;
+  unique_ptr<CRbfKern> rbf;
+  unique_ptr<CGaussianNoise> noise;
+  unique_ptr<CGp> gp;
+  CMatrix X, Y, Xu;
+  SparseModel(const CMatrix& Xin, const CMatrix& Yin, int approx, unsigned int stride) : X(Xin), Y(Yin)
+  {
+    const unsigned int M = (X.getRows() + stride - 1) / stride;
+    Xu.resize(M, X.getCols());
+    for(unsigned int i = 0; i < M; i++)
+      Xu.copyRowRow(i, X, i * stride);
+    init(approx, M);
+  }
+  SparseModel(const CMatrix& Xin, const CMatrix& Yin, int approx, const CMatrix& Z) : X(Xin), Y(Yin), Xu(Z)
+  {
+    init(approx, Z.getRows());
+  }
+  // Inducing inputs equal to the data (stride 1) give the FTC limit.
+  void init(int approx, unsigned int M)
+  {
+    kern.reset(new CCmpndKern(X));
+    rbf.reset(new CRbfKern(X));
+    kern->addKern(rbf.get());
+    noise.reset(new CGaussianNoise(&Y));
+    for(unsigned int i = 0; i < noise->getOutputDim(); i++)
+      noise->setBiasVal(0.0, i);
+    gp.reset(new CGp(kern.get(), noise.get(), &X, approx, M, 0));
+    gp->setInducingVals(Xu);
+    gp->setByPath("kern.rbf.variance", 1.3);
+    gp->setByPath("kern.rbf.lengthscale", 0.8);
+    gp->setLikelihoodVariance(0.05);
+  }
+};
+
 // Finite-difference check of the optimiser-space gradient.
-int checkGradient(CGp& model, const string& label)
+int checkGradient(CGp& model, const string& label, double tol = 1e-5)
 {
   const unsigned int P = model.getOptNumParams();
   CMatrix a(1, P), g(1, P);
@@ -181,7 +221,7 @@ int checkGradient(CGp& model, const string& label)
     model.setOptParams(am);
     const double fm = model.computeObjectiveVal();
     const double fd = (fp - fm) / (2 * h);
-    if(fabs(fd - g.getVal(p)) > 1e-5 * (1.0 + fabs(fd)))
+    if(fabs(fd - g.getVal(p)) > tol * (1.0 + fabs(fd)))
     {
       cout << "  param " << p << " analytic " << g.getVal(p) << " finite difference " << fd << endl;
       fail++;
@@ -393,6 +433,99 @@ int main()
       }
     }
 
+    // ---------- 2b. GPy SparseGPRegression (VarDTC = DTCVAR) with a mean function ----------
+    {
+      const char* sparseCases[] = {"sparse_linear_1d", "sparse_additive_2d_2out"};
+      for(size_t c = 0; c < 2; c++)
+      {
+        const string name = sparseCases[c];
+        Fixture fx(name);
+        CMatrix Z = readMatrix(fx.dir + "/Z.csv");
+        for(int stage = 0; stage < 2; stage++)
+        {
+          const string tag = stage ? "optimised" : "initial";
+          SparseModel S(fx.X, fx.Y, CGp::DTCVAR, Z);
+          const unsigned int D = fx.Y.getCols();
+          unique_ptr<CMean> mean(makeMean(name.substr(7), fx.X.getCols(), D));
+          S.gp->setMean(*mean);
+          S.gp->setInducingFixed(true);
+          vector<vector<string> > params = readCsv(fx.dir + "/params_" + tag + ".csv", true);
+          for(size_t r = 0; r < params.size(); r++)
+            S.gp->setByPath(gpcPath(params[r][0]), atof(params[r][1].c_str()));
+          // At the optimum the noise is small and K_uu ill-conditioned (cond ~ 3e5): GPy's jitter then
+          // moves its bound by ~5e-3 while GPc matches an exact numpy Titsias bound to 1e-10.
+          const double tol = stage ? 2e-2 : 1e-6;
+          const double refLoglik = readMatrix(fx.dir + "/loglik_" + tag + ".csv").getVal(0, 0);
+          checkNear(S.gp->logLikelihood(), refLoglik, tol, name + "/" + tag + ": DTCVAR log marginal likelihood equals GPy VarDTC");
+
+          // Predictions (GPy returns a single variance column).
+          CMatrix mu(fx.Xtest.getRows(), D), var(fx.Xtest.getRows(), D);
+          CMatrix ref = readMatrix(fx.dir + "/predict_" + tag + ".csv");
+          CMatrix refF = readMatrix(fx.dir + "/predict_noiseless_" + tag + ".csv");
+          S.gp->predictiveMeanVar(mu, var, fx.Xtest);
+          bool ok = true;
+          for(unsigned int i = 0; i < mu.getRows(); i++)
+            for(unsigned int d = 0; d < D; d++)
+              if(fabs(mu.getVal(i, d) - ref.getVal(i, d)) > tol * (1 + fabs(ref.getVal(i, d)))
+                 || fabs(var.getVal(i, d) - ref.getVal(i, D)) > tol * (1 + fabs(ref.getVal(i, D))))
+                ok = false;
+          check(ok, name + "/" + tag + ": DTCVAR predictive mean and variance equal GPy");
+          S.gp->latentMeanVar(mu, var, fx.Xtest);
+          ok = true;
+          for(unsigned int i = 0; i < mu.getRows(); i++)
+            for(unsigned int d = 0; d < D; d++)
+              if(fabs(mu.getVal(i, d) - refF.getVal(i, d)) > tol * (1 + fabs(refF.getVal(i, d)))
+                 || fabs(var.getVal(i, d) - refF.getVal(i, D)) > tol * (1 + fabs(refF.getVal(i, D))))
+                ok = false;
+          check(ok, name + "/" + tag + ": DTCVAR latent mean and variance equal GPy");
+
+          if(stage == 0)
+          {
+            // Gradients at the initial point (the optimum's gradients are optimiser residue).
+            const unsigned int P = S.gp->getOptNumParams();
+            const unsigned int nm = S.gp->getMean()->getNumParams();
+            CMatrix g(1, P);
+            g.zeros();
+            S.gp->computeObjectiveGradParams(g);
+            bool gok = true;
+            unsigned int k = 0;
+            for(size_t r = 0; r < params.size(); r++)
+            {
+              const string path = gpcPath(params[r][0]);
+              const double gRef = atof(params[r][2].c_str());
+              if(path.compare(0, 14, "mean_function.") == 0)
+              {
+                const double analytic = -g.getVal(P - nm + k);
+                if(fabs(analytic - gRef) > 1e-5 * (1.0 + fabs(gRef)))
+                {
+                  cout << "  " << path << " analytic " << analytic << " GPy " << gRef << endl;
+                  gok = false;
+                }
+                k++;
+              }
+              else
+              {
+                const double v0 = atof(params[r][1].c_str());
+                const double h = 1e-6 * (1.0 + fabs(v0));
+                S.gp->setByPath(path, v0 + h);
+                const double lp = S.gp->logLikelihood();
+                S.gp->setByPath(path, v0 - h);
+                const double lm = S.gp->logLikelihood();
+                S.gp->setByPath(path, v0);
+                const double fd = (lp - lm) / (2 * h);
+                if(fabs(fd - gRef) > 1e-4 * (1.0 + fabs(gRef)))
+                {
+                  cout << "  " << path << " finite difference " << fd << " GPy " << gRef << endl;
+                  gok = false;
+                }
+              }
+            }
+            check(gok && k == nm, name + ": DTCVAR gradients equal GPy's");
+          }
+        }
+      }
+    }
+
     // ---------- 3. y with mean mu  ==  y - mu(X) without a mean ----------
     {
       CMatrix Y;
@@ -544,6 +677,115 @@ int main()
             "duplicate siblings are numbered constmap, constmap_1");
     }
 
+    // ---------- 7. sparse approximations ----------
+    {
+      const int approxes[] = {CGp::DTC, CGp::DTCVAR, CGp::FITC, CGp::PITC};
+      const char* approxNames[] = {"DTC", "DTCVAR", "FITC", "PITC"};
+      const int modes[] = {CGp::SparseLinalgLegacy, CGp::SparseLinalgStableFactor, CGp::SparseLinalgLQ};
+      const char* modeNames[] = {"legacy", "stable", "lq"};
+      for(int a = 0; a < 4; a++)
+      {
+        for(int md = 0; md < 3; md++)
+        {
+          CMatrix Y;
+          CMatrix X = makeData(24, 2, 2, Y);
+          SparseModel S(X, Y, approxes[a], 3);
+          S.gp->setSparseLinalgMode(modes[md]);
+          CLinearMean l(2, 2);
+          CConstantMean c(2, 2);
+          randomise(l, 11);
+          randomise(c, 12);
+          CAdditiveMean am(l, c);
+          S.gp->setMean(am);
+          S.gp->setInducingFixed(true);
+          // The legacy A = K_uf K_fu + K_uu/beta path is ill-conditioned: its finite differences
+          // are only good to ~1e-3 even for the kernel parameters without any mean (checked below).
+          const double tol = (modes[md] == CGp::SparseLinalgLegacy) ? 1e-3 : 1e-5;
+          checkGradient(*S.gp, string(approxNames[a]) + "/" + modeNames[md] + " additive mean, fixed inducing", tol);
+          S.gp->setInducingFixed(false);
+          checkGradient(*S.gp, string(approxNames[a]) + "/" + modeNames[md] + " additive mean, learnt inducing",
+                        modes[md] == CGp::SparseLinalgLegacy ? 1e-2 : 1e-5);
+        }
+        // Baseline: legacy mode without any mean shows the same finite-difference slack.
+        {
+          CMatrix Y;
+          CMatrix X = makeData(24, 2, 2, Y);
+          SparseModel S(X, Y, approxes[a], 3);
+          S.gp->setSparseLinalgMode(CGp::SparseLinalgLegacy);
+          S.gp->setInducingFixed(true);
+          checkGradient(*S.gp, string(approxNames[a]) + "/legacy without a mean (baseline), fixed inducing", 1e-3);
+          S.gp->setInducingFixed(false);
+          checkGradient(*S.gp, string(approxNames[a]) + "/legacy without a mean (baseline), learnt inducing", 1e-2);
+        }
+        // Mean equals no mean on y - mu(X).
+        {
+          CMatrix Y;
+          CMatrix X = makeData(24, 2, 2, Y);
+          CLinearMean l(2, 2);
+          randomise(l, 13);
+          SparseModel with(X, Y, approxes[a], 3);
+          with.gp->setMean(l);
+          CMatrix mx(24, 2);
+          l.compute(mx, X);
+          CMatrix Ys(Y);
+          Ys.axpy(mx, -1.0);
+          SparseModel without(X, Ys, approxes[a], 3);
+          checkNear(with.gp->logLikelihood(), without.gp->logLikelihood(), 1e-12,
+                    string(approxNames[a]) + ": mean(y) equals no-mean(y - mu)");
+          CMatrix Xs(4, 2), m1(4, 2), v1(4, 2), m0(4, 2), v0(4, 2), mxs(4, 2);
+          for(unsigned int i = 0; i < 4; i++)
+            for(unsigned int j = 0; j < 2; j++)
+              Xs.setVal(-1.0 + 0.6 * i + 0.1 * j, i, j);
+          with.gp->latentMeanVar(m1, v1, Xs);
+          without.gp->latentMeanVar(m0, v0, Xs);
+          l.compute(mxs, Xs);
+          m0.axpy(mxs, 1.0);
+          check(m1.equals(m0, 1e-10) && v1.equals(v0, 1e-10), string(approxNames[a]) + ": prediction adds mu(X*), variance unchanged");
+        }
+        // Inducing inputs equal to the data: the sparse model equals FTC with the same mean.
+        {
+          CMatrix Y;
+          CMatrix X = makeData(12, 2, 2, Y);
+          CLinearMean l(2, 2);
+          CConstantMean c(2, 2);
+          randomise(l, 14);
+          randomise(c, 15);
+          CAdditiveMean am(l, c);
+          SparseModel S(X, Y, approxes[a], 1);
+          S.gp->setMean(am);
+          Model F(X, Y);
+          F.gp->setMean(am);
+          checkNear(S.gp->logLikelihood(), F.gp->logLikelihood(), 1e-5,
+                    string(approxNames[a]) + " with Z = X equals FTC: log likelihood");
+          const unsigned int P = S.gp->getOptNumParams();
+          const unsigned int nm = am.getNumParams();
+          CMatrix gs(1, P);
+          gs.zeros();
+          S.gp->computeObjectiveGradParams(gs);
+          const unsigned int PF = F.gp->getOptNumParams();
+          CMatrix gf(1, PF);
+          gf.zeros();
+          F.gp->computeObjectiveGradParams(gf);
+          bool ok = true;
+          for(unsigned int k = 0; k < nm; k++)
+            if(fabs(gs.getVal(P - nm + k) - gf.getVal(PF - nm + k)) > 1e-4 * (1.0 + fabs(gf.getVal(PF - nm + k))))
+              ok = false;
+          check(ok, string(approxNames[a]) + " with Z = X equals FTC: mean gradients");
+        }
+      }
+      // Learnt output scales are refused with a sparse approximation and a mean.
+      {
+        CMatrix Y;
+        CMatrix X = makeData(12, 2, 1, Y);
+        CConstantMean c(2, 1);
+        SparseModel S(X, Y, CGp::DTC, 2);
+        S.gp->setMean(c);
+        bool threw = false;
+        try { S.gp->setOutputScaleLearnt(true); } catch(ndlexceptions::NotImplementedError&) { threw = true; }
+        check(threw, "sparse + mean + learnt output scale is refused");
+      }
+    }
+
     // ---------- 6. refusals ----------
     {
       CMatrix Y;
@@ -553,21 +795,14 @@ int main()
         Model M(X, Y);
         M.gp->setMean(c);
         bool threw = false;
-        try { M.gp->setApproximationType(CGp::DTC); } catch(ndlexceptions::NotImplementedError&) { threw = true; }
-        check(threw, "sparse approximation after a mean function is refused");
+        try { M.gp->setApproximationType(CGp::DTC); threw = false; } catch(ndlexceptions::NotImplementedError&) { threw = true; }
+        check(!threw, "sparse approximation after a mean function is accepted");
         threw = false;
         try { M.gp->setEpInference(true); } catch(ndlexceptions::NotImplementedError&) { threw = true; }
         check(threw, "EP with a mean function is refused");
         threw = false;
         try { M.gp->setOptimiseX(true); } catch(ndlexceptions::NotImplementedError&) { threw = true; }
         check(threw, "optimising inputs with a mean function is refused");
-      }
-      {
-        Model M(X, Y);
-        M.gp->setApproximationType(CGp::DTC);
-        bool threw = false;
-        try { M.gp->setMean(c); } catch(ndlexceptions::NotImplementedError&) { threw = true; }
-        check(threw, "mean function on a DTC model is refused");
       }
       {
         Model M(X, Y);

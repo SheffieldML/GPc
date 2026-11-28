@@ -252,6 +252,8 @@ public:
     return outputScaleLearnt;
   }
   void setOutputScaleLearnt(const bool val) {
+    if(val && hasMean() && isSparseApproximation())
+      throw ndlexceptions::NotImplementedError("Learnt output scales with a mean function and a sparse approximation (CIP-0042).");
     outputScaleLearnt=val;
     if(outputScaleLearnt)
       scaleParamFixed.assign(getOutputDim(), false);
@@ -374,8 +376,8 @@ public:
   double getPepAlpha() const { return pepAlpha; }
 
   void setApproximationType(unsigned int val) {
-    if(hasMean() && val!=FTC)
-      throw ndlexceptions::NotImplementedError("Approximation other than FTC with a mean function (CIP-0042 Phase 2).");
+    if(hasMean() && val!=FTC && isOutputScaleLearnt())
+      throw ndlexceptions::NotImplementedError("Mean function with a sparse approximation and learnt output scales (CIP-0042).");
     approximationType=val;
     if(approximationType == FTC)
       setSparseApproximation(false);
@@ -704,6 +706,7 @@ public:
   void _testComputeKx(CMatrix& kX, const CMatrix& Xin) const; /// compute the kernel for some test points.
   
   void _posteriorMean(CMatrix& mu, const CMatrix& kX) const; /// compute the posterior mean given the kernel evaluated at test points.
+  void _meanGradientWeights(CMatrix& G) const;
   void _addMeanToPosterior(CMatrix& mu, const CMatrix& Xin) const; // CIP-0042: mu += scale * mean(Xin)
   // CIP-0031: includeObservationNoise adds 1/β (sparse) or likelihood.variance (FTC Gram path).
   void _posteriorVar(CMatrix& varSigma, CMatrix& kX, const CMatrix& Xin,

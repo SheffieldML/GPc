@@ -84,7 +84,7 @@ def _case(outdir: str, name: str, kind: str, q: int, d: int):
             for n, v, g in zip(names, vals, grad):
                 f.write(f"{n},{v:.17g},{g:.17g}\n")
         with open(os.path.join(cdir, f"loglik_{tag}.csv"), "w") as f:
-            f.write(f"{float(m.log_likelihood()):.17g}\n")
+            f.write(f"{np.asarray(m.log_likelihood()).item():.17g}\n")
         mu, var = m.predict(Xs)
         mu_f, var_f = m.predict_noiseless(Xs)
         _write(os.path.join(cdir, f"predict_{tag}.csv"), np.hstack([mu, var]),
@@ -99,6 +99,74 @@ def _case(outdir: str, name: str, kind: str, q: int, d: int):
     return m
 
 
+def _sparse_case(outdir: str, name: str, kind: str, q: int, d: int, num_inducing: int):
+    """DTCVAR (GPy VarDTC) with a mean function and fixed inducing inputs."""
+    rng = np.random.default_rng(SEED + zlib.crc32(name.encode()) % 100000)
+    X, Y, Xs = _data(q, d, rng)
+    mean = _build_mean(kind, q, d, rng)
+    Z = X[:: N // num_inducing][:num_inducing].copy()
+    kern = GPy.kern.RBF(q, variance=1.3, lengthscale=0.8)
+    m = GPy.models.SparseGPRegression(X, Y, Z=Z, kernel=kern, mean_function=mean)
+    m.likelihood.variance = 0.05
+    m.inducing_inputs.fix()
+
+    cdir = os.path.join(outdir, name)
+    os.makedirs(cdir, exist_ok=True)
+    _write(os.path.join(cdir, "X.csv"), X)
+    _write(os.path.join(cdir, "Y.csv"), Y)
+    _write(os.path.join(cdir, "Xtest.csv"), Xs)
+    _write(os.path.join(cdir, "Z.csv"), Z)
+
+    def dump(tag: str):
+        names = m.parameter_names_flat(include_fixed=True)
+        p0 = m.param_array.copy()
+        gpy_grad = m.gradient.copy()
+        # GPy's analytic dL/dm in VarDTC disagrees with its own log likelihood (checked by
+        # finite differences), so the reference gradient is the central difference of GPy's
+        # log likelihood; GPy's reported value is kept for the record.
+        fd = np.zeros_like(p0)
+        for idx, n in enumerate(names):
+            if "inducing" in n:
+                continue
+            h = 1e-6 * (1.0 + abs(p0[idx]))
+            m.param_array[idx] = p0[idx] + h
+            m._trigger_params_changed()
+            lp = np.asarray(m.log_likelihood()).item()
+            m.param_array[idx] = p0[idx] - h
+            m._trigger_params_changed()
+            lm = np.asarray(m.log_likelihood()).item()
+            m.param_array[idx] = p0[idx]
+            m._trigger_params_changed()
+            fd[idx] = (lp - lm) / (2 * h)
+        with open(os.path.join(cdir, f"params_{tag}.csv"), "w") as f:
+            f.write("name,value,gradient,gpy_reported_gradient\n")
+            for n, v, g, gr in zip(names, p0, fd, gpy_grad):
+                if "inducing" in n:
+                    continue
+                f.write(f"{n},{v:.17g},{g:.17g},{gr:.17g}\n")
+        with open(os.path.join(cdir, f"loglik_{tag}.csv"), "w") as f:
+            f.write(f"{np.asarray(m.log_likelihood()).item():.17g}\n")
+        mu, var = m.predict(Xs)
+        mu_f, var_f = m.predict_noiseless(Xs)
+        _write(os.path.join(cdir, f"predict_{tag}.csv"), np.hstack([mu, var]),
+               header="predictive mean (D cols), predictive variance (D cols)")
+        _write(os.path.join(cdir, f"predict_noiseless_{tag}.csv"), np.hstack([mu_f, var_f]),
+               header="latent mean (D cols), latent variance (D cols)")
+        _write(os.path.join(cdir, f"mean_at_test_{tag}.csv"), mean.f(Xs))
+
+    dump("initial")
+    # Bound the hyperparameters so the optimiser keeps K_uu positive definite, then free them
+    # so the recorded gradients are in raw parameter units.
+    m.rbf.lengthscale.constrain_bounded(0.4, 3.0)
+    m.rbf.variance.constrain_bounded(0.05, 10.0)
+    m.likelihood.variance.constrain_bounded(1e-3, 5.0)
+    m.optimize(messages=False, max_iters=500)
+    m.rbf.lengthscale.unconstrain()
+    m.rbf.variance.unconstrain()
+    m.likelihood.variance.unconstrain()
+    dump("optimised")
+
+
 def main() -> int:
     outdir = sys.argv[1] if len(sys.argv) > 1 else os.path.join("testdata", "mean")
     os.makedirs(outdir, exist_ok=True)
@@ -111,6 +179,9 @@ def main() -> int:
     ]
     for name, kind, q, d in cases:
         _case(outdir, name, kind, q, d)
+
+    _sparse_case(outdir, "sparse_linear_1d", "linear", 1, 1, 4)
+    _sparse_case(outdir, "sparse_additive_2d_2out", "additive", 2, 2, 8)
 
     commit = "unknown"
     try:

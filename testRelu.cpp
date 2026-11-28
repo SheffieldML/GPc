@@ -381,6 +381,280 @@ void testStream(const string& label, CKern& kern)
 
 } // namespace
 
+
+// ---- 6. Phase 2: ridge windows in weight space --------------------------------------------
+
+struct RidgeCase
+{
+  CMatrix X, V, a, G;
+  double s;
+};
+
+RidgeCase ridgeCase(unsigned int d)
+{
+  RidgeCase rc;
+  rc.X = testInputs(d);
+  const unsigned int N = rc.X.getRows(), M = 5, Dp = d + 1;
+  rc.V.resize(M, Dp);
+  rc.a.resize(M, 1);
+  rc.G.resize(N, M);
+  for(unsigned int m = 0; m < M; m++)
+  {
+    double nrm = 0.0;
+    for(unsigned int k = 0; k < Dp; k++)
+    {
+      const double v = sin(0.9 * (m + 1) + 1.7 * (k + 1)) + 0.2 * (double)k - 0.3;
+      rc.V.setVal(v, m, k);
+      nrm += v * v;
+    }
+    for(unsigned int k = 0; k < Dp; k++)
+      rc.V.setVal(rc.V.getVal(m, k) / sqrt(nrm), m, k);
+    rc.a.setVal(0.8 * cos(1.1 * (m + 1)), m, 0);
+    for(unsigned int n = 0; n < N; n++)
+      rc.G.setVal(cos(0.6 * (n + 1) * (m + 2)) + 0.1, n, m);
+  }
+  rc.s = 0.7;
+  return rc;
+}
+
+double ridgeObjective(const CKern& k, const RidgeCase& rc)
+{
+  CMatrix K;
+  k.wsRidgeCrossCompute(K, rc.X, rc.V, rc.a, rc.s);
+  return inner(rc.G, K);
+}
+
+double maxAbsDiff(const CMatrix& A, const CMatrix& B)
+{
+  double w = 0.0;
+  for(unsigned int i = 0; i < A.getRows(); i++)
+    for(unsigned int j = 0; j < A.getCols(); j++)
+      w = max(w, fabs(A.getVal(i, j) - B.getVal(i, j)));
+  return w;
+}
+
+// Every ridge gradient against central finite differences of <G, K_fu>.
+void testRidgeGradients(const string& label, CKern& kern, unsigned int d)
+{
+  RidgeCase rc = ridgeCase(d);
+  const double h = 1e-6;
+  CMatrix g(1, kern.getNumParams()), gX, gS, gV, ga;
+  kern.wsRidgeGradParams(g, rc.X, rc.V, rc.a, rc.s, rc.G);
+  kern.wsRidgeGradX(gX, rc.X, rc.V, rc.a, rc.s, rc.G);
+  kern.wsRidgeGradS(gS, rc.X, rc.V, rc.a, rc.s, rc.G);
+  kern.wsRidgeGradVA(gV, ga, rc.X, rc.V, rc.a, rc.s, rc.G);
+
+  double worstP = 0.0, worstX = 0.0, worstV = 0.0, worstA = 0.0;
+  for(unsigned int p = 0; p < kern.getNumParams(); p++)
+  {
+    const double p0 = kern.getParam(p);
+    kern.setParam(p0 + h, p);
+    const double fp = ridgeObjective(kern, rc);
+    kern.setParam(p0 - h, p);
+    const double fm = ridgeObjective(kern, rc);
+    kern.setParam(p0, p);
+    worstP = max(worstP, fabs(g.getVal(p) - (fp - fm) / (2.0 * h)) / (1.0 + fabs(g.getVal(p))));
+  }
+  for(unsigned int n = 0; n < rc.X.getRows(); n++)
+    for(unsigned int j = 0; j < d; j++)
+    {
+      const double x0 = rc.X.getVal(n, j);
+      rc.X.setVal(x0 + h, n, j);
+      const double fp = ridgeObjective(kern, rc);
+      rc.X.setVal(x0 - h, n, j);
+      const double fm = ridgeObjective(kern, rc);
+      rc.X.setVal(x0, n, j);
+      worstX = max(worstX, fabs(gX.getVal(n, j) - (fp - fm) / (2.0 * h)) / (1.0 + fabs(gX.getVal(n, j))));
+    }
+  for(unsigned int m = 0; m < rc.V.getRows(); m++)
+  {
+    for(unsigned int k = 0; k <= d; k++)
+    {
+      const double v0 = rc.V.getVal(m, k);
+      rc.V.setVal(v0 + h, m, k);
+      const double fp = ridgeObjective(kern, rc);
+      rc.V.setVal(v0 - h, m, k);
+      const double fm = ridgeObjective(kern, rc);
+      rc.V.setVal(v0, m, k);
+      worstV = max(worstV, fabs(gV.getVal(m, k) - (fp - fm) / (2.0 * h)) / (1.0 + fabs(gV.getVal(m, k))));
+    }
+    const double a0 = rc.a.getVal(m, 0);
+    rc.a.setVal(a0 + h, m, 0);
+    const double fp = ridgeObjective(kern, rc);
+    rc.a.setVal(a0 - h, m, 0);
+    const double fm = ridgeObjective(kern, rc);
+    rc.a.setVal(a0, m, 0);
+    worstA = max(worstA, fabs(ga.getVal(m, 0) - (fp - fm) / (2.0 * h)) / (1.0 + fabs(ga.getVal(m, 0))));
+  }
+  const double s0 = rc.s;
+  rc.s = s0 + h;
+  const double fp = ridgeObjective(kern, rc);
+  rc.s = s0 - h;
+  const double fm = ridgeObjective(kern, rc);
+  rc.s = s0;
+  const double worstS = fabs(gS.getVal(0) - (fp - fm) / (2.0 * h)) / (1.0 + fabs(gS.getVal(0)));
+  expect(worstP < 1e-6, label + ": wsRidgeGradParams matches finite differences (" + str(worstP) + ")");
+  expect(worstX < 1e-6, label + ": wsRidgeGradX matches finite differences (" + str(worstX) + ")");
+  expect(worstV < 1e-6, label + ": wsRidgeGradVA (V) matches finite differences (" + str(worstV) + ")");
+  expect(worstA < 1e-6, label + ": wsRidgeGradVA (a) matches finite differences (" + str(worstA) + ")");
+  expect(worstS < 1e-6, label + ": wsRidgeGradS matches finite differences (" + str(worstS) + ")");
+}
+
+// GEMM bulk path versus the per-element reference (CKern::setLegacyRidge).
+void testRidgeBulkVsReference(const string& label, const CKern& kern, unsigned int d)
+{
+  RidgeCase rc = ridgeCase(d);
+  struct Out { CMatrix K, g, gX, gS, gV, ga; };
+  Out bulk, ref;
+  for(int pass = 0; pass < 2; pass++)
+  {
+    CKern::setLegacyRidge(pass == 1);
+    Out& o = (pass == 0) ? bulk : ref;
+    o.g.resize(1, kern.getNumParams());
+    kern.wsRidgeCrossCompute(o.K, rc.X, rc.V, rc.a, rc.s);
+    kern.wsRidgeGradParams(o.g, rc.X, rc.V, rc.a, rc.s, rc.G);
+    kern.wsRidgeGradX(o.gX, rc.X, rc.V, rc.a, rc.s, rc.G);
+    kern.wsRidgeGradS(o.gS, rc.X, rc.V, rc.a, rc.s, rc.G);
+    kern.wsRidgeGradVA(o.gV, o.ga, rc.X, rc.V, rc.a, rc.s, rc.G);
+  }
+  CKern::setLegacyRidge(false);
+  expect(maxAbsDiff(bulk.K, ref.K) < 1e-12, label + ": bulk K_fu equals per-element reference");
+  expect(maxAbsDiff(bulk.g, ref.g) < 1e-12, label + ": bulk wsRidgeGradParams equals reference");
+  expect(maxAbsDiff(bulk.gX, ref.gX) < 1e-12, label + ": bulk wsRidgeGradX equals reference");
+  expect(maxAbsDiff(bulk.gS, ref.gS) < 1e-12, label + ": bulk wsRidgeGradS equals reference");
+  expect(maxAbsDiff(bulk.gV, ref.gV) < 1e-12, label + ": bulk grad V equals reference");
+  expect(maxAbsDiff(bulk.ga, ref.ga) < 1e-12, label + ": bulk grad a equals reference");
+}
+
+void testRidgeArcCosinePin(unsigned int d)
+{
+  // relu(1,1,1) has Sigma = I, which is exactly the whitened setting of the arc-cosine ridge.
+  CReluKern relu(d);
+  setParams(relu, 1.0, 1.0, 1.0);
+  CArcCosineKern arc(d);
+  arc.setOrder(1);
+  arc.setVariance(1.0);
+  RidgeCase rc = ridgeCase(d);
+  CMatrix Kr, Ka;
+  relu.wsRidgeCrossCompute(Kr, rc.X, rc.V, rc.a, rc.s);
+  arc.wsRidgeCrossCompute(Ka, rc.X, rc.V, rc.a, rc.s);
+  expect(maxAbsDiff(Kr, Ka) < 1e-12, "ridge K_fu of relu(1,1,1) equals arc-cosine order-1 ridge K_fu");
+  setParams(relu, 1.0, 1.0, 2.5);
+  arc.setVariance(2.5);
+  relu.wsRidgeCrossCompute(Kr, rc.X, rc.V, rc.a, rc.s);
+  arc.wsRidgeCrossCompute(Ka, rc.X, rc.V, rc.a, rc.s);
+  expect(maxAbsDiff(Kr, Ka) < 1e-12, "... and with variance 2.5");
+}
+
+// Positive homogeneity: (weightVariance, biasVariance, variance) -> (c w, c b, variance / c) scales
+// x_hat by sqrt(c) and the soft-ReLU by sqrt(c), so the ridge K_fu is exactly invariant (the
+// documented flat direction, now for the weight-space windows).  Unlike the MLP erf windows this
+// holds because there is no "+1" in the denominator.  A control with variance NOT rescaled must differ.
+void testRidgeFlatDirection(unsigned int d)
+{
+  CReluKern a(d), b(d), ctrl(d);
+  setParams(a, 1.3, 0.6, 0.9);
+  setParams(b, 1.3 * 2.5, 0.6 * 2.5, 0.9 / 2.5);
+  setParams(ctrl, 1.3 * 2.5, 0.6 * 2.5, 0.9);
+  RidgeCase rc = ridgeCase(d);
+  CMatrix Ka, Kb, Kc;
+  a.wsRidgeCrossCompute(Ka, rc.X, rc.V, rc.a, rc.s);
+  b.wsRidgeCrossCompute(Kb, rc.X, rc.V, rc.a, rc.s);
+  ctrl.wsRidgeCrossCompute(Kc, rc.X, rc.V, rc.a, rc.s);
+  expect(maxAbsDiff(Ka, Kb) < 1e-12, "ridge K_fu is invariant along the flat direction");
+  expect(maxAbsDiff(Ka, Kc) > 1e-3, "... and the control (variance not rescaled) differs");
+}
+
+void testRidgeCompound(unsigned int d)
+{
+  CReluKern relu(d);
+  setParams(relu, 1.3, 0.6, 0.9);
+  CWhiteKern white(d);
+  CCmpndKern cmp(d);
+  cmp.addKern(&relu);
+  cmp.addKern(&white);
+  RidgeCase rc = ridgeCase(d);
+  CMatrix Kc, Kr, gc(1, cmp.getNumParams()), gr(1, relu.getNumParams());
+  cmp.wsRidgeCrossCompute(Kc, rc.X, rc.V, rc.a, rc.s);
+  relu.wsRidgeCrossCompute(Kr, rc.X, rc.V, rc.a, rc.s);
+  expect(maxAbsDiff(Kc, Kr) < 1e-14, "relu + white compound: K_fu equals the relu K_fu");
+  cmp.wsRidgeGradParams(gc, rc.X, rc.V, rc.a, rc.s, rc.G);
+  relu.wsRidgeGradParams(gr, rc.X, rc.V, rc.a, rc.s, rc.G);
+  double worst = 0.0;
+  for(unsigned int p = 0; p < relu.getNumParams(); p++)
+    worst = max(worst, fabs(gc.getVal(p) - gr.getVal(p)));
+  expect(worst < 1e-14 && fabs(gc.getVal(relu.getNumParams())) < 1e-14,
+         "relu + white compound: parameter gradients match, white slot is zero");
+  testRidgeGradients("relu + white", cmp, d);
+
+  CReluardKern ard(d);
+  setParams(ard, 1.3, 0.6, 0.9);
+  CCmpndKern cmpArd(d);
+  cmpArd.addKern(&ard);
+  cmpArd.addKern(&white);
+  testRidgeGradients("reluard + white", cmpArd, d);
+
+  CRbfKern rbf(d);
+  CCmpndKern bad(d);
+  bad.addKern(&relu);
+  bad.addKern(&rbf);
+  bool threw = false;
+  try { bad.wsRidgeCrossCompute(Kc, rc.X, rc.V, rc.a, rc.s); }
+  catch(ndlexceptions::Error&) { threw = true; }
+  expect(threw, "relu + rbf compound still raises a typed error for weight-space windows");
+  CCmpndKern two(d);
+  two.addKern(&relu);
+  two.addKern(&ard);
+  threw = false;
+  try { two.wsRidgeCrossCompute(Kc, rc.X, rc.V, rc.a, rc.s); }
+  catch(ndlexceptions::Error&) { threw = true; }
+  expect(threw, "relu + reluard compound (two signals) raises a typed error");
+}
+
+void testSupportsRidge(unsigned int d)
+{
+  CReluKern relu(d);
+  CReluardKern reluard(d);
+  CMlpKern mlp(d);
+  CMlpardKern mlpard(d);
+  CArcCosineKern arc(d);
+  CRbfKern rbf(d);
+  CWhiteKern white(d);
+  expect(relu.supportsRidgeWindows() && reluard.supportsRidgeWindows(),
+         "supportsRidgeWindows: relu, reluard");
+  expect(mlp.supportsRidgeWindows() && mlpard.supportsRidgeWindows() && arc.supportsRidgeWindows(),
+         "supportsRidgeWindows: mlp, mlpard, arccos");
+  expect(!rbf.supportsRidgeWindows() && !white.supportsRidgeWindows(),
+         "supportsRidgeWindows: rbf, white are false");
+  CCmpndKern a(d), b(d), c(d), e(d);
+  a.addKern(&relu); a.addKern(&white);
+  b.addKern(&relu); b.addKern(&rbf);
+  c.addKern(&relu); c.addKern(&mlp);
+  e.addKern(&white);
+  expect(a.supportsRidgeWindows(), "supportsRidgeWindows: relu + white compound");
+  expect(!b.supportsRidgeWindows(), "supportsRidgeWindows: relu + rbf compound is false");
+  expect(!c.supportsRidgeWindows(), "supportsRidgeWindows: two signal kernels is false");
+  expect(!e.supportsRidgeWindows(), "supportsRidgeWindows: white alone is false");
+}
+
+// Hermite and isotropic windows are deliberately not implemented for ReLU (erf is odd, ReLU is
+// not; see CIP-0043).  They must fail with typed errors, never with a wrong answer.
+void testUnsupportedWindows(unsigned int d)
+{
+  CReluKern relu(d);
+  RidgeCase rc = ridgeCase(d);
+  CMatrix K;
+  vector<unsigned int> ks(rc.V.getRows(), 1);
+  bool threw = false;
+  try { relu.wsHermiteCrossCompute(K, rc.X, rc.V, ks); }
+  catch(ndlexceptions::NotImplementedError&) { threw = true; }
+  expect(threw, "relu: Hermite windows raise NotImplementedError");
+  threw = false;
+  try { relu.wsCrossCompute(K, rc.X, rc.V, rc.s); }
+  catch(ndlexceptions::NotImplementedError&) { threw = true; }
+  expect(threw, "relu: isotropic weight-space windows raise NotImplementedError");
+}
+
 int main()
 {
   try
@@ -439,6 +713,28 @@ int main()
     cout << "-- stream" << endl;
     testStream("relu", relu);
     testStream("reluard", reluard);
+
+    cout << "-- ridge windows (CIP-0043 Phase 2)" << endl;
+    testSupportsRidge(d);
+    {
+      CReluKern r(d), rs(d);
+      CReluardKern ra(d), ras(d);
+      setParams(r, 1.3, 0.6, 0.9);
+      setParams(rs, 2.0, 1e-3, 1.4);
+      setParams(ra, 1.3, 0.6, 0.9);
+      setParams(ras, 2.0, 1e-3, 1.4);
+      testRidgeGradients("relu", r, d);
+      testRidgeGradients("reluard", ra, d);
+      testRidgeGradients("relu (small bias)", rs, d);
+      testRidgeGradients("reluard (small bias)", ras, d);
+      testRidgeBulkVsReference("relu", r, d);
+      testRidgeBulkVsReference("reluard", ra, d);
+      testRidgeBulkVsReference("relu (small bias)", rs, d);
+    }
+    testRidgeArcCosinePin(d);
+    testRidgeFlatDirection(d);
+    testRidgeCompound(d);
+    testUnsupportedWindows(d);
 
     cout << "Number of failures: " << fails << "." << endl;
     return fails > 0 ? 1 : 0;

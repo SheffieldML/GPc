@@ -330,6 +330,10 @@ class CKern : public CMatInterface, public CStreamInterface, public CTransformab
   virtual void wsRidgeGradVA(CMatrix& gV, CMatrix& ga, const CMatrix& X, const CMatrix& V,
                              const CMatrix& a, double s, const CMatrix& gKfu) const;
 
+  // CIP-0043: true iff this kernel implements the weight-space ridge-window hooks
+  // (wsRidge*).  Callers use this instead of testing the kernel name string.
+  virtual bool supportsRidgeWindows() const { return false; }
+
   virtual bool isUpdateXused() const
   {
     return updateXused;
@@ -855,6 +859,7 @@ class CCmpndKern: public CComponentKern {
                const CMatrix& gKfu) const;
   void wsGradS(CMatrix& gS, const CMatrix& X, const CMatrix& W, double s,
                const CMatrix& gKfu) const;
+  bool supportsRidgeWindows() const;
   void wsRidgeCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
                            const CMatrix& a, double s) const;
   void wsHermiteCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
@@ -1479,6 +1484,7 @@ class CMlpKern: public CKern {
   {
     variance = val;
   }
+  bool supportsRidgeWindows() const { return true; }
   void setInitParam();
   double diagComputeElement(const CMatrix& X, unsigned int index) const;
   void setParam(double val, unsigned int paramNum);
@@ -1556,6 +1562,7 @@ class CArcCosineKern: public CKern {
   void setVariance(double val) { variance = val; }
   void setOrder(unsigned int ord);
   unsigned int getOrder() const { return order; }
+  bool supportsRidgeWindows() const { return true; }
   void setInitParam();
   double diagComputeElement(const CMatrix& X, unsigned int index) const;
   void setParam(double val, unsigned int paramNum);
@@ -1764,6 +1771,7 @@ class CMlpardKern: public CArdKern {
   {
     variance = val;
   }
+  bool supportsRidgeWindows() const { return true; }
   void setInitParam();
   double diagComputeElement(const CMatrix& X, unsigned int index) const;
   void setParam(double val, unsigned int paramNum);
@@ -1870,6 +1878,18 @@ class CReluKern: public CKern {
   double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
   double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const;
 
+  // CIP-0043 Phase 2: ridge windows in prior-whitened weight space (general Sigma).
+  bool supportsRidgeWindows() const { return true; }
+  void wsRidgeCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
+                           const CMatrix& a, double s) const;
+  void wsRidgeGradParams(CMatrix& g, const CMatrix& X, const CMatrix& V,
+                         const CMatrix& a, double s, const CMatrix& gKfu) const;
+  void wsRidgeGradX(CMatrix& gX, const CMatrix& X, const CMatrix& V,
+                    const CMatrix& a, double s, const CMatrix& gKfu) const;
+  void wsRidgeGradS(CMatrix& gS, const CMatrix& X, const CMatrix& V,
+                    const CMatrix& a, double s, const CMatrix& gKfu) const;
+  void wsRidgeGradVA(CMatrix& gV, CMatrix& ga, const CMatrix& X, const CMatrix& V,
+                     const CMatrix& a, double s, const CMatrix& gKfu) const;
  private:
   void _init();
   double weightVariance;
@@ -1919,6 +1939,18 @@ class CReluardKern: public CArdKern {
   double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
   double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const;
 
+  // CIP-0043 Phase 2: ridge windows in prior-whitened weight space (general Sigma).
+  bool supportsRidgeWindows() const { return true; }
+  void wsRidgeCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
+                           const CMatrix& a, double s) const;
+  void wsRidgeGradParams(CMatrix& g, const CMatrix& X, const CMatrix& V,
+                         const CMatrix& a, double s, const CMatrix& gKfu) const;
+  void wsRidgeGradX(CMatrix& gX, const CMatrix& X, const CMatrix& V,
+                    const CMatrix& a, double s, const CMatrix& gKfu) const;
+  void wsRidgeGradS(CMatrix& gS, const CMatrix& X, const CMatrix& V,
+                    const CMatrix& a, double s, const CMatrix& gKfu) const;
+  void wsRidgeGradVA(CMatrix& gV, CMatrix& ga, const CMatrix& X, const CMatrix& V,
+                     const CMatrix& a, double s, const CMatrix& gKfu) const;
  private:
   void _init();
   double weightVariance;

@@ -12974,11 +12974,12 @@ void CCmpndKern::greensGradS(CMatrix& gS, const CMatrix& X, const CMatrix& Z, do
 namespace {
 
 // CIP-0028 Phase 3: weight-space compounds allow exactly one signal kernel
-// (mlp / mlpard / arccos) plus optional white (contributes 0 to K_fu; put
+// (mlp / mlpard / arccos / relu / reluard) plus optional white (contributes 0 to K_fu; put
 // observation noise in β / Gaussian_noise.variance — CIP-0027).
 inline bool wsIsSignalType(const string& t)
 {
-  return t == "mlp" || t == "mlpard" || t == "arccos" || t == "arccosine";
+  return t == "mlp" || t == "mlpard" || t == "arccos" || t == "arccosine"
+         || t == "relu" || t == "reluard";
 }
 inline bool wsIsSilentType(const string& t)
 {
@@ -12996,23 +12997,40 @@ inline CKern* wsSelectCompoundSignal(const vector<std::unique_ptr<CKern> >& comp
     {
       if(signal != 0)
         throw ndlexceptions::Error(
-            "weight-space compound: at most one of mlp / mlpard / arccos "
+            "weight-space compound: at most one of mlp / mlpard / arccos / relu / reluard "
             "(got a second '" + t + "')");
       signal = components[i].get();
       continue;
     }
     throw ndlexceptions::Error(
         "weight-space compound: unsupported component '" + t
-        + "' (allowed: one mlp|mlpard|arccos plus optional white; "
+        + "' (allowed: one mlp|mlpard|arccos|relu|reluard plus optional white; "
           "put observation noise in beta / Gaussian_noise.variance)");
   }
   if(signal == 0)
     throw ndlexceptions::Error(
-        "weight-space compound: need one mlp|mlpard|arccos component");
+        "weight-space compound: need one mlp|mlpard|arccos|relu|reluard component");
   return signal;
 }
 
 } // namespace
+
+bool CCmpndKern::supportsRidgeWindows() const
+{
+  // Non-throwing mirror of wsSelectCompoundSignal: exactly one signal component
+  // (plus optional white) and that component supports ridge windows.
+  const CKern* signal = 0;
+  for(size_t i = 0; i < components.size(); i++)
+  {
+    const string t = components[i]->getType();
+    if(wsIsSilentType(t))
+      continue;
+    if(!wsIsSignalType(t) || signal != 0)
+      return false;
+    signal = components[i].get();
+  }
+  return signal != 0 && signal->supportsRidgeWindows();
+}
 
 void CCmpndKern::wsCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& W, double s) const
 {
@@ -15839,4 +15857,388 @@ void CReluardKern::inducingGradZ(CMatrix& gZ, const CMatrix& Z, const CMatrix& X
                           const CMatrix* /*KuuCached*/, const CMatrix* /*KufCached*/) const
 {
   reluInducingGradZ(gZ, *this, Z, X, gKuu, gKuf, weightVariance, biasVariance, variance, &scales);
+}
+
+// ---------------------------------------------------------------------------------------------
+// CIP-0043 Phase 2: ReLU ridge windows in prior-whitened weight space (general Sigma).
+//
+// With x_hat = Sigma^{1/2} x_tilde (bias coordinate appended) the ridge feature is
+// sqrt(variance) relu(omega . x_hat), omega ~ N(0, I).  Against a Gaussian ridge window
+// (direction v_m, offset a_m, softness s) the integral is
+//   K_fu[n,m] = sqrt(variance) A_m softReLU(mu_m t, |x_hat|^2 - (1 - c_s) t^2),  t = v_m . x_hat,
+// with c_s, mu_m, A_m exactly as for the arc-cosine order-1 windows (which are the Sigma = I case).
+// There is no "+1" in the denominator, so unlike the MLP erf windows the result is homogeneous.
+// Gradients follow x_hat -> Sigma_j through dx_hat_j / dSigma_j = x_hat_j / (2 Sigma_j).
+//
+// Two evaluation paths: a per-element reference (CKern::setLegacyRidge(true)) and a GEMM bulk path
+// (default) in the style of CIP-003F.  The scalar soft-ReLU maths is shared.
+// ---------------------------------------------------------------------------------------------
+namespace {
+
+inline void reluSoftEval(double mean, double vlin, double& soft, double& dM, double& dV)
+{
+  if(!(vlin > 1e-28))
+  {
+    soft = (mean > 0.0) ? mean : 0.0;
+    dM = (mean > 0.0) ? 1.0 : 0.0;
+    dV = 0.0;
+    return;
+  }
+  const double sig = sqrt(vlin);
+  const double z = mean / sig;
+  const double Phi = arccosNormCdf(z);
+  const double phi = arccosNormPdf(z);
+  soft = mean * Phi + sig * phi;
+  dM = Phi;
+  dV = 0.5 * phi / sig;
+}
+
+struct ReluRidgeSetup
+{
+  unsigned int N, M, Dp, d;
+  double s, s2, cs, dcs, B, var;
+  vector<double> sq, n2, mu, Am, aVec, dmuDs, dAmDs;
+  CMatrix Xh; // N x Dp, x_hat = Sigma^{1/2} x_tilde
+
+  void init(double variance, const vector<double>& sigmaDiag, const CMatrix& X,
+            const CMatrix& V, const CMatrix& a, double sIn)
+  {
+    N = X.getRows();
+    M = V.getRows();
+    d = X.getCols();
+    Dp = d + 1;
+    DIMENSIONMATCH(V.getCols() == Dp);
+    DIMENSIONMATCH(sigmaDiag.size() == Dp);
+    DIMENSIONMATCH(a.getRows() == M && a.getCols() == 1);
+    BOUNDCHECK(sIn > 0.0 && variance >= 0.0);
+    for(unsigned int j = 0; j < Dp; j++)
+      BOUNDCHECK(sigmaDiag[j] > 0.0);
+    var = variance;
+    s = sIn;
+    s2 = s * s;
+    cs = 2.0 * s2 / (2.0 + s2);
+    dcs = 8.0 * s / ((2.0 + s2) * (2.0 + s2));
+    B = sqrt(variance);
+    sq.resize(Dp);
+    for(unsigned int j = 0; j < Dp; j++)
+      sq[j] = sqrt(sigmaDiag[j]);
+    Xh.resize(N, Dp);
+    n2.assign(N, 0.0);
+    for(unsigned int n = 0; n < N; n++)
+    {
+      double acc = 0.0;
+      for(unsigned int j = 0; j < d; j++)
+      {
+        const double xh = sq[j] * X.getVal(n, j);
+        Xh.setVal(xh, n, j);
+        acc += xh * xh;
+      }
+      Xh.setVal(sq[d], n, d);
+      n2[n] = acc + sigmaDiag[d];
+    }
+    mu.resize(M);
+    Am.resize(M);
+    aVec.resize(M);
+    dmuDs.resize(M);
+    dAmDs.resize(M);
+    const double a0 = pow(2.0 * M_PI, -0.25) * pow(M_PI * s2, -0.25) * sqrt(2.0 * M_PI * cs);
+    for(unsigned int m = 0; m < M; m++)
+    {
+      const double am = a.getVal(m, 0);
+      aVec[m] = am;
+      mu[m] = am * cs / s2;
+      Am[m] = a0 * exp(mu[m] * mu[m] / (2.0 * cs) - am * am / (2.0 * s2));
+      dmuDs[m] = am * (s * dcs - 2.0 * cs) / (s2 * s);
+      const double dlogA = -0.5 / s + 0.5 * dcs / cs + mu[m] * dmuDs[m] / cs
+                           - mu[m] * mu[m] * dcs / (2.0 * cs * cs) + am * am / (s2 * s);
+      dAmDs[m] = Am[m] * dlogA;
+    }
+  }
+
+  // Scalar state of pair (n,m) given t = v_m . x_hat_n.
+  inline void pair(unsigned int n, unsigned int m, double t, double& soft, double& dM,
+                   double& dV) const
+  {
+    const double vlin = max(n2[n] - (1.0 - cs) * t * t, 0.0);
+    reluSoftEval(mu[m] * t, vlin, soft, dM, dV);
+  }
+};
+
+void reluRidgeKfu(CMatrix& Kfu, double variance, const vector<double>& sigmaDiag,
+                  const CMatrix& X, const CMatrix& V, const CMatrix& a, double s)
+{
+  ReluRidgeSetup st;
+  st.init(variance, sigmaDiag, X, V, a, s);
+  Kfu.resize(st.N, st.M);
+  CMatrix T;
+  if(!gRidgeLegacy)
+  {
+    T.resize(st.N, st.M);
+    T.gemm(st.Xh, V, 1.0, 0.0, "N", "T");
+  }
+  for(unsigned int n = 0; n < st.N; n++)
+    for(unsigned int m = 0; m < st.M; m++)
+    {
+      double t;
+      if(gRidgeLegacy)
+      {
+        t = 0.0;
+        for(unsigned int k = 0; k < st.Dp; k++)
+          t += V.getVal(m, k) * st.Xh.getVal(n, k);
+      }
+      else
+        t = T.getVal(n, m);
+      double soft, dM, dV;
+      st.pair(n, m, t, soft, dM, dV);
+      Kfu.setVal(st.B * st.Am[m] * soft, n, m);
+    }
+}
+
+// <gKfu, dK_fu/d(.)> for every ridge quantity; a null pointer skips that output.
+//   gSig : (d+1) gradient w.r.t. the diagonal prior variances Sigma_j (bias last)
+//   gVar : kernel variance;  gV, ga : window directions / offsets;  gX : inputs;  gS : softness
+void reluRidgeGradAll(double variance, const vector<double>& sigmaDiag, const CMatrix& X,
+                      const CMatrix& V, const CMatrix& a, double s, const CMatrix& gKfu,
+                      vector<double>* gSig, double* gVar, CMatrix* gV, CMatrix* ga,
+                      CMatrix* gX, double* gS)
+{
+  ReluRidgeSetup st;
+  st.init(variance, sigmaDiag, X, V, a, s);
+  const unsigned int N = st.N, M = st.M, Dp = st.Dp, d = st.d;
+  DIMENSIONMATCH(gKfu.getRows() == N && gKfu.getCols() == M);
+  if(gSig) gSig->assign(Dp, 0.0);
+  if(gVar) *gVar = 0.0;
+  if(gV) { gV->resize(M, Dp); gV->zeros(); }
+  if(ga) { ga->resize(M, 1); ga->zeros(); }
+  if(gX) { gX->resize(N, d); gX->zeros(); }
+  double accS = 0.0, accVar = 0.0;
+  const bool needDx = (gSig != 0) || (gX != 0);
+  const bool needP = needDx || (gV != 0);
+  const double c1 = 1.0 - st.cs;
+
+  CMatrix T, P, Q;
+  vector<double> R;
+  if(!gRidgeLegacy)
+  {
+    T.resize(N, M);
+    T.gemm(st.Xh, V, 1.0, 0.0, "N", "T");
+  }
+  if(needP && !gRidgeLegacy)
+    P.resize(N, M);
+  if(needDx && !gRidgeLegacy)
+    R.assign(N, 0.0);
+  // Legacy accumulation of d K / d x_hat (row-wise) and of gV.
+  vector<double> dxh(Dp);
+
+  for(unsigned int n = 0; n < N; n++)
+  {
+    if(gRidgeLegacy && needDx)
+      std::fill(dxh.begin(), dxh.end(), 0.0);
+    for(unsigned int m = 0; m < M; m++)
+    {
+      const double w = gKfu.getVal(n, m);
+      double t;
+      if(gRidgeLegacy)
+      {
+        t = 0.0;
+        for(unsigned int k = 0; k < Dp; k++)
+          t += V.getVal(m, k) * st.Xh.getVal(n, k);
+      }
+      else
+        t = T.getVal(n, m);
+      if(w == 0.0)
+      {
+        if(!gRidgeLegacy && needP)
+          P.setVal(0.0, n, m);
+        continue;
+      }
+      double soft, dM, dV;
+      st.pair(n, m, t, soft, dM, dV);
+      const double pref = w * st.B * st.Am[m];
+      accVar += pref * soft;
+      const double Dt = dM * st.mu[m] - 2.0 * c1 * t * dV; // d soft / d t
+      if(needP)
+      {
+        if(gRidgeLegacy)
+        {
+          if(needDx)
+            for(unsigned int k = 0; k < Dp; k++)
+              dxh[k] += pref * (Dt * V.getVal(m, k) + 2.0 * dV * st.Xh.getVal(n, k));
+          if(gV)
+            for(unsigned int k = 0; k < Dp; k++)
+              gV->addVal(pref * Dt * st.Xh.getVal(n, k), m, k);
+        }
+        else
+        {
+          P.setVal(pref * Dt, n, m);
+          if(needDx)
+            R[n] += pref * 2.0 * dV;
+        }
+      }
+      if(ga)
+      {
+        const double dAmDa = st.Am[m] * (st.mu[m] - st.aVec[m]) / st.s2;
+        const double dmuDa = st.cs / st.s2;
+        ga->addVal(w * st.B * (dAmDa * soft + st.Am[m] * dM * dmuDa * t), m, 0);
+      }
+      if(gS)
+      {
+        const double dsoft = dM * st.dmuDs[m] * t + dV * t * t * st.dcs;
+        accS += w * st.B * (st.dAmDs[m] * soft + st.Am[m] * dsoft);
+      }
+    }
+    if(gRidgeLegacy && needDx)
+      for(unsigned int j = 0; j < Dp; j++)
+      {
+        if(gSig)
+          (*gSig)[j] += dxh[j] * st.Xh.getVal(n, j) / (2.0 * sigmaDiag[j]);
+        if(gX && j < d)
+          gX->addVal(dxh[j] * st.sq[j], n, j);
+      }
+  }
+  if(!gRidgeLegacy && needP)
+  {
+    if(needDx)
+    {
+      Q.resize(N, Dp);
+      Q.gemm(P, V, 1.0, 0.0, "N", "N");
+      for(unsigned int n = 0; n < N; n++)
+        for(unsigned int j = 0; j < Dp; j++)
+        {
+          const double q = Q.getVal(n, j) + R[n] * st.Xh.getVal(n, j);
+          if(gSig)
+            (*gSig)[j] += q * st.Xh.getVal(n, j) / (2.0 * sigmaDiag[j]);
+          if(gX && j < d)
+            gX->addVal(q * st.sq[j], n, j);
+        }
+    }
+    if(gV)
+      gV->gemm(P, st.Xh, 1.0, 0.0, "T", "N");
+  }
+  if(gVar && variance > 0.0)
+    *gVar = 0.5 * accVar / variance;
+  if(gS)
+    *gS = accS;
+}
+
+// Map (gSig, gVar) to the parameter row of CReluKern / CReluardKern
+// (weightVariance, biasVariance, variance[, inputScale_0..d-1]).
+inline void reluRidgeParamRow(CMatrix& g, const vector<double>& gSig, double gVar,
+                              unsigned int d, double weightVariance, const CMatrix* scales)
+{
+  g.zeros();
+  double gW = 0.0;
+  for(unsigned int j = 0; j < d; j++)
+    gW += scales ? gSig[j] * scales->getVal(j) : gSig[j];
+  g.setVal(gW, 0);
+  g.setVal(gSig[d], 1);
+  g.setVal(gVar, 2);
+  if(scales)
+    for(unsigned int j = 0; j < d; j++)
+      g.setVal(gSig[j] * weightVariance, 3 + j);
+}
+
+inline vector<double> reluSigmaDiag(unsigned int d, double weightVariance, double biasVariance,
+                                    const CMatrix* scales)
+{
+  vector<double> sigmaDiag(d + 1, weightVariance);
+  if(scales)
+    for(unsigned int j = 0; j < d; j++)
+      sigmaDiag[j] = weightVariance * scales->getVal(j);
+  sigmaDiag[d] = biasVariance;
+  return sigmaDiag;
+}
+
+} // namespace
+
+void CReluKern::wsRidgeCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
+                                    const CMatrix& a, double s) const
+{
+  DIMENSIONMATCH(X.getCols() == getInputDim());
+  reluRidgeKfu(Kfu, variance, reluSigmaDiag(getInputDim(), weightVariance, biasVariance, 0),
+               X, V, a, s);
+}
+void CReluKern::wsRidgeGradParams(CMatrix& g, const CMatrix& X, const CMatrix& V,
+                                  const CMatrix& a, double s, const CMatrix& gKfu) const
+{
+  const unsigned int d = getInputDim();
+  DIMENSIONMATCH(X.getCols() == d && g.getCols() == getNumParams());
+  vector<double> gSig;
+  double gVar = 0.0;
+  reluRidgeGradAll(variance, reluSigmaDiag(d, weightVariance, biasVariance, 0), X, V, a, s, gKfu,
+                   &gSig, &gVar, 0, 0, 0, 0);
+  reluRidgeParamRow(g, gSig, gVar, d, weightVariance, 0);
+}
+void CReluKern::wsRidgeGradX(CMatrix& gX, const CMatrix& X, const CMatrix& V,
+                             const CMatrix& a, double s, const CMatrix& gKfu) const
+{
+  const unsigned int d = getInputDim();
+  DIMENSIONMATCH(X.getCols() == d);
+  reluRidgeGradAll(variance, reluSigmaDiag(d, weightVariance, biasVariance, 0), X, V, a, s, gKfu,
+                   0, 0, 0, 0, &gX, 0);
+}
+void CReluKern::wsRidgeGradS(CMatrix& gS, const CMatrix& X, const CMatrix& V,
+                             const CMatrix& a, double s, const CMatrix& gKfu) const
+{
+  const unsigned int d = getInputDim();
+  DIMENSIONMATCH(X.getCols() == d);
+  double acc = 0.0;
+  reluRidgeGradAll(variance, reluSigmaDiag(d, weightVariance, biasVariance, 0), X, V, a, s, gKfu,
+                   0, 0, 0, 0, 0, &acc);
+  gS.resize(1, 1);
+  gS.setVal(acc, 0);
+}
+void CReluKern::wsRidgeGradVA(CMatrix& gV, CMatrix& ga, const CMatrix& X, const CMatrix& V,
+                              const CMatrix& a, double s, const CMatrix& gKfu) const
+{
+  const unsigned int d = getInputDim();
+  DIMENSIONMATCH(X.getCols() == d);
+  reluRidgeGradAll(variance, reluSigmaDiag(d, weightVariance, biasVariance, 0), X, V, a, s, gKfu,
+                   0, 0, &gV, &ga, 0, 0);
+}
+
+void CReluardKern::wsRidgeCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
+                                       const CMatrix& a, double s) const
+{
+  DIMENSIONMATCH(X.getCols() == getInputDim());
+  reluRidgeKfu(Kfu, variance, reluSigmaDiag(getInputDim(), weightVariance, biasVariance, &scales),
+               X, V, a, s);
+}
+void CReluardKern::wsRidgeGradParams(CMatrix& g, const CMatrix& X, const CMatrix& V,
+                                     const CMatrix& a, double s, const CMatrix& gKfu) const
+{
+  const unsigned int d = getInputDim();
+  DIMENSIONMATCH(X.getCols() == d && g.getCols() == getNumParams());
+  vector<double> gSig;
+  double gVar = 0.0;
+  reluRidgeGradAll(variance, reluSigmaDiag(d, weightVariance, biasVariance, &scales), X, V, a, s,
+                   gKfu, &gSig, &gVar, 0, 0, 0, 0);
+  reluRidgeParamRow(g, gSig, gVar, d, weightVariance, &scales);
+}
+void CReluardKern::wsRidgeGradX(CMatrix& gX, const CMatrix& X, const CMatrix& V,
+                                const CMatrix& a, double s, const CMatrix& gKfu) const
+{
+  const unsigned int d = getInputDim();
+  DIMENSIONMATCH(X.getCols() == d);
+  reluRidgeGradAll(variance, reluSigmaDiag(d, weightVariance, biasVariance, &scales), X, V, a, s,
+                   gKfu, 0, 0, 0, 0, &gX, 0);
+}
+void CReluardKern::wsRidgeGradS(CMatrix& gS, const CMatrix& X, const CMatrix& V,
+                                const CMatrix& a, double s, const CMatrix& gKfu) const
+{
+  const unsigned int d = getInputDim();
+  DIMENSIONMATCH(X.getCols() == d);
+  double acc = 0.0;
+  reluRidgeGradAll(variance, reluSigmaDiag(d, weightVariance, biasVariance, &scales), X, V, a, s,
+                   gKfu, 0, 0, 0, 0, 0, &acc);
+  gS.resize(1, 1);
+  gS.setVal(acc, 0);
+}
+void CReluardKern::wsRidgeGradVA(CMatrix& gV, CMatrix& ga, const CMatrix& X, const CMatrix& V,
+                                 const CMatrix& a, double s, const CMatrix& gKfu) const
+{
+  const unsigned int d = getInputDim();
+  DIMENSIONMATCH(X.getCols() == d);
+  reluRidgeGradAll(variance, reluSigmaDiag(d, weightVariance, biasVariance, &scales), X, V, a, s,
+                   gKfu, 0, 0, &gV, &ga, 0, 0);
 }

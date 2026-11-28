@@ -1821,6 +1821,99 @@ class CMlpardKern: public CArdKern {
   mutable CMatrix gscales;
 };
 
+// ReLU kernel (CIP-0043): the ReLU counterpart of the MLP kernel above.  For weights
+// w ~ N(0, diag(weightVariance I, biasVariance)) and x~ = (x, 1),
+//   k(x,x') = E[max(0,w.x~) max(0,w.x~')]
+//           = variance/(2 pi) sqrt(a a') (sin t + (pi - t) cos t),
+// with a = weightVariance |x|^2 + biasVariance and cos t = (weightVariance x.x' + biasVariance)/sqrt(a a').
+// Unlike the MLP kernel there is no `+1' in the denominator, so the kernel is positively
+// homogeneous.  NOTE: k is unchanged under (weightVariance, biasVariance) -> c (weightVariance,
+// biasVariance) with variance -> variance / c, so the three parameters have one flat direction.
+// Parameter order matches CMlpKern: weightVariance, biasVariance, variance.
+class CReluKern: public CKern {
+ public:
+  CReluKern();
+  CReluKern(unsigned int inDim);
+  CReluKern(const CMatrix& X);
+  ~CReluKern();
+  CReluKern(const CReluKern&);
+  CReluKern* clone() const
+  {
+    return new CReluKern(*this);
+  }
+  double getVariance() const;
+  void setVariance(double val)
+  {
+    variance = val;
+  }
+  void setInitParam();
+  double diagComputeElement(const CMatrix& X, unsigned int index) const;
+  void setParam(double val, unsigned int paramNum);
+  double getParam(unsigned int paramNum) const;
+  void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
+  void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  double getWhite() const;
+  double computeElement(const CMatrix& X1, unsigned int index1,
+                        const CMatrix& X2, unsigned int index2) const;
+  // gemm inner products + element-wise map.
+  void compute(CMatrix& K, const CMatrix& X) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise=true) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise=true) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const;
+
+ private:
+  void _init();
+  double weightVariance;
+  double biasVariance;
+  double variance;
+};
+
+// ReLU ARD kernel (CIP-0043): per-dimension input scales as in CMlpardKern, so that
+// <x,x'> -> sum_q inputScale_q x_q x'_q.  Parameters: weightVariance, biasVariance, variance,
+// inputScale_0 .. inputScale_{d-1}.
+class CReluardKern: public CArdKern {
+ public:
+  CReluardKern();
+  CReluardKern(unsigned int inDim);
+  CReluardKern(const CMatrix& X);
+  ~CReluardKern();
+  CReluardKern(const CReluardKern&);
+  CReluardKern* clone() const
+  {
+    return new CReluardKern(*this);
+  }
+  double getVariance() const;
+  void setVariance(double val)
+  {
+    variance = val;
+  }
+  void setInitParam();
+  double diagComputeElement(const CMatrix& X, unsigned int index) const;
+  void setParam(double val, unsigned int paramNum);
+  double getParam(unsigned int paramNum) const;
+  void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
+  void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  double getWhite() const;
+  double computeElement(const CMatrix& X1, unsigned int index1,
+                        const CMatrix& X2, unsigned int index2) const;
+  void compute(CMatrix& K, const CMatrix& X) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise=true) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise=true) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const;
+
+ private:
+  void _init();
+  double weightVariance;
+  double biasVariance;
+  double variance;
+};
+
 // Polynomial ARD Kernel --- automatic relevance determination version of the polynomial kernel.
 class CPolyardKern: public CArdKern {
  public:

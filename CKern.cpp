@@ -102,6 +102,8 @@ bool typesCompatible(const string& type, const string& name)
     return true;
   if((type=="mlp" || type=="mlpard") && name=="mlp")
     return true;
+  if((type=="relu" || type=="reluard") && (name=="relu" || name=="ReLU"))
+    return true;
   if((type=="arccos" || type=="arccosine") && (name=="ArcCosine" || name=="arccos" || name=="arccosine"))
     return true;
   if(type=="poly" && name=="poly")
@@ -136,6 +138,7 @@ string CKern::gpyComponentName() const
   if(t=="rbfard") return "rbf";
   if(t=="eq") return "ExpQuad";
   if(t=="mlpard") return "mlp";
+  if(t=="relu" || t=="reluard") return "relu";
   if(t=="poly" || t=="polyard") return "poly";
   if(t=="arccos" || t=="arccosine") return "ArcCosine";
   return t;
@@ -10408,6 +10411,10 @@ CKern* readKernFromStream(istream& in)
     pkern = new CPolyardKern();
   else if(type=="mlpard")
     pkern = new CMlpardKern();
+  else if(type=="relu")
+    pkern = new CReluKern();
+  else if(type=="reluard")
+    pkern = new CReluardKern();
   else if(type=="matern32ard")
     pkern = new CMatern32ardKern();
   else if(type=="matern52ard")
@@ -15234,4 +15241,497 @@ void CLfmKern::readParamsFromStream(istream& in)
   setParams(par);
   unsigned int numPriors = readIntFromStream(in, "numPriors");
   readPriorsFromStream(in, numPriors);
+}
+
+// ---------------------------------------------------------------------------
+// CIP-0043 Phase 0: ReLU kernels (CReluKern, CReluardKern).
+//
+//   k(x,x') = var/(2 pi) sqrt(a a') J1(t),  J1 = sin t + (pi - t) cos t,
+//   P = w <x,x'>_s + beta,  a = w <x,x>_s + beta,  cos t = P / sqrt(a a'),
+//
+// where <.,.>_s is the Euclidean inner product (CReluKern) or the inputScale-weighted
+// one (CReluardKern).  With f = sqrt(a a') J1(P/sqrt(a a')) the partials are finite at
+// t = 0 and t = pi:  df/dP = pi - t,  df/da = sqrt(a a') sin t / (2 a),  likewise for a'.
+// ---------------------------------------------------------------------------
+namespace {
+
+struct ReluGeom
+{
+  double a, b, r, sinT, dP, kOverVar;
+};
+
+inline ReluGeom reluGeom(double w, double beta, double sxy, double sxx, double syy)
+{
+  ReluGeom e;
+  e.a = w * sxx + beta;
+  e.b = w * syy + beta;
+  e.r = sqrt(e.a * e.b);
+  double c = (w * sxy + beta) / e.r;
+  if(c > 1.0) c = 1.0;
+  if(c < -1.0) c = -1.0;
+  const double theta = acos(c);
+  e.sinT = sqrt(max(0.0, 1.0 - c * c));
+  e.dP = M_PI - theta;
+  e.kOverVar = e.r * (e.sinT + e.dP * c) / (2.0 * M_PI);
+  return e;
+}
+
+// <A_i, B_j>_s with optional per-dimension scales.
+inline double reluDot(const CMatrix& A, unsigned int i, const CMatrix& B, unsigned int j,
+                      const CMatrix* sc)
+{
+  const unsigned int d = A.getCols();
+  double s = 0.0;
+  if(sc != 0)
+    for(unsigned int q = 0; q < d; q++)
+      s += A.getVal(i, q) * B.getVal(j, q) * sc->getVal(q);
+  else
+    for(unsigned int q = 0; q < d; q++)
+      s += A.getVal(i, q) * B.getVal(j, q);
+  return s;
+}
+
+inline double reluElement(const CMatrix& X1, unsigned int i1, const CMatrix& X2, unsigned int i2,
+                          double w, double beta, double var, const CMatrix* sc)
+{
+  DIMENSIONMATCH(X1.getCols() == X2.getCols());
+  return var * reluGeom(w, beta, reluDot(X1, i1, X2, i2, sc), reluDot(X1, i1, X1, i1, sc),
+                        reluDot(X2, i2, X2, i2, sc)).kOverVar;
+}
+
+inline double reluDiagElement(const CMatrix& X, unsigned int i, double w, double beta,
+                              double var, const CMatrix* sc)
+{
+  return 0.5 * var * (w * reluDot(X, i, X, i, sc) + beta);
+}
+
+CMatrix reluScaledCopy(const CMatrix& X, const CMatrix* sc)
+{
+  CMatrix Xs(X);
+  if(sc != 0)
+  {
+    DIMENSIONMATCH(sc->getCols() == X.getCols());
+    for(unsigned int j = 0; j < X.getCols(); j++)
+      Xs.scaleCol(j, sqrt(sc->getVal(j)));
+  }
+  return Xs;
+}
+
+// X2 == 0: symmetric K(X,X) via syrk; otherwise K(X,X2) via gemm.
+void reluCompute(CMatrix& K, const CMatrix& X, const CMatrix* X2, double w, double beta,
+                 double var, const CMatrix* sc)
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  const unsigned int N = X.getRows();
+  CMatrix Xs = reluScaledCopy(X, sc);
+  vector<double> nx(N);
+  for(unsigned int i = 0; i < N; i++)
+    nx[i] = Xs.norm2Row(i);
+  if(X2 == 0)
+  {
+    MATRIXPROPERTIES(K.isSquare());
+    K.syrk(Xs, 1.0, 0.0, "u", "n");
+    K.copySymmetric("u");
+    for(unsigned int j = 0; j < N; j++)
+      for(unsigned int i = 0; i <= j; i++)
+      {
+        const double kij = var * reluGeom(w, beta, K.getVal(i, j), nx[i], nx[j]).kOverVar;
+        K.setVal(kij, i, j);
+        if(i != j)
+          K.setVal(kij, j, i);
+      }
+    K.setSymmetric(true);
+    return;
+  }
+  DIMENSIONMATCH(X.getCols() == X2->getCols());
+  DIMENSIONMATCH(K.getCols() == X2->getRows());
+  const unsigned int M = X2->getRows();
+  CMatrix X2s = reluScaledCopy(*X2, sc);
+  vector<double> ny(M);
+  for(unsigned int j = 0; j < M; j++)
+    ny[j] = X2s.norm2Row(j);
+  K.gemm(Xs, X2s, 1.0, 0.0, "n", "t");
+  for(unsigned int j = 0; j < M; j++)
+    for(unsigned int i = 0; i < N; i++)
+      K.setVal(var * reluGeom(w, beta, K.getVal(i, j), nx[i], ny[j]).kOverVar, i, j);
+}
+
+// Gradient of <covGrad, K> with respect to (w, beta, var[, inputScale_q]).  X2 == 0 means
+// K(X,X) with a symmetric covGrad (lower triangle used and doubled, plus the diagonal).
+void reluGradParams(CMatrix& g, const CMatrix& X, const CMatrix* X2, const CMatrix& G,
+                    double w, double beta, double var, const CMatrix* sc)
+{
+  const unsigned int d = X.getCols();
+  double g0 = 0.0, g1 = 0.0, g2 = 0.0;
+  vector<double> gs(sc != 0 ? d : 0, 0.0);
+  const double c0 = var / (2.0 * M_PI);
+  const CMatrix& B = (X2 != 0) ? *X2 : X;
+  for(unsigned int i = 0; i < X.getRows(); i++)
+  {
+    const double sxx = reluDot(X, i, X, i, sc);
+    const unsigned int jEnd = (X2 != 0) ? B.getRows() : i + 1;
+    for(unsigned int j = 0; j < jEnd; j++)
+    {
+      double wt = G.getVal(i, j);
+      if(X2 == 0 && j < i)
+        wt *= 2.0;
+      if(wt == 0.0)
+        continue;
+      const double sxy = (X2 == 0 && j == i) ? sxx : reluDot(X, i, B, j, sc);
+      const double syy = (X2 == 0 && j == i) ? sxx : reluDot(B, j, B, j, sc);
+      const ReluGeom e = reluGeom(w, beta, sxy, sxx, syy);
+      const double da = e.r * e.sinT / (2.0 * e.a);
+      const double db = e.r * e.sinT / (2.0 * e.b);
+      g0 += wt * c0 * (e.dP * sxy + da * sxx + db * syy);
+      g1 += wt * c0 * (e.dP + da + db);
+      g2 += wt * e.kOverVar;
+      if(sc != 0)
+        for(unsigned int q = 0; q < d; q++)
+        {
+          const double xa = X.getVal(i, q);
+          const double xb = B.getVal(j, q);
+          gs[q] += wt * c0 * w * (e.dP * xa * xb + da * xa * xa + db * xb * xb);
+        }
+    }
+  }
+  g.setVal(g0, 0);
+  g.setVal(g1, 1);
+  g.setVal(g2, 2);
+  for(unsigned int q = 0; q < gs.size(); q++)
+    g.setVal(gs[q], 3 + q);
+}
+
+// gX(k,:) (+)= d k(X_row, X2_k) / d X_row.
+void reluGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG,
+               double w, double beta, double var, const CMatrix* sc)
+{
+  DIMENSIONMATCH(gX.getRows() == X2.getRows());
+  DIMENSIONMATCH(gX.getCols() == X.getCols());
+  DIMENSIONMATCH(X.getCols() == X2.getCols());
+  BOUNDCHECK(row < X.getRows());
+  const double c0 = var / (2.0 * M_PI);
+  const double sxx = reluDot(X, row, X, row, sc);
+  for(unsigned int k = 0; k < X2.getRows(); k++)
+  {
+    const ReluGeom e = reluGeom(w, beta, reluDot(X, row, X2, k, sc), sxx, reluDot(X2, k, X2, k, sc));
+    const double rs = e.r * e.sinT / e.a;
+    for(unsigned int j = 0; j < X.getCols(); j++)
+    {
+      const double s = (sc != 0) ? sc->getVal(j) : 1.0;
+      double val = c0 * w * s * (e.dP * X2.getVal(k, j) + rs * X.getVal(row, j));
+      if(addG)
+        val += gX.getVal(k, j);
+      gX.setVal(val, k, j);
+    }
+  }
+}
+
+void reluDiagGradX(CMatrix& gX, const CMatrix& X, bool addG, double w, double var,
+                   const CMatrix* sc)
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  for(unsigned int i = 0; i < X.getRows(); i++)
+    for(unsigned int j = 0; j < X.getCols(); j++)
+    {
+      const double s = (sc != 0) ? sc->getVal(j) : 1.0;
+      double val = var * w * s * X.getVal(i, j);
+      if(addG)
+        val += gX.getVal(i, j);
+      gX.setVal(val, i, j);
+    }
+}
+
+} // namespace
+
+// ---- CReluKern ----
+CReluKern::CReluKern() : CKern()
+{
+  _init();
+}
+CReluKern::CReluKern(unsigned int inDim) : CKern(inDim)
+{
+  _init();
+  setInputDim(inDim);
+}
+CReluKern::CReluKern(const CMatrix& X) : CKern(X)
+{
+  _init();
+  setInputDim(X.getCols());
+}
+CReluKern::CReluKern(const CReluKern& kern) : CKern(kern)
+{
+  _init();
+  setInputDim(kern.getInputDim());
+  weightVariance = kern.weightVariance;
+  biasVariance = kern.biasVariance;
+  variance = kern.variance;
+}
+CReluKern::~CReluKern()
+{
+}
+double CReluKern::getVariance() const
+{
+  return variance;
+}
+void CReluKern::_init()
+{
+  nParams = 3;
+  setType("relu");
+  setName("ReLU");
+  setParamName("weightVariance", 0);
+  addTransform(CTransform::defaultPositive(), 0);
+  setParamName("biasVariance", 1);
+  addTransform(CTransform::defaultPositive(), 1);
+  setParamName("variance", 2);
+  addTransform(CTransform::defaultPositive(), 2);
+  setStationary(false);
+}
+void CReluKern::setInitParam()
+{
+  weightVariance = 10.0;
+  biasVariance = 10.0;
+  variance = 1.0;
+}
+void CReluKern::setParam(double val, unsigned int paramNo)
+{
+  BOUNDCHECK(paramNo < nParams);
+  switch(paramNo)
+  {
+  case 0: weightVariance = val; break;
+  case 1: biasVariance = val; break;
+  case 2: variance = val; break;
+  default: throw ndlexceptions::Error("Requested parameter doesn't exist.");
+  }
+}
+double CReluKern::getParam(unsigned int paramNo) const
+{
+  BOUNDCHECK(paramNo < nParams);
+  switch(paramNo)
+  {
+  case 0: return weightVariance;
+  case 1: return biasVariance;
+  case 2: return variance;
+  default: throw ndlexceptions::Error("Requested parameter doesn't exist.");
+  }
+}
+double CReluKern::getWhite() const
+{
+  return 0.0;
+}
+double CReluKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  return reluDiagElement(X, index, weightVariance, biasVariance, variance, 0);
+}
+double CReluKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                 const CMatrix& X2, unsigned int index2) const
+{
+  return reluElement(X1, index1, X2, index2, weightVariance, biasVariance, variance, 0);
+}
+void CReluKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  reluCompute(K, X, 0, weightVariance, biasVariance, variance, 0);
+}
+void CReluKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  reluCompute(K, X, &X2, weightVariance, biasVariance, variance, 0);
+}
+void CReluKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols() == 1);
+  BOUNDCHECK(row < X2.getRows());
+  for(unsigned int i = 0; i < X.getRows(); i++)
+    K.setVal(computeElement(X, i, X2, row), i, 0);
+}
+void CReluKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  reluGradX(gX, X, row, X2, addG, weightVariance, biasVariance, variance, 0);
+}
+void CReluKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  reluDiagGradX(gX, X, addG, weightVariance, variance, 0);
+}
+void CReluKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2,
+                              const CMatrix& covGrad, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows() == 1);
+  DIMENSIONMATCH(g.getCols() == nParams);
+  DIMENSIONMATCH(covGrad.getRows() == X.getRows() && covGrad.getCols() == X2.getRows());
+  reluGradParams(g, X, &X2, covGrad, weightVariance, biasVariance, variance, 0);
+  if(regularise)
+    addPriorGrad(g);
+}
+void CReluKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& covGrad, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows() == 1);
+  DIMENSIONMATCH(g.getCols() == nParams);
+  DIMENSIONMATCH(X.rowsMatch(covGrad));
+  reluGradParams(g, X, 0, covGrad, weightVariance, biasVariance, variance, 0);
+  if(regularise)
+    addPriorGrad(g);
+}
+double CReluKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& covGrad) const
+{
+  BOUNDCHECK(index < nParams);
+  CMatrix g(1, nParams);
+  getGradParams(g, X, X2, covGrad, false);
+  return g.getVal(index);
+}
+double CReluKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& covGrad) const
+{
+  BOUNDCHECK(index < nParams);
+  CMatrix g(1, nParams);
+  getGradParams(g, X, covGrad, false);
+  return g.getVal(index);
+}
+
+// ---- CReluardKern ----
+CReluardKern::CReluardKern() : CArdKern()
+{
+  _init();
+}
+CReluardKern::CReluardKern(unsigned int inDim) : CArdKern(inDim)
+{
+  _init();
+  setInputDim(inDim);
+}
+CReluardKern::CReluardKern(const CMatrix& X) : CArdKern(X)
+{
+  _init();
+  setInputDim(X.getCols());
+}
+CReluardKern::CReluardKern(const CReluardKern& kern) : CArdKern(kern)
+{
+  _init();
+  setInputDim(kern.getInputDim());
+  weightVariance = kern.weightVariance;
+  biasVariance = kern.biasVariance;
+  variance = kern.variance;
+  scales = kern.scales;
+}
+CReluardKern::~CReluardKern()
+{
+}
+double CReluardKern::getVariance() const
+{
+  return variance;
+}
+void CReluardKern::_init()
+{
+  nParams = 3;
+  setType("reluard");
+  setName("ReLU ARD");
+  setParamName("weightVariance", 0);
+  addTransform(CTransform::defaultPositive(), 0);
+  setParamName("biasVariance", 1);
+  addTransform(CTransform::defaultPositive(), 1);
+  setParamName("variance", 2);
+  addTransform(CTransform::defaultPositive(), 2);
+  setStationary(false);
+}
+void CReluardKern::setInitParam()
+{
+  nParams = 3 + getInputDim();
+  weightVariance = 10.0;
+  biasVariance = 10.0;
+  variance = 1.0;
+  scales.resize(1, getInputDim());
+  scales.setVals(0.5);
+  for(unsigned int i = 3; i < getInputDim() + 3; i++)
+  {
+    setParamName("inputScale", i);
+    addTransform(CTransform::defaultZeroOne(), i);
+  }
+}
+void CReluardKern::setParam(double val, unsigned int paramNo)
+{
+  BOUNDCHECK(paramNo < nParams);
+  switch(paramNo)
+  {
+  case 0: weightVariance = val; break;
+  case 1: biasVariance = val; break;
+  case 2: variance = val; break;
+  default: scales.setVal(val, paramNo - 3);
+  }
+}
+double CReluardKern::getParam(unsigned int paramNo) const
+{
+  BOUNDCHECK(paramNo < nParams);
+  switch(paramNo)
+  {
+  case 0: return weightVariance;
+  case 1: return biasVariance;
+  case 2: return variance;
+  default: return scales.getVal(paramNo - 3);
+  }
+}
+double CReluardKern::getWhite() const
+{
+  return 0.0;
+}
+double CReluardKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  return reluDiagElement(X, index, weightVariance, biasVariance, variance, &scales);
+}
+double CReluardKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                    const CMatrix& X2, unsigned int index2) const
+{
+  return reluElement(X1, index1, X2, index2, weightVariance, biasVariance, variance, &scales);
+}
+void CReluardKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  reluCompute(K, X, 0, weightVariance, biasVariance, variance, &scales);
+}
+void CReluardKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  reluCompute(K, X, &X2, weightVariance, biasVariance, variance, &scales);
+}
+void CReluardKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols() == 1);
+  BOUNDCHECK(row < X2.getRows());
+  for(unsigned int i = 0; i < X.getRows(); i++)
+    K.setVal(computeElement(X, i, X2, row), i, 0);
+}
+void CReluardKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  reluGradX(gX, X, row, X2, addG, weightVariance, biasVariance, variance, &scales);
+}
+void CReluardKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  reluDiagGradX(gX, X, addG, weightVariance, variance, &scales);
+}
+void CReluardKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2,
+                                 const CMatrix& covGrad, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows() == 1);
+  DIMENSIONMATCH(g.getCols() == nParams);
+  DIMENSIONMATCH(covGrad.getRows() == X.getRows() && covGrad.getCols() == X2.getRows());
+  reluGradParams(g, X, &X2, covGrad, weightVariance, biasVariance, variance, &scales);
+  if(regularise)
+    addPriorGrad(g);
+}
+void CReluardKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& covGrad, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows() == 1);
+  DIMENSIONMATCH(g.getCols() == nParams);
+  DIMENSIONMATCH(X.rowsMatch(covGrad));
+  reluGradParams(g, X, 0, covGrad, weightVariance, biasVariance, variance, &scales);
+  if(regularise)
+    addPriorGrad(g);
+}
+double CReluardKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& covGrad) const
+{
+  BOUNDCHECK(index < nParams);
+  CMatrix g(1, nParams);
+  getGradParams(g, X, X2, covGrad, false);
+  return g.getVal(index);
+}
+double CReluardKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& covGrad) const
+{
+  BOUNDCHECK(index < nParams);
+  CMatrix g(1, nParams);
+  getGradParams(g, X, covGrad, false);
+  return g.getVal(index);
 }

@@ -159,6 +159,8 @@ void CGp::_init()
 
 void CGp::setEpInference(bool on)
 {
+  if(on && hasMean())
+    throw ndlexceptions::NotImplementedError("EP inference with a mean function (CIP-0042 Phase 4).");
   if(on)
   {
     if(isSparseApproximation() || getApproximationType() != FTC)
@@ -188,6 +190,8 @@ void CGp::setEpInference(bool on)
 
 void CGp::setLaplaceInference(bool on)
 {
+  if(on && hasMean())
+    throw ndlexceptions::NotImplementedError("Laplace inference with a mean function (CIP-0042 Phase 4).");
   if(on)
   {
     if(isSparseApproximation() || getApproximationType() != FTC)
@@ -566,8 +570,62 @@ void CGp::updateM() const
       m.addCol(i, -bias.getVal(i));
       m.scaleCol(i, 1/scale.getVal(i));
     }
+    if(pmean)
+    {
+      // CIP-0042: the mean acts on the latent function, after bias/scale.
+      if(meanX.getRows()!=getNumData() || meanX.getCols()!=getOutputDim())
+        meanX.resize(getNumData(), getOutputDim());
+      pmean->compute(meanX, *pX);
+      m.axpy(meanX, -1.0);
+    }
     setMupToDate(true);
   }
+}
+
+void CGp::checkMeanSupported(const string& what) const
+{
+  // Every path that reads the centred target must honour the mean (CIP-0042);
+  // the ones that do not yet refuse here rather than silently ignore it.
+  const string why = " (CIP-0042 Phase 1 supports dense FTC regression with Gaussian noise only)";
+  if(getApproximationType()!=FTC)
+    throw ndlexceptions::NotImplementedError("Mean function with the "+getApproximationStr()+" approximation: "+what+why);
+  if(epInference || laplaceInference)
+    throw ndlexceptions::NotImplementedError("Mean function with EP/Laplace inference: "+what+why);
+  if(isOptimiseX())
+    throw ndlexceptions::NotImplementedError("Mean function with optimised inputs (GP-LVM): "+what+why);
+  if(!isSpherical())
+    throw ndlexceptions::NotImplementedError("Mean function with non-spherical noise: "+what+why);
+  if(pnoise!=0 && !isGaussianNoise())
+    throw ndlexceptions::NotImplementedError("Mean function with non-Gaussian noise: "+what+why);
+}
+
+void CGp::setMean(const CMean& mean)
+{
+  DIMENSIONMATCH(mean.getInputDim()==getInputDim());
+  DIMENSIONMATCH(mean.getOutputDim()==getOutputDim());
+  checkMeanSupported("setMean");
+  pmean.reset(mean.clone());
+  meanParamFixed.assign(pmean->getNumParams(), false);
+  meanX.resize(getNumData(), getOutputDim());
+  invalidateCache();
+}
+
+void CGp::clearMean()
+{
+  pmean.reset();
+  meanParamFixed.clear();
+  invalidateCache();
+}
+
+void CGp::_addMeanToPosterior(CMatrix& mu, const CMatrix& Xin) const
+{
+  if(!pmean)
+    return;
+  DIMENSIONMATCH(mu.getRows()==Xin.getRows());
+  CMatrix mx(Xin.getRows(), getOutputDim());
+  pmean->compute(mx, Xin);
+  for(unsigned int j=0; j<getOutputDim(); j++)
+    mu.axpyColCol(j, mx, j, scale.getVal(j));
 }
 void CGp::initVals() 
 {
@@ -909,6 +967,14 @@ void CGp::resolveFixPath(const string& path, int& kind, unsigned int& index) con
     kind=2;
     return;
   }
+  if(path.compare(0, 14, "mean_function.")==0)
+  {
+    if(!pmean)
+      throw ndlexceptions::Error("mean_function path '"+path+"' but the model has no mean function.");
+    kind=4;
+    index=pmean->paramIndex(path.substr(14));
+    return;
+  }
   kind=0;
   index=pkern->paramIndex(p);
 }
@@ -942,6 +1008,13 @@ vector<string> CGp::paramPaths() const
   {
     for(unsigned int j=0; j<getOutputDim(); j++)
       paths.push_back(string("scale.")+ndlstrutil::itoa(j));
+  }
+  if(pmean)
+  {
+    vector<string> mpaths;
+    pmean->paramNames(mpaths);
+    for(size_t i=0; i<mpaths.size(); i++)
+      paths.push_back(string("mean_function.")+mpaths[i]);
   }
   return paths;
 }
@@ -988,6 +1061,13 @@ double CGp::getByPath(const string& path) const
     if(index>=getOutputDim())
       throw ndlexceptions::Error("scale index out of range in path '"+path+"'.");
     return getScaleVal(index);
+  }
+  if(path.compare(0, 14, "mean_function.")==0)
+  {
+    int kind=0;
+    unsigned int index=0;
+    resolveFixPath(path, kind, index);
+    return pmean->getParam(index);
   }
   return pkern->getByPath(p);
 }
@@ -1042,6 +1122,15 @@ void CGp::setByPath(const string& path, double val)
     setScaleVal(val, index);
     return;
   }
+  if(path.compare(0, 14, "mean_function.")==0)
+  {
+    int kind=0;
+    unsigned int index=0;
+    resolveFixPath(path, kind, index);
+    pmean->setParam(val, index);
+    invalidateCache();
+    return;
+  }
   pkern->setByPath(p, val);
   setKupToDate(false);
   maybeWarnDualObservationNoise();
@@ -1086,6 +1175,8 @@ void CGp::clearFixes()
   likelihoodVarianceFixed=false;
   for(size_t i=0; i<scaleParamFixed.size(); i++)
     scaleParamFixed[i]=false;
+  for(size_t i=0; i<meanParamFixed.size(); i++)
+    meanParamFixed[i]=false;
 }
 
 void CGp::addPriorByPath(const string& path, CDist* dist)
@@ -1282,6 +1373,8 @@ void CGp::fix(const string& path)
     fixBeta(true);
   else if(kind==3)
     fixLikelihoodVariance(true);
+  else if(kind==4)
+    meanParamFixed[index]=true;
   else
   {
     if(scaleParamFixed.size()!=getOutputDim())
@@ -1301,6 +1394,8 @@ void CGp::unfix(const string& path)
     fixBeta(false);
   else if(kind==3)
     fixLikelihoodVariance(false);
+  else if(kind==4)
+    meanParamFixed[index]=false;
   else
   {
     if(scaleParamFixed.size()!=getOutputDim())
@@ -1320,6 +1415,8 @@ bool CGp::isFixed(const string& path) const
     return betaFixed;
   if(kind==3)
     return likelihoodVarianceFixed;
+  if(kind==4)
+    return isMeanParamFixed(index);
   if(index>=scaleParamFixed.size())
     return false;
   return scaleParamFixed[index];
@@ -1520,6 +1617,13 @@ unsigned int CGp::getOptNumParams() const
         tot++;
     }
   }
+  // CIP-0042: mean function parameters come last, so existing indices are unchanged.
+  if(pmean)
+  {
+    for(unsigned int i=0; i<pmean->getNumParams(); i++)
+      if(!isMeanParamFixed(i))
+        tot++;
+  }
   return tot;
 }
 
@@ -1597,6 +1701,16 @@ void CGp::getOptParams(CMatrix& param) const
   {
     param.setVal(betaTransform->xtoa(getLikelihoodVariance()), counter);
     counter++;
+  }
+  if(pmean)
+  {
+    for(unsigned int i=0; i<pmean->getNumParams(); i++)
+    {
+      if(isMeanParamFixed(i))
+        continue;
+      param.setVal(pmean->getParam(i), counter);
+      counter++;
+    }
   }
 }
 
@@ -1684,7 +1798,18 @@ void CGp::setOptParams(const CMatrix& param)
       betaTransform->atox(param.getVal(counter)));
     counter++;
   }
-  
+  if(pmean)
+  {
+    for(unsigned int i=0; i<pmean->getNumParams(); i++)
+    {
+      if(isMeanParamFixed(i))
+        continue;
+      pmean->setParam(param.getVal(counter), i);
+      counter++;
+    }
+    // The scale block above refreshed m with the old mean; discard it.
+    setMupToDate(false);
+  }
 }
 
 // CIP-0046: raw counterpart of getOptParams/setOptParams (see CGp.h). Mirrors the layout
@@ -2064,6 +2189,7 @@ void CGp::posteriorMean(CMatrix& mu, const CMatrix& Xin) const
   CMatrix kX(alRows, Xin.getRows());
   _testComputeKx(kX, Xin);
   _posteriorMean(mu, kX);
+  _addMeanToPosterior(mu, Xin);
 }
 void CGp::_posteriorMeanVar(CMatrix& mu, CMatrix& varSigma, const CMatrix& Xin,
                             bool includeObservationNoise) const
@@ -2085,6 +2211,7 @@ void CGp::_posteriorMeanVar(CMatrix& mu, CMatrix& varSigma, const CMatrix& Xin,
   CMatrix kX(alRows, Xin.getRows());
   _testComputeKx(kX, Xin);
   _posteriorMean(mu, kX);
+  _addMeanToPosterior(mu, Xin);
   _posteriorVar(varSigma, kX, Xin, includeObservationNoise); // destroys kX
 }
 
@@ -2934,6 +3061,20 @@ double CGp::logLikelihoodGradient(CMatrix& g) const
     g.setVal(gVar*betaTransform->gradfact(getLikelihoodVariance()), 0, counter);
     counter++;
   }
+  if(pmean)
+  {
+    // mu enters m with a minus sign, so dL/dmu = +Alpha = K^{-1} m (GPy's dL_dm).
+    updateAlpha();
+    CMatrix gm(1, pmean->getNumParams());
+    pmean->gradParams(gm, Alpha, *pX);
+    for(unsigned int i=0; i<pmean->getNumParams(); i++)
+    {
+      if(isMeanParamFixed(i))
+        continue;
+      g.setVal(gm.getVal(i), 0, counter);
+      counter++;
+    }
+  }
   //setADupToDate(false);
   return logLikelihood();
 
@@ -3185,7 +3326,11 @@ void CGp::updateG() const
     {
       // recomputing this again is inefficient (already done in the likelihood).
       invKm.symvColCol(0, invK, m, j, 1.0, 0.0, "u");      
-      g_scaleBias.setVal(1/scale.getVal(j)*(invKm.dotColCol(0, m, j)-1), j);
+      // dm/dscale = -(m + mu)/scale, so the data term is (m + mu)' K^{-1} m (mu = 0 without a mean).
+      double dataTerm = invKm.dotColCol(0, m, j);
+      if(pmean)
+        dataTerm += invKm.dotColCol(0, meanX, j);
+      g_scaleBias.setVal(1/scale.getVal(j)*(dataTerm-1), j);
     }
   }
 }
@@ -4105,6 +4250,10 @@ bool CGp::equals(const CGp& model, const double tol) const
     return false;
   if(!pkern->equals(*model.pkern, tol))
     return false;
+  if(hasMean()!=model.hasMean())
+    return false;
+  if(hasMean() && !pmean->equals(*model.pmean, tol))
+    return false;
   if(!m.equals(model.m, tol))
     return false;
   if(isSparseApproximation())
@@ -4317,6 +4466,24 @@ void CGp::readParamsFromStream(istream& in)
   string ttype = getTypeStream(in);
   if(ttype != getType())
     throw ndlexceptions::StreamFormatError("type", "Error mismatch between saved type, " + ttype + ", and Class type, " + getType() + ".");
+  // CIP-0042 optional leading mean-function block.
+  pmean.reset();
+  meanParamFixed.clear();
+  std::shared_ptr<CMean> readMean;
+  {
+    streampos pos = in.tellg();
+    string line;
+    vector<string> tokens;
+    if(ndlstrutil::getline(in, line))
+      ndlstrutil::tokenise(tokens, line, "=");
+    if(tokens.size()==2 && tokens[0]=="meanFunction" && (tokens[1]=="1" || tokens[1]=="true"))
+      readMean.reset(readMeanFromStream(in));
+    else
+    {
+      in.clear();
+      in.seekg(pos);
+    }
+  }
   setNumData(readIntFromStream(in, "numData"));
   setOutputDim(readIntFromStream(in, "outputDim"));
   setInputDim(readIntFromStream(in, "inputDim"));
@@ -4583,6 +4750,8 @@ void CGp::readParamsFromStream(istream& in)
     // A stored Laplace model means the converged answer, as in CInterchange.
     setLaplaceSolver(200, 1e-13, 0.0);
   }
+  if(readMean)
+    setMean(*readMean);
   setMupToDate(false);
   // Don't update M as you need py to be set for that.
   //updateM();
@@ -4593,6 +4762,13 @@ void CGp::writeParamsToStream(ostream& out) const
 {
   writeToStream(out, "baseType", getBaseType());
   writeToStream(out, "type", getType());
+  // CIP-0042: a leading required block, so a reader without mean-function support fails
+  // on the key mismatch instead of silently dropping the mean. Absent => zero mean.
+  if(pmean)
+  {
+    writeToStream(out, "meanFunction", true);
+    pmean->toStream(out);
+  }
   writeToStream(out, "numData", getNumData());
   writeToStream(out, "outputDim", getOutputDim());
   writeToStream(out, "inputDim", getInputDim());

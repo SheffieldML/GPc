@@ -47,4 +47,4 @@ Task created from the accepted CIP-0042.
 
 Delivered `scripts/gen_mean_fixtures.py` and `testdata/mean/` (five cases: constant, linear, additive; 1-3 inputs, 1-2 outputs). Regeneration is byte-identical. The GPy checkout at `/private/tmp/gpy_main` is not a git repository, so the commit is recorded as `unknown`; the GPy version (1.15.0) is recorded. Run with `PYTHONPATH=/private/tmp/gpy_main .venv-gpy/bin/python scripts/gen_mean_fixtures.py` (the venv holds numpy, scipy, paramz, six, decorator and is not committed).
 
-Finding for Phase 1 paths: GPy's flat parameter names put the mapping under `mapping`, for example `GP_regression.mapping.linmap.A` and `GP_regression.mapping.constmap.C`; an `Additive` exposes both children under `mapping`. CIP-0042 D5 says `constmap.C`; GPc paths should be `mapping.constmap.C` to match.
+Finding for Phase 1 paths: GPy puts the `mapping.` segment only under an `Additive` (`GP_regression.mapping.linmap.A`); a single mapping is `GP_regression.linmap.A`. paramz drops the index for single-element parameters (`constmap.C`). GPc paths are `mean_function.` plus these names.

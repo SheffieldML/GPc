@@ -338,6 +338,9 @@ class CKern : public CMatInterface, public CStreamInterface, public CTransformab
   // CIP-0043: true iff this kernel implements the weight-space ridge-window hooks
   // (wsRidge*).  Callers use this instead of testing the kernel name string.
   virtual bool supportsRidgeWindows() const { return false; }
+  // True iff the wsHermite* hooks are implemented (a subset of the ridge-capable kernels:
+  // not CArcCosineKern).
+  virtual bool supportsHermiteWindows() const { return false; }
   // Degree family for Hermite ridge windows (see HermiteDegreeFamily); default ODD.
   virtual HermiteDegreeFamily hermiteDegreeFamily() const { return HERMITE_DEGREES_ODD; }
 
@@ -867,6 +870,7 @@ class CCmpndKern: public CComponentKern {
   void wsGradS(CMatrix& gS, const CMatrix& X, const CMatrix& W, double s,
                const CMatrix& gKfu) const;
   bool supportsRidgeWindows() const;
+  bool supportsHermiteWindows() const;
   HermiteDegreeFamily hermiteDegreeFamily() const;
   void wsRidgeCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
                            const CMatrix& a, double s) const;
@@ -1493,6 +1497,7 @@ class CMlpKern: public CKern {
     variance = val;
   }
   bool supportsRidgeWindows() const { return true; }
+  bool supportsHermiteWindows() const { return true; }
   void setInitParam();
   double diagComputeElement(const CMatrix& X, unsigned int index) const;
   void setParam(double val, unsigned int paramNum);
@@ -1780,6 +1785,7 @@ class CMlpardKern: public CArdKern {
     variance = val;
   }
   bool supportsRidgeWindows() const { return true; }
+  bool supportsHermiteWindows() const { return true; }
   void setInitParam();
   double diagComputeElement(const CMatrix& X, unsigned int index) const;
   void setParam(double val, unsigned int paramNum);
@@ -1897,6 +1903,7 @@ class CReluKern: public CKern {
                       const std::vector<unsigned int>& ks, const CMatrix& gKfu) const;
   // CIP-0043 Phase 2: ridge windows in prior-whitened weight space (general Sigma).
   bool supportsRidgeWindows() const { return true; }
+  bool supportsHermiteWindows() const { return true; }
   void wsRidgeCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
                            const CMatrix& a, double s) const;
   void wsRidgeGradParams(CMatrix& g, const CMatrix& X, const CMatrix& V,
@@ -1967,6 +1974,7 @@ class CReluardKern: public CArdKern {
                       const std::vector<unsigned int>& ks, const CMatrix& gKfu) const;
   // CIP-0043 Phase 2: ridge windows in prior-whitened weight space (general Sigma).
   bool supportsRidgeWindows() const { return true; }
+  bool supportsHermiteWindows() const { return true; }
   void wsRidgeCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
                            const CMatrix& a, double s) const;
   void wsRidgeGradParams(CMatrix& g, const CMatrix& X, const CMatrix& V,

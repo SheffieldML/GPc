@@ -13032,6 +13032,21 @@ bool CCmpndKern::supportsRidgeWindows() const
   return signal != 0 && signal->supportsRidgeWindows();
 }
 
+bool CCmpndKern::supportsHermiteWindows() const
+{
+  const CKern* signal = 0;
+  for(size_t i = 0; i < components.size(); i++)
+  {
+    const string t = components[i]->getType();
+    if(wsIsSilentType(t))
+      continue;
+    if(!wsIsSignalType(t) || signal != 0)
+      return false;
+    signal = components[i].get();
+  }
+  return signal != 0 && signal->supportsHermiteWindows();
+}
+
 HermiteDegreeFamily CCmpndKern::hermiteDegreeFamily() const
 {
   // Family of the (single) signal component; plain ODD when there is none (the Hermite hooks

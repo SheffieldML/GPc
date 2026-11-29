@@ -115,6 +115,23 @@ CKern* makeLayerKern(const string& type, unsigned int din,
       mlp->setParam(variance, 2);
     k = mlp;
   }
+  else if(type == "relu")
+  {
+    // CIP-0043: same three parameters as mlp (variance is parameter 2).
+    CReluKern* relu = new CReluKern(din);
+    relu->setInitParam();
+    if(variance > 0.0 && relu->getNumParams() >= 3)
+      relu->setParam(variance, 2);
+    k = relu;
+  }
+  else if(type == "reluard")
+  {
+    CReluardKern* relu = new CReluardKern(din);
+    relu->setInitParam();
+    if(variance > 0.0 && relu->getNumParams() >= 3)
+      relu->setParam(variance, 2);
+    k = relu;
+  }
   else if(type == "lin" || type == "linear")
   {
     CLinKern* lin = new CLinKern(din);
@@ -125,7 +142,7 @@ CKern* makeLayerKern(const string& type, unsigned int din,
   }
   else
     throw ndlexceptions::Error(
-      "Unknown kernel for deepgp: " + type + ". Use rbf, mlp, lin.");
+      "Unknown kernel for deepgp: " + type + ". Use rbf, mlp, relu, reluard, lin.");
   return k;
 }
 
@@ -414,6 +431,16 @@ void CCldeepgp::learn()
   }
 
   ndlutil::init_genrand((unsigned long)getSeed());
+  // CIP-0043: capability queries instead of kernel-name comparisons.
+  for(unsigned int ell = 0; ell < (unsigned int)numLayers; ell++)
+  {
+    if(inducingType == "weightspace" && !kerns[ell]->supportsRidgeWindows())
+      exitError("--inducing weightspace needs a ridge-capable kernel (mlp, relu, reluard), not " +
+                kernelType + ".");
+    if(inducingType == "hermite" && !kerns[ell]->supportsHermiteWindows())
+      exitError("--inducing hermite needs a Hermite-capable kernel (mlp, relu, reluard), not " +
+                kernelType + ".");
+  }
   CDeepGp model(X, y, kerns, dims, Mvec, beta, chi, getVerbosity());
   for(unsigned int ell = 0; ell < (unsigned int)numLayers; ell++)
   {
@@ -544,7 +571,7 @@ void CCldeepgp::helpInfo()
   cout << "  --beta b        observation precision init (default 1)" << endl;
   cout << "  --natgrad-gamma final-layer CVI step in [0,1] (default 0)" << endl;
   cout << "  --adam-lr a     Adam learning rate (default 1e-2)" << endl;
-  cout << "  -k TYPE         rbf | mlp | lin (default rbf)" << endl;
+  cout << "  -k TYPE         rbf | mlp | relu | reluard | lin (default rbf)" << endl;
   cout << "  --likelihood L  gaussian | robustmax | softmax (default gaussian); the" << endl;
   cout << "                  multi-class likelihoods take integer labels 0..K-1 (or one-hot)" << endl;
   cout << "  --num-classes K number of classes (default: max label + 1)" << endl;

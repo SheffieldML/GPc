@@ -549,11 +549,11 @@ class DeepGP(_DeepGP):
     num_inducing :
         Int or length-``L`` sequence of inducing counts.
     kernel :
-        ``'rbf'``, ``'mlp'``, ``'lin'``, ``'rbfard'`` or ``'mlpard'``: a string (same type on every layer)
+        ``'rbf'``, ``'mlp'``, ``'relu'``, ``'lin'``, ``'rbfard'``, ``'mlpard'`` or ``'reluard'``: a string (same type on every layer)
         or a length-``layers`` sequence (one per layer, CIP-0041).
     inducing :
-        ``'points'``, ``'patches'``, ``'weightspace'`` or ``'hermite'`` (the last two need
-        ``kernel='mlp'`` on that layer): a string for every layer or a
+        ``'points'``, ``'patches'``, ``'weightspace'`` or ``'hermite'`` (the last two need a
+        ridge kernel on that layer: ``'mlp'``, ``'mlpard'``, ``'relu'`` or ``'reluard'``): a string for every layer or a
         length-``layers`` sequence, e.g. ``['weightspace', 'points', 'points']``.
         Invalid combinations raise with the layer index. ``'hermite'`` uses fixed Hermite ridge windows
         (CIP-003D): no width, no offset, no learnable inducing parameters. It
@@ -573,7 +573,8 @@ class DeepGP(_DeepGP):
     mlp_init :
         ``'unit'`` (default: weight, bias and signal variance all 1) or
         ``'scaled'``: a string for every layer or a length-``layers`` sequence;
-        ``'scaled'`` needs ``kernel='mlp'`` on that layer. It sets the weight
+        ``'scaled'`` needs ``kernel='mlp'`` on that layer (``'relu'`` is refused: it is
+        positively homogeneous, so the weight scale is absorbed by the variance). It sets the weight
         variance to ``1 / mean ||h||^2`` (``h`` is the layer input pushed through
         the mean maps) and the bias variance to 0.1, so that ``||xhat||^2``
         starts near one whatever the input scale.

@@ -626,12 +626,25 @@ void testSupportsRidge(unsigned int d)
          "supportsRidgeWindows: mlp, mlpard, arccos");
   expect(!rbf.supportsRidgeWindows() && !white.supportsRidgeWindows(),
          "supportsRidgeWindows: rbf, white are false");
-  CCmpndKern a(d), b(d), c(d), e(d);
+  // Hermite windows: a strict subset of ridge windows (arccos has ridge but no Hermite).
+  expect(relu.supportsHermiteWindows() && reluard.supportsHermiteWindows() &&
+             mlp.supportsHermiteWindows() && mlpard.supportsHermiteWindows(),
+         "supportsHermiteWindows: relu, reluard, mlp, mlpard");
+  expect(!arc.supportsHermiteWindows() && !rbf.supportsHermiteWindows() &&
+             !white.supportsHermiteWindows(),
+         "supportsHermiteWindows: arccos, rbf, white are false");
+  CCmpndKern a(d), b(d), c(d), e(d), f(d);
+  f.addKern(&arc); f.addKern(&white);
+  expect(f.supportsRidgeWindows() && !f.supportsHermiteWindows(),
+         "arccos + white compound: ridge yes, Hermite no");
   a.addKern(&relu); a.addKern(&white);
   b.addKern(&relu); b.addKern(&rbf);
   c.addKern(&relu); c.addKern(&mlp);
   e.addKern(&white);
-  expect(a.supportsRidgeWindows(), "supportsRidgeWindows: relu + white compound");
+  expect(a.supportsRidgeWindows() && a.supportsHermiteWindows(),
+         "supportsRidge/HermiteWindows: relu + white compound");
+  expect(!b.supportsHermiteWindows() && !c.supportsHermiteWindows() && !e.supportsHermiteWindows(),
+         "supportsHermiteWindows: relu + rbf, two signals, white alone are false");
   expect(!b.supportsRidgeWindows(), "supportsRidgeWindows: relu + rbf compound is false");
   expect(!c.supportsRidgeWindows(), "supportsRidgeWindows: two signal kernels is false");
   expect(!e.supportsRidgeWindows(), "supportsRidgeWindows: white alone is false");

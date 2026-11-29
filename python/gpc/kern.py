@@ -722,6 +722,134 @@ class IndexWhite(Kern):
         return f"IndexWhite({self.input_dim}, output_dim={self.output_dim}{dims})"
 
 
+class Sim(Kern):
+    """First-order latent force covariance function (SIM / GPy ``EQ_ODE1``).
+
+    Each output ``d`` obeys ``dy_d/dt = sum_q W[d,q] u_q(t - delay[d]) - decay[d] y_d(t)``
+    with zero initial conditions, driven by independent squared-exponential latent forces
+    ``u_q`` with lengthscales ``lengthscale[q]``. Input must have 2 columns: ``[time, index]``,
+    with ``0 <= index < output_dim`` for observed outputs and ``output_dim <= index < output_dim + rank``
+    for latent forces.
+    """
+
+    def __init__(
+        self,
+        input_dim: int = 2,
+        output_dim: int = 1,
+        rank: int = 1,
+        *,
+        lengthscale: Sequence[float] | None = None,
+        decay: Sequence[float] | None = None,
+        W: Sequence[Sequence[float]] | None = None,
+        delay: Sequence[float] | None = None,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        """Create a first-order latent force (SIM / EQ_ODE1) descriptor."""
+        if int(input_dim) != 2:
+            raise ValueError("Sim requires input_dim == 2 (time + index)")
+        if int(output_dim) < 1:
+            raise ValueError("output_dim must be >= 1")
+        if int(rank) < 1:
+            raise ValueError("rank must be >= 1")
+        self.input_dim = 2
+        self.output_dim = int(output_dim)
+        self.rank = int(rank)
+        self.lengthscale = [float(v) for v in lengthscale] if lengthscale is not None else None
+        self.decay = [float(v) for v in decay] if decay is not None else None
+        self.W = [[float(v) for v in row] for row in W] if W is not None else None
+        self.delay = [float(v) for v in delay] if delay is not None else None
+        self.active_dims = [int(d) for d in active_dims] if active_dims is not None else None
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part: dict[str, Any] = {
+            "type": "sim",
+            "input_dim": self.input_dim,
+            "output_dim": self.output_dim,
+            "rank": self.rank,
+        }
+        if self.lengthscale is not None:
+            part["lengthscale"] = list(self.lengthscale)
+        if self.decay is not None:
+            part["decay"] = list(self.decay)
+        if self.W is not None:
+            part["W"] = [list(r) for r in self.W]
+        if self.delay is not None:
+            part["delay"] = list(self.delay)
+        if self.active_dims is not None:
+            part["active_dims"] = list(self.active_dims)
+        return [part]
+
+    def __repr__(self) -> str:
+        dims = f", active_dims={self.active_dims!r}" if self.active_dims is not None else ""
+        return f"Sim(output_dim={self.output_dim}, rank={self.rank}{dims})"
+
+
+EQ_ODE1 = Sim
+
+
+class Lfm(Kern):
+    """Second-order latent force covariance function (LFM / GPy ``EQ_ODE2``).
+
+    Each output ``d`` obeys ``y_d'' + C[d] y_d' + B[d] y_d = sum_q W[d,q] u_q(t)``
+    with zero initial conditions, covering underdamped, critically damped, and overdamped
+    regimes continuously across ``C^2 = 4 B``. Input must have 2 columns: ``[time, index]``.
+    """
+
+    def __init__(
+        self,
+        input_dim: int = 2,
+        output_dim: int = 1,
+        rank: int = 1,
+        *,
+        lengthscale: Sequence[float] | None = None,
+        C: Sequence[float] | None = None,
+        B: Sequence[float] | None = None,
+        W: Sequence[Sequence[float]] | None = None,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        """Create a second-order latent force (LFM / EQ_ODE2) descriptor."""
+        if int(input_dim) != 2:
+            raise ValueError("Lfm requires input_dim == 2 (time + index)")
+        if int(output_dim) < 1:
+            raise ValueError("output_dim must be >= 1")
+        if int(rank) < 1:
+            raise ValueError("rank must be >= 1")
+        self.input_dim = 2
+        self.output_dim = int(output_dim)
+        self.rank = int(rank)
+        self.lengthscale = [float(v) for v in lengthscale] if lengthscale is not None else None
+        self.C = [float(v) for v in C] if C is not None else None
+        self.B = [float(v) for v in B] if B is not None else None
+        self.W = [[float(v) for v in row] for row in W] if W is not None else None
+        self.active_dims = [int(d) for d in active_dims] if active_dims is not None else None
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part: dict[str, Any] = {
+            "type": "lfm",
+            "input_dim": self.input_dim,
+            "output_dim": self.output_dim,
+            "rank": self.rank,
+        }
+        if self.lengthscale is not None:
+            part["lengthscale"] = list(self.lengthscale)
+        if self.C is not None:
+            part["C"] = list(self.C)
+        if self.B is not None:
+            part["B"] = list(self.B)
+        if self.W is not None:
+            part["W"] = [list(r) for r in self.W]
+        if self.active_dims is not None:
+            part["active_dims"] = list(self.active_dims)
+        return [part]
+
+    def __repr__(self) -> str:
+        dims = f", active_dims={self.active_dims!r}" if self.active_dims is not None else ""
+        return f"Lfm(output_dim={self.output_dim}, rank={self.rank}{dims})"
+
+
+EQ_ODE2 = Lfm
+
+
 class Conv(Kern):
     """Convolutional covariance on flattened images (CIP-0040, ``CConvKern``).
 
@@ -902,5 +1030,9 @@ __all__ = [
     "ExpQuadCosine",
     "Coregionalize",
     "IndexWhite",
+    "Sim",
+    "EQ_ODE1",
+    "Lfm",
+    "EQ_ODE2",
     "normalize_kernel_arg",
 ]

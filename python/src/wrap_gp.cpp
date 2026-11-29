@@ -2329,6 +2329,73 @@ void PySparseGPRegression::set_optimiser(const std::string& name)
   model->setDefaultOptimiserStr(name);
 }
 
+unsigned int PySparseGPRegression::opt_num_params() const
+{
+  return model->getOptNumParams();
+}
+
+py::array_t<double> PySparseGPRegression::opt_params() const
+{
+  const unsigned int n = model->getOptNumParams();
+  CMatrix v(1, n);
+  model->getOptParams(v);
+  py::array_t<double> out(static_cast<py::ssize_t>(n));
+  auto r = out.mutable_unchecked<1>();
+  for(unsigned int i = 0; i < n; i++)
+    r(i) = v.getVal(i);
+  return out;
+}
+
+void PySparseGPRegression::set_opt_params(
+    py::array_t<double, py::array::c_style | py::array::forcecast> v)
+{
+  const unsigned int n = model->getOptNumParams();
+  auto r = v.unchecked<1>();
+  if(static_cast<unsigned int>(r.shape(0)) != n)
+    throw ndlexceptions::Error("set_opt_params: vector length does not match opt_num_params().");
+  CMatrix p(1, n);
+  for(unsigned int i = 0; i < n; i++)
+    p.setVal(r(i), i);
+  model->setOptParams(p);
+}
+
+void PySparseGPRegression::set_window_unit(
+    unsigned int j, py::array_t<double, py::array::c_style | py::array::forcecast> dir,
+    double a, double s)
+{
+  CInducingWeightSpace* pWs =
+      dynamic_cast<CInducingWeightSpace*>(model->getInducing());
+  if(pWs == 0 || !pWs->isRidge())
+    throw ndlexceptions::Error("set_window_unit() requires inducing='weightspace' (ridge).");
+  if(!pWs->isWindowWidthUntied())
+    throw ndlexceptions::Error("set_window_unit() requires untied window widths.");
+  const unsigned int M = pWs->numInducing();
+  const unsigned int d1 = pWs->weightDim();
+  if(j >= M)
+    throw ndlexceptions::Error("set_window_unit: unit index out of range.");
+  auto r = dir.unchecked<1>();
+  if(static_cast<unsigned int>(r.shape(0)) != d1)
+    throw ndlexceptions::Error("set_window_unit: direction must have d+1 entries.");
+  // CGp::getOptParams packs [GP-LVM X] [inducing block] [kernel] [scales] [beta]. Without
+  // GP-LVM and with inducing optimised, the inducing block starts at 0. Inside it, W is
+  // column-major (domainDim = d+2 columns, column c holds unit i at c*M+i), then one
+  // untied width per unit. Both assumptions are checked, so a changed layout fails loudly.
+  if(model->isOptimiseX() || model->isInducingFixed())
+    throw ndlexceptions::Error("set_window_unit requires inducing optimised and no GP-LVM X.");
+  const unsigned int n = model->getOptNumParams();
+  const unsigned int base = 0;
+  if(base + pWs->getNumParams() > n)
+    throw ndlexceptions::Error("set_window_unit: inducing block does not fit the optimiser vector.");
+  CMatrix v(1, n);
+  model->getOptParams(v);
+  for(unsigned int c = 0; c < d1; c++)
+    v.setVal(r(c), base + c * M + j);
+  const double aOpt = pWs->oddParityEnabled() ? CInducingWeightSpace::oddOffsetToUnconstrained(a) : a;
+  v.setVal(aOpt, base + d1 * M + j);
+  v.setVal(CInducingWeightSpace::windowWidthOptCoord(s), base + (d1 + 1) * M + j);
+  model->setOptParams(v);
+}
+
 std::string PySparseGPRegression::get_optimiser() const
 {
   return model->getDefaultOptimiserStr();
@@ -2688,6 +2755,15 @@ void bind_gp(py::module_& m)
       .def("inducing_windows",
            &PySparseGPRegression::inducing_windows,
            "Weight-space window centres W (M x (d+2): direction | offset; CIP-0045).")
+      .def("opt_num_params", &PySparseGPRegression::opt_num_params,
+           "Length of the full optimiser vector (CIP-0046).")
+      .def("opt_params", &PySparseGPRegression::opt_params,
+           "Full optimiser vector (kernel, noise, beta, windows), a copy; exact snapshot (CIP-0046).")
+      .def("set_opt_params", &PySparseGPRegression::set_opt_params, py::arg("values"),
+           "Set the full optimiser vector; refreshes the model state exactly as optimisation does (CIP-0046).")
+      .def("set_window_unit", &PySparseGPRegression::set_window_unit, py::arg("unit"),
+           py::arg("direction"), py::arg("offset"), py::arg("width"),
+           "Overwrite one weight-space window: raw direction (d+1), raw offset, width (CIP-0046).")
       .def("set_optimiser", &PySparseGPRegression::set_optimiser, py::arg("name"),
            "Select the driver used by optimize(): 'scg' (default), 'lbfgs', 'conjgrad' or 'graddesc' (CIP-0046).")
       .def("get_optimiser", &PySparseGPRegression::get_optimiser,

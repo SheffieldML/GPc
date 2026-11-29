@@ -1,12 +1,14 @@
 #include "wrap_gp.h"
 
 #include <cctype>
+#include <cmath>
 #include <sstream>
 
 #include <pybind11/functional.h>
 #include <pybind11/stl.h>
 
 #include "CHmc.h"
+#include "CMean.h"
 #include "matrix_numpy.h"
 #include "ndlexceptions.h"
 
@@ -1489,6 +1491,131 @@ std::unique_ptr<CNoise> makeRegressionNoise(CMatrix& Y,
 
 }  // namespace
 
+
+// ---- CIP-0042 Phase 6: mean-function specs (gpc.mappings) -> CMean ----------------
+// A spec is the dict produced by gpc.mappings.<Mapping>.spec(): {"type": ..., dims,
+// optional "params" (flat, CMean parameter order)}; additive/compound nest "first"
+// and "second". Dimensions are validated against the data in attachMeanFunction.
+namespace {
+
+double specNum(const py::dict& d, const char* key)
+{
+  if(!d.contains(key))
+    throw py::value_error(std::string("mean function spec is missing '") + key + "'");
+  return py::cast<double>(d[key]);
+}
+
+unsigned int specDim(const py::dict& d, const char* key)
+{
+  const double v = specNum(d, key);
+  if(v < 1.0 || v != std::floor(v))
+    throw py::value_error(std::string("mean function '") + key + "' must be a positive integer");
+  return static_cast<unsigned int>(v);
+}
+
+std::vector<double> specVec(const py::object& o)
+{
+  auto arr = py::array_t<double, py::array::c_style | py::array::forcecast>::ensure(o);
+  if(!arr)
+    throw py::value_error("mean function spec expects a numeric sequence");
+  return std::vector<double>(arr.data(), arr.data() + arr.size());
+}
+
+std::unique_ptr<CMean> buildMeanSpec(py::handle h)
+{
+  py::dict d = py::reinterpret_borrow<py::dict>(h);
+  if(!d.contains("type"))
+    throw py::value_error("mean function spec needs a 'type'");
+  const std::string type = py::cast<std::string>(d["type"]);
+  std::unique_ptr<CMean> m;
+  if(type == "constant")
+  {
+    const unsigned int q = specDim(d, "input_dim"), D = specDim(d, "output_dim");
+    CMatrix vals(1, D);
+    if(d.contains("value"))
+    {
+      py::object v = d["value"];
+      std::vector<double> vv = specVec(v);
+      if(vv.size() == 1)
+        for(unsigned int j = 0; j < D; j++) vals.setVal(vv[0], 0, j);
+      else if(vv.size() == D)
+        for(unsigned int j = 0; j < D; j++) vals.setVal(vv[j], 0, j);
+      else
+        throw py::value_error("Constant mean 'value' must be a scalar or have output_dim entries");
+    }
+    else
+      vals.zeros();
+    m.reset(new CConstantMean(q, vals));
+  }
+  else if(type == "linear")
+    m.reset(new CLinearMean(specDim(d, "input_dim"), specDim(d, "output_dim")));
+  else if(type == "identity")
+    m.reset(new CIdentityMean(specDim(d, "input_dim")));
+  else if(type == "mlp")
+    m.reset(new CMlpMean(specDim(d, "input_dim"), specDim(d, "output_dim"),
+                         d.contains("hidden_dim") ? specDim(d, "hidden_dim") : 3));
+  else if(type == "piecewise_linear")
+    m.reset(new CPiecewiseLinearMean(specVec(d["values"]), specVec(d["breaks"])));
+  else if(type == "kernel")
+  {
+    CMatrix Z = matrixFromNumpy(py::array_t<double, py::array::c_style | py::array::forcecast>(d["Z"]));
+    if(!kernelIsPartsList(py::object(d["kernel"])))
+      throw py::value_error("Kernel mean needs a gpc.kern parts list");
+    CCmpndKern kk(Z);
+    py::list parts = py::reinterpret_borrow<py::list>(d["kernel"]);
+    addPartsCompound(kk, Z, parts);
+    m.reset(new CKernelMean(kk, Z, specDim(d, "output_dim")));
+  }
+  else if(type == "additive" || type == "compound")
+  {
+    std::unique_ptr<CMean> a = buildMeanSpec(d["first"]);
+    std::unique_ptr<CMean> b = buildMeanSpec(d["second"]);
+    if(type == "additive")
+    {
+      if(a->getInputDim() != b->getInputDim() || a->getOutputDim() != b->getOutputDim())
+        throw py::value_error("Additive mean: operands have shapes " + std::to_string(a->getInputDim())
+            + "->" + std::to_string(a->getOutputDim()) + " and " + std::to_string(b->getInputDim())
+            + "->" + std::to_string(b->getOutputDim()));
+      m.reset(new CAdditiveMean(*a, *b));
+    }
+    else
+    {
+      if(a->getOutputDim() != b->getInputDim())
+        throw py::value_error("Compound mean: first output dimension " + std::to_string(a->getOutputDim())
+            + " does not match second input dimension " + std::to_string(b->getInputDim()));
+      m.reset(new CCompoundMean(*a, *b));
+    }
+    return m;
+  }
+  else
+    throw py::value_error("unknown mean function type '" + type + "'");
+  if(d.contains("params"))
+  {
+    std::vector<double> p = specVec(d["params"]);
+    if(p.size() != m->getNumParams())
+      throw py::value_error("mean function '" + type + "' expects " + std::to_string(m->getNumParams())
+                            + " parameters, got " + std::to_string(p.size()));
+    for(unsigned int k = 0; k < p.size(); k++)
+      m->setParam(p[k], k);
+  }
+  return m;
+}
+
+// Validate against the data (ValueError naming both dimensions), then install.
+void attachMeanFunction(CGp& model, const CMatrix& X, const CMatrix& Y, py::object spec)
+{
+  if(spec.is_none())
+    return;
+  std::unique_ptr<CMean> m = buildMeanSpec(spec);
+  if(m->getInputDim() != X.getCols() || m->getOutputDim() != Y.getCols())
+    throw py::value_error("mean_function maps " + std::to_string(m->getInputDim()) + " -> "
+        + std::to_string(m->getOutputDim()) + " but the data have input_dim "
+        + std::to_string(X.getCols()) + " and output_dim " + std::to_string(Y.getCols()));
+  model.setMean(*m);
+}
+
+}  // namespace
+
 PyGPRegression::PyGPRegression(
     py::array_t<double, py::array::c_style | py::array::forcecast> Xin,
     py::array_t<double, py::array::c_style | py::array::forcecast> Yin,
@@ -1496,7 +1623,8 @@ PyGPRegression::PyGPRegression(
     int verbosity,
     unsigned int arccos_order,
     py::object likelihood,
-    const std::string& inference)
+    const std::string& inference,
+    py::object mean_function)
     : X(matrixFromNumpy(Xin)), Y(matrixFromNumpy(Yin)), inferenceType(inference)
 {
   checkXY(X, Y);
@@ -1578,6 +1706,7 @@ PyGPRegression::PyGPRegression(
           "(CIP-003A Phase 5).");
     model->setLaplaceInference(true);
   }
+  attachMeanFunction(*model, X, Y, mean_function);
 }
 
 // ---- CIP-003B sampling helpers (outside the anonymous namespace so templates see CGp) ----
@@ -1659,6 +1788,27 @@ py::dict hmcSampleGp(CGp& gp,
   out["accept_rate"] = hmc.acceptRate();
   out["step_size"] = hmc.getStepSize();
   return out;
+}
+
+template <class PyModel>
+void defineMeanValues(py::class_<PyModel>& cls)
+{
+  cls.def("mean_function_values",
+          [](PyModel& self, py::array_t<double, py::array::c_style | py::array::forcecast> Xtest) {
+            const CMean* m = self.gp().getMean();
+            if(m == 0)
+              throw ndlexceptions::Error("model has no mean function");
+            CMatrix Xt = matrixFromNumpy(Xtest);
+            if(Xt.getCols() != m->getInputDim())
+              throw py::value_error("Xtest has " + std::to_string(Xt.getCols())
+                                    + " columns but the mean function expects "
+                                    + std::to_string(m->getInputDim()));
+            CMatrix M(Xt.getRows(), m->getOutputDim());
+            m->compute(M, Xt);
+            return matrixToNumpy(M);
+          },
+          py::arg("Xtest"),
+          "Mean function values mu(Xtest) (rows x output_dim); raises if no mean_function.");
 }
 
 template <class PyModel>
@@ -1853,7 +2003,8 @@ PyGPClassification::PyGPClassification(
     py::array_t<double, py::array::c_style | py::array::forcecast> Yin,
     py::object kernel,
     const std::string& inference,
-    int verbosity)
+    int verbosity,
+    py::object mean_function)
     : X(matrixFromNumpy(Xin)), Y(matrixFromNumpy(Yin)), inferenceType("ep")
 {
   checkXY(X, Y);
@@ -1896,6 +2047,7 @@ PyGPClassification::PyGPClassification(
   else
     throw ndlexceptions::Error(
         "GPClassification inference must be 'ep' or 'laplace' (FTC only).");
+  attachMeanFunction(*model, X, Y, mean_function);
 }
 
 void PyGPClassification::set_by_path(const std::string& path, double val)
@@ -1999,7 +2151,8 @@ PySparseGPRegression::PySparseGPRegression(
     bool learn_window_widths,
     const std::string& sparse_linalg,
     bool odd_parity,
-    double alpha)
+    double alpha,
+    py::object mean_function)
     : X(matrixFromNumpy(Xin)),
       Y(matrixFromNumpy(Yin)),
       Z(matrixFromNumpy(Zin)),
@@ -2233,6 +2386,7 @@ PySparseGPRegression::PySparseGPRegression(
     throw ndlexceptions::Error(
         "learn_window_width(s) is only supported with inducing='weightspace'.");
   }
+  attachMeanFunction(*model, X, Y, mean_function);
 }
 
 std::string PySparseGPRegression::sparse_linalg() const
@@ -2536,7 +2690,8 @@ void bind_gp(py::module_& m)
                     int,
                     unsigned int,
                     py::object,
-                    std::string>(),
+                    std::string,
+                    py::object>(),
            py::arg("X"),
            py::arg("Y"),
            py::arg("kernel") = py::str("rbf"),
@@ -2544,6 +2699,7 @@ void bind_gp(py::module_& m)
            py::arg("arccos_order") = 0,
            py::arg("likelihood") = py::str("gaussian"),
            py::arg("inference") = "exact",
+           py::arg("mean_function") = py::none(),
            "Construct FTC GP (Gaussian exact, or CIP-003A likelihood + Laplace).\n\n"
            "kernel: string name ('rbf', 'eq'/'ExpQuad', 'mlp', 'relu', 'arccos') builds the\n"
            "CIP-0027 signal-only compound (noise is likelihood.variance), or a parts\n"
@@ -2607,8 +2763,9 @@ void bind_gp(py::module_& m)
                              "Inference mode: 'exact' or 'laplace'.")
       .def_property_readonly("approx", &PyGPRegression::approx, "Approximation type ('ftc').");
   defineSampling(clsGp);
+  defineMeanValues(clsGp);
 
-  py::class_<PyGPClassification>(
+  auto clsCls = py::class_<PyGPClassification>(
       m,
       "GPClassification",
       "FTC Bernoulli–probit classification with EP or Laplace "
@@ -2621,12 +2778,14 @@ void bind_gp(py::module_& m)
                     py::array_t<double, py::array::c_style | py::array::forcecast>,
                     py::object,
                     const std::string&,
-                    int>(),
+                    int,
+                    py::object>(),
            py::arg("X"),
            py::arg("Y"),
            py::arg("kernel") = py::str("rbf"),
            py::arg("inference") = "ep",
            py::arg("verbosity") = 0,
+           py::arg("mean_function") = py::none(),
            "Construct FTC classification GP.\n\n"
            "Y labels in {0,1} or {-1,1}. inference: 'ep' (default) or 'laplace'.")
       .def("set_by_path", &PyGPClassification::set_by_path, py::arg("path"), py::arg("value"))
@@ -2663,6 +2822,7 @@ void bind_gp(py::module_& m)
       .def_property_readonly("kernel_type", &PyGPClassification::kernel_type)
       .def_property_readonly("inference", &PyGPClassification::inference)
       .def_property_readonly("approx", &PyGPClassification::approx);
+  defineMeanValues(clsCls);
 
   auto clsSparse = py::class_<PySparseGPRegression>(
       m,
@@ -2684,7 +2844,8 @@ void bind_gp(py::module_& m)
                     bool,
                     const std::string&,
                     bool,
-                    double>(),
+                    double,
+                    py::object>(),
            py::arg("X"),
            py::arg("Y"),
            py::arg("Z"),
@@ -2700,6 +2861,7 @@ void bind_gp(py::module_& m)
            py::arg("sparse_linalg") = "lq",
            py::arg("odd_parity") = false,
            py::arg("alpha") = 0.5,
+           py::arg("mean_function") = py::none(),
            "Construct sparse Gaussian GP with inducing inputs Z.\n\n"
            "approx: 'dtcvar' (default), 'fitc', 'dtc', or 'pep' (CIP-0051).\n"
            "sparse_linalg: 'lq' (default), 'stable', or 'legacy' "
@@ -2827,6 +2989,7 @@ void bind_gp(py::module_& m)
            py::arg("cond_thresh") = 1e5,
            "K_uu redundancy diagnostics: cond, max_overlap, pinned_count, collapsed, top_pairs (CIP-0045).");
   defineSampling(clsSparse);
+  defineMeanValues(clsSparse);
 
   m.def(
       "kern_K",

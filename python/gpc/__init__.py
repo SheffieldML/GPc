@@ -16,7 +16,7 @@ default (``gpc.GPRegression(X, Y)`` / ``kernel='rbf'``; noise is
 
 from __future__ import annotations
 
-from . import inference, kern, likelihoods, models, priors, util
+from . import inference, kern, likelihoods, mappings, models, priors, util
 from ._display import OptimiserTableProgress, format_model_description
 from ._gpc import (
     GpcError,
@@ -81,6 +81,7 @@ __all__ = [
     "matrix_to_numpy",
     "inference",
     "kern",
+    "mappings",
     "models",
     "priors",
     "util",

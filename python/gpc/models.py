@@ -9,6 +9,7 @@ from typing import Any, Callable, Optional, Sequence
 import numpy as np
 
 from . import kern as kern_mod
+from . import mappings as mappings_mod
 from ._display import OptimiserTableProgress, format_model_description
 from ._gpc import BayesianGPLVM as _BayesianGPLVM
 from ._gpc import DeepGP as _DeepGP
@@ -168,6 +169,7 @@ class GPRegression(_GPRegression):
         arccos_order: int = 0,
         likelihood: Any = "gaussian",
         inference: str = "exact",
+        mean_function: Any = None,
     ) -> None:
         spec = kern_mod.normalize_kernel_arg(kernel)
         super().__init__(
@@ -178,6 +180,7 @@ class GPRegression(_GPRegression):
             arccos_order=arccos_order,
             likelihood=likelihood,
             inference=inference,
+            mean_function=mappings_mod.as_spec(mean_function),
         )
 
     def __str__(self) -> str:  # noqa: D105
@@ -267,6 +270,7 @@ class SparseGPRegression(_SparseGPRegression):
         sparse_linalg: str = "lq",
         odd_parity: bool = False,
         alpha: float = 0.5,
+        mean_function: Any = None,
     ) -> None:
         spec = kern_mod.normalize_kernel_arg(kernel)
         super().__init__(
@@ -285,6 +289,7 @@ class SparseGPRegression(_SparseGPRegression):
             sparse_linalg=sparse_linalg,
             odd_parity=odd_parity,
             alpha=alpha,
+            mean_function=mappings_mod.as_spec(mean_function),
         )
         _emit_hermite_warnings(self)
 
@@ -345,10 +350,12 @@ class GPClassification(_GPClassification):
         kernel: Any = "rbf",
         inference: str = "ep",
         verbosity: int = 0,
+        mean_function: Any = None,
     ) -> None:
         spec = kern_mod.normalize_kernel_arg(kernel)
         super().__init__(
-            X, Y, kernel=spec, inference=inference, verbosity=verbosity
+            X, Y, kernel=spec, inference=inference, verbosity=verbosity,
+            mean_function=mappings_mod.as_spec(mean_function),
         )
 
     def __str__(self) -> str:  # noqa: D105

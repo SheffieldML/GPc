@@ -2,6 +2,7 @@
    Fail-count + expect-throw drivers; no .mat fixtures. */
 #include <algorithm>
 #include <cmath>
+#include <ctime>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -3559,11 +3560,612 @@ int testLatentPredictive()
   return fail;
 }
 
+// CIP-0045 Phase 0: analytic row/column ∂K_uu/∂s_m for untied widths against
+// central FD of L(s) = Σ_ij G_ij K_uu(i,j)(s), and against the legacy 2M-assembly path.
+int testCip0045UntiedSDerivative()
+{
+  int fail = 0;
+  cout << "==== testCGp CIP-0045 Phase 0 untied dK_uu/ds analytic ====" << endl;
+  const unsigned int cases[][3] = {{4, 1, 12}, {6, 2, 20}, {12, 4, 60}, {24, 11, 60}, {48, 4, 100}};
+  for(unsigned int c = 0; c < 5; c++)
+  {
+    const unsigned int M = cases[c][0], d = cases[c][1], N = cases[c][2];
+    CMatrix X(N, d);
+    for(unsigned int n = 0; n < N; n++)
+      for(unsigned int j = 0; j < d; j++)
+        X.setVal(sin(0.9 * (double)(n + 1) * (double)(j + 2)), n, j);
+
+    CMatrix W(M, d + 2);
+    const double s0 = CInducingWeightSpace::makeRidgeInit(W, M, d);
+    CInducingWeightSpace ind(W, s0, true, true);
+    CMatrix sVec(M, 1);
+    for(unsigned int m = 0; m < M; m++)
+      sVec.setVal(0.25 + 0.6 * (double)(m + 1) / (double)(M + 1), m, 0);
+    ind.setWindowWidths(sVec);
+
+    CMatrix G(M, M);
+    for(unsigned int i = 0; i < M; i++)
+      for(unsigned int j = 0; j < M; j++)
+        G.setVal(sin(1.0 + 0.7 * (double)i + 1.3 * (double)j), i, j);
+    CMlpKern kern(X);
+    CMatrix gKp(1, kern.getNumParams());
+    CMatrix gZ(M, d + 2);
+    CMatrix gKuf(M, N);
+    gKuf.zeros();
+
+    CInducingWeightSpace::setUntiedSFiniteDifference(false);
+    gKp.zeros();
+    gZ.zeros();
+    ind.gradFromKuuKuf(gKp, gZ, 0, kern, X, G, gKuf, false, false);
+    CMatrix gAna(ind.windowWidthGrads());
+
+    CInducingWeightSpace::setUntiedSFiniteDifference(true);
+    gKp.zeros();
+    gZ.zeros();
+    ind.gradFromKuuKuf(gKp, gZ, 0, kern, X, G, gKuf, false, false);
+    CMatrix gLegacy(ind.windowWidthGrads());
+    CInducingWeightSpace::setUntiedSFiniteDifference(false);
+
+    // FD of L(s) = Σ G_ij K_ij(s) over each unit width.
+    double maxRelFd = 0.0, maxRelLegacy = 0.0;
+    for(unsigned int m = 0; m < M; m++)
+    {
+      const double sm = sVec.getVal(m, 0);
+      const double h = 1e-6 * ((sm > 1.0) ? sm : 1.0);
+      CMatrix Kp(M, M), Km(M, M);
+      auto objective = [&](double sv, CMatrix& Kbuf) {
+        ind.setWindowWidthAt(m, sv);
+        ind.computeKuu(Kbuf, kern);
+        double L = 0.0;
+        for(unsigned int i = 0; i < M; i++)
+          for(unsigned int j = 0; j < M; j++)
+            L += G.getVal(i, j) * Kbuf.getVal(i, j);
+        return L;
+      };
+      const double Lp = objective(sm + h, Kp);
+      const double Lm = objective(sm - h, Km);
+      ind.setWindowWidthAt(m, sm);
+      const double fd = (Lp - Lm) / (2.0 * h);
+      const double rel = fabs(fd - gAna.getVal(m, 0)) / max(1.0, fabs(fd));
+      const double relL = fabs(gLegacy.getVal(m, 0) - gAna.getVal(m, 0)) / max(1.0, fabs(gLegacy.getVal(m, 0)));
+      maxRelFd = max(maxRelFd, rel);
+      maxRelLegacy = max(maxRelLegacy, relL);
+    }
+    cout << "  M=" << M << " d=" << d << " N=" << N << " max rel vs FD=" << maxRelFd
+         << " max rel vs legacy=" << maxRelLegacy << endl;
+    fail += failTrue(maxRelFd < 1e-6, "untied dK_uu/ds analytic matches FD");
+    fail += failTrue(maxRelLegacy < 1e-6, "untied dK_uu/ds analytic matches legacy assembly");
+  }
+
+  // Timing of the untied Kuu-side gradient, new path against legacy (informational).
+  for(unsigned int M = 24; M <= 96; M *= 2)
+  {
+    const unsigned int d = 4, N = 200;
+    CMatrix X(N, d);
+    for(unsigned int n = 0; n < N; n++)
+      for(unsigned int j = 0; j < d; j++)
+        X.setVal(sin(0.37 * (double)(n + 1) * (double)(j + 1)), n, j);
+    CMatrix W(M, d + 2);
+    const double s0 = CInducingWeightSpace::makeRidgeInit(W, M, d);
+    CInducingWeightSpace ind(W, s0, true, true);
+    CMatrix sVec(M, 1);
+    for(unsigned int m = 0; m < M; m++)
+      sVec.setVal(0.25 + 0.6 * (double)(m + 1) / (double)(M + 1), m, 0);
+    ind.setWindowWidths(sVec);
+    CMatrix G(M, M);
+    G.zeros();
+    for(unsigned int i = 0; i < M; i++)
+      G.setVal(1.0, i, i);
+    CMlpKern kern(X);
+    CMatrix gKp(1, kern.getNumParams());
+    CMatrix gZ(M, d + 2);
+    CMatrix gKuf(M, N);
+    gKuf.zeros();
+    const unsigned int reps = 3;
+    clock_t t0 = clock();
+    for(unsigned int r = 0; r < reps; r++)
+    {
+      CInducingWeightSpace::setUntiedSFiniteDifference(false);
+      gKp.zeros();
+      gZ.zeros();
+      ind.gradFromKuuKuf(gKp, gZ, 0, kern, X, G, gKuf, false, false);
+    }
+    const double tNew = (double)(clock() - t0) / CLOCKS_PER_SEC / reps;
+    t0 = clock();
+    for(unsigned int r = 0; r < reps; r++)
+    {
+      CInducingWeightSpace::setUntiedSFiniteDifference(true);
+      gKp.zeros();
+      gZ.zeros();
+      ind.gradFromKuuKuf(gKp, gZ, 0, kern, X, G, gKuf, false, false);
+    }
+    const double tLegacy = (double)(clock() - t0) / CLOCKS_PER_SEC / reps;
+    CInducingWeightSpace::setUntiedSFiniteDifference(false);
+    cout << "  timing M=" << M << " d=" << d << " N=" << N << ": analytic " << tNew
+         << " s, legacy " << tLegacy << " s per gradFromKuuKuf" << endl;
+  }
+  return fail;
+}
+
+namespace {
+
+// Smallest eigenvalue of a small symmetric matrix by cyclic Jacobi rotations.
+// Sets converged=false if the off-diagonal mass is not reduced to round-off.
+double cip0045MinEig(const CMatrix& Ain, bool& converged)
+{
+  const unsigned int n = Ain.getRows();
+  vector<vector<double> > a(n, vector<double>(n, 0.0));
+  for(unsigned int i = 0; i < n; i++)
+    for(unsigned int j = 0; j < n; j++)
+      a[i][j] = 0.5 * (Ain.getVal(i, j) + Ain.getVal(j, i));
+  converged = false;
+  for(unsigned int sweep = 0; sweep < 100; sweep++)
+  {
+    double off = 0.0, diag = 0.0;
+    for(unsigned int p = 0; p < n; p++)
+    {
+      diag += a[p][p] * a[p][p];
+      for(unsigned int q = p + 1; q < n; q++)
+        off += a[p][q] * a[p][q];
+    }
+    if(off <= 1e-28 * (diag + 1e-300))
+    {
+      converged = true;
+      break;
+    }
+    for(unsigned int p = 0; p < n; p++)
+      for(unsigned int q = p + 1; q < n; q++)
+      {
+        if(a[p][q] == 0.0)
+          continue;
+        const double theta = (a[q][q] - a[p][p]) / (2.0 * a[p][q]);
+        const double t = ((theta >= 0.0) ? 1.0 : -1.0) / (fabs(theta) + sqrt(theta * theta + 1.0));
+        const double c = 1.0 / sqrt(t * t + 1.0);
+        const double s = t * c;
+        for(unsigned int k = 0; k < n; k++)
+        {
+          const double akp = a[k][p], akq = a[k][q];
+          a[k][p] = c * akp - s * akq;
+          a[k][q] = s * akp + c * akq;
+        }
+        for(unsigned int k = 0; k < n; k++)
+        {
+          const double apk = a[p][k], aqk = a[q][k];
+          a[p][k] = c * apk - s * aqk;
+          a[q][k] = s * apk + c * aqk;
+        }
+      }
+  }
+  double mn = a[0][0];
+  for(unsigned int i = 0; i < n; i++)
+    mn = min(mn, a[i][i]);
+  return mn;
+}
+
+CMatrix cip0045MatMul(const CMatrix& A, const CMatrix& B)
+{
+  CMatrix C(A.getRows(), B.getCols());
+  C.zeros();
+  for(unsigned int i = 0; i < A.getRows(); i++)
+    for(unsigned int k = 0; k < A.getCols(); k++)
+      for(unsigned int j = 0; j < B.getCols(); j++)
+        C.addVal(A.getVal(i, k) * B.getVal(k, j), i, j);
+  return C;
+}
+
+double cip0045MaxAbs(const CMatrix& A)
+{
+  double mx = 0.0;
+  for(unsigned int i = 0; i < A.getRows(); i++)
+    for(unsigned int j = 0; j < A.getCols(); j++)
+      mx = max(mx, fabs(A.getVal(i, j)));
+  return mx;
+}
+
+}  // namespace
+
+// CIP-0045 Phase 1: odd-parity windows (K_uu from the odd part of each window; K_fu unchanged).
+//  (a) K_fu is odd in the offsets: flipping every a_m negates K_fu.
+//  (b) K_odd and K_even = K_plain - K_odd are PSD, so K_plain = K_odd + K_even is a sum of Grams.
+//  (c) Nystrom ordering: Q_odd - Q_plain is PSD, with Q = K_fu K_uu^{-1} K_uf.
+//  (d) Analytic gradients w.r.t. directions/offsets and widths (tied and untied) match central
+//      FD of L = sum_ij G_ij K_uu,ij, for both parities.
+int testCip0045OddWindows()
+{
+  int fail = 0;
+  cout << "==== testCGp CIP-0045 Phase 1 odd-parity windows ====" << endl;
+  const unsigned int cases[][3] = {{5, 1, 30}, {8, 2, 40}, {12, 3, 50}};
+  for(unsigned int c = 0; c < 3; c++)
+  {
+    const unsigned int M = cases[c][0], d = cases[c][1], N = cases[c][2];
+    CMatrix X(N, d);
+    for(unsigned int n = 0; n < N; n++)
+      for(unsigned int j = 0; j < d; j++)
+        X.setVal(sin(0.7 * (double)(n + 1) * (double)(j + 2)), n, j);
+    CMlpKern kern(X);
+
+    CMatrix W(M, d + 2);
+    const double s0 = CInducingWeightSpace::makeRidgeInit(W, M, d);
+    CMatrix sVec(M, 1);
+    for(unsigned int m = 0; m < M; m++)
+      sVec.setVal(0.3 + 0.5 * (double)(m + 1) / (double)(M + 1), m, 0);
+
+    CInducingWeightSpace plain(W, s0, true, true);
+    plain.setWindowWidths(sVec);
+    CInducingWeightSpace odd(W, s0, true, true);
+    odd.setWindowWidths(sVec);
+    odd.setOddParity(true);
+    fail += failTrue(!plain.oddParityEnabled() && odd.oddParityEnabled(),
+                     "odd parity flag defaults off and sets on");
+
+    // (a) K_fu odd in a.
+    CMatrix Kuf1(M, N), Kuf2(M, N);
+    plain.computeKuf(Kuf1, kern, X);
+    CMatrix Wflip(W);
+    for(unsigned int m = 0; m < M; m++)
+      Wflip.setVal(-W.getVal(m, d + 1), m, d + 1);
+    CInducingWeightSpace flipped(Wflip, s0, true, true);
+    flipped.setWindowWidths(sVec);
+    flipped.computeKuf(Kuf2, kern, X);
+    const double kufScale = max(1.0, cip0045MaxAbs(Kuf1));
+    double kufErr = 0.0;
+    for(unsigned int m = 0; m < M; m++)
+      for(unsigned int n = 0; n < N; n++)
+        kufErr = max(kufErr, fabs(Kuf1.getVal(m, n) + Kuf2.getVal(m, n)));
+    cout << "  M=" << M << " d=" << d << " N=" << N << " max|K_fu|=" << cip0045MaxAbs(Kuf1)
+         << " max|K_fu(a)+K_fu(-a)|=" << kufErr << endl;
+    fail += failTrue(cip0045MaxAbs(Kuf1) > 1e-3, "K_fu is non-trivial (odd check is not vacuous)");
+    fail += failTrue(kufErr < 1e-10 * kufScale, "K_fu odd in offsets (K_fu(-a) = -K_fu(a))");
+
+    // (b) PSD of the odd Gram and of the even remainder.
+    CMatrix Kp(M, M), Ko(M, M), Ke(M, M);
+    plain.computeKuu(Kp, kern);
+    odd.computeKuu(Ko, kern);
+    for(unsigned int i = 0; i < M; i++)
+      for(unsigned int j = 0; j < M; j++)
+        Ke.setVal(Kp.getVal(i, j) - Ko.getVal(i, j), i, j);
+    const double kScale = max(1.0, cip0045MaxAbs(Kp));
+    bool convO = false, convE = false;
+    const double minO = cip0045MinEig(Ko, convO);
+    const double minE = cip0045MinEig(Ke, convE);
+    cout << "  min eig K_odd=" << minO << " min eig K_even=" << minE << " (scale " << kScale << ")" << endl;
+    fail += failTrue(convO && convE, "Jacobi eigen converged (odd / even Gram)");
+    fail += failTrue(minO > -1e-10 * kScale, "K_odd (Gram of odd windows) is PSD");
+    fail += failTrue(minE > -1e-10 * kScale, "K_even remainder is PSD");
+
+    // (c) Nystrom ordering Q_odd - Q_plain PSD.
+    CMatrix Kinvp(Kp), Kinvo(Ko);
+    Kinvp.inv();
+    Kinvo.inv();
+    CMatrix KufT(N, M);
+    for(unsigned int m = 0; m < M; m++)
+      for(unsigned int n = 0; n < N; n++)
+        KufT.setVal(Kuf1.getVal(m, n), n, m);
+    CMatrix Qp = cip0045MatMul(cip0045MatMul(KufT, Kinvp), Kuf1);
+    CMatrix Qo = cip0045MatMul(cip0045MatMul(KufT, Kinvo), Kuf1);
+    CMatrix Dq(N, N);
+    for(unsigned int i = 0; i < N; i++)
+      for(unsigned int j = 0; j < N; j++)
+        Dq.setVal(Qo.getVal(i, j) - Qp.getVal(i, j), i, j);
+    bool convQ = false;
+    const double minQ = cip0045MinEig(Dq, convQ);
+    const double qScale = max(1.0, cip0045MaxAbs(Qo));
+    cout << "  min eig(Q_odd - Q_plain)=" << minQ << " (scale " << qScale << ")" << endl;
+    fail += failTrue(convQ, "Jacobi eigen converged (Q difference)");
+    double traceDq = 0.0;
+    for(unsigned int i = 0; i < N; i++)
+      traceDq += Dq.getVal(i, i);
+    cout << "  trace(Q_odd - Q_plain)=" << traceDq << endl;
+    fail += failTrue(minQ > -1e-8 * qScale, "Q_odd - Q_plain is PSD (odd windows explain at least as much)");
+    fail += failTrue(traceDq > 1e-8 * qScale * (double)N,
+                     "Q_odd - Q_plain is not vacuously zero (odd Gram adds explained variance)");
+
+    // (d) Gradients against central FD.
+    // Two weightings: a dense G (all entries) and a diagonal-only G, so that the
+    // diagonal K_uu,mm terms (where the offset enters through both arguments) are tested alone.
+    CMatrix Gfull(M, M), Gdiag(M, M);
+    Gdiag.zeros();
+    for(unsigned int i = 0; i < M; i++)
+      for(unsigned int j = 0; j < M; j++)
+        Gfull.setVal(sin(1.0 + 0.7 * (double)(i + j) + 1.3 * (double)i * (double)j), i, j);
+    for(unsigned int i = 0; i < M; i++)
+      Gdiag.setVal(Gfull.getVal(i, i), i, i);
+    CMatrix gKuf(M, N);
+    gKuf.zeros();
+    CMatrix gKp(1, kern.getNumParams());
+    CMatrix gZ(M, d + 2);
+
+    auto objective = [&](CInducingWeightSpace& ind, const CMatrix& Gw, CMatrix& Kbuf) {
+      ind.computeKuu(Kbuf, kern);
+      double L = 0.0;
+      for(unsigned int i = 0; i < M; i++)
+        for(unsigned int j = 0; j < M; j++)
+          L += Gw.getVal(i, j) * Kbuf.getVal(i, j);
+      return L;
+    };
+    // Error relative to the largest gradient in the same check (floor 1e-6), so that
+    // entries whose true gradient is zero are not judged against round-off noise.
+    auto scaledErr = [](const vector<double>& fdv, const vector<double>& anv) {
+      double scale = 1e-6, err = 0.0;
+      for(unsigned int i = 0; i < fdv.size(); i++)
+      {
+        scale = max(scale, max(fabs(fdv[i]), fabs(anv[i])));
+        err = max(err, fabs(fdv[i] - anv[i]));
+      }
+      return err / scale;
+    };
+    {
+      CMatrix Kd(M, M);
+      plain.computeKuu(Kd, kern);
+      double maxDiag = 0.0, maxDevFromOne = 0.0;
+      for(unsigned int m = 0; m < M; m++)
+      {
+        maxDiag = max(maxDiag, Kd.getVal(m, m));
+        maxDevFromOne = max(maxDevFromOne, fabs(Kd.getVal(m, m) - 1.0));
+      }
+      cout << "  M=" << M << " max K_uu diagonal (plain) = " << maxDiag << endl;
+      fail += failTrue(maxDevFromOne < 1e-10, "plain K_uu diagonal is identically 1 (normalised windows)");
+    }
+
+    for(unsigned int parity = 0; parity < 2; parity++)
+    {
+      CInducingWeightSpace& ind = parity ? odd : plain;
+      const string tag = parity ? "odd" : "plain";
+      for(unsigned int gi = 0; gi < 2; gi++)
+      {
+        const CMatrix& G = gi ? Gdiag : Gfull;
+        const string gtag = gi ? "diag" : "full";
+
+        // Directions and offsets (raw W), untied widths.
+        gKp.zeros();
+        gZ.zeros();
+        ind.gradFromKuuKuf(gKp, gZ, 0, kern, X, G, gKuf, false, false);
+        CMatrix gWAna(gZ);
+        CMatrix Wc(ind.centres());
+        CMatrix Kb(M, M);
+        vector<double> fdW, anW;
+        for(unsigned int m = 0; m < M; m++)
+          for(unsigned int k = 0; k < d + 2; k++)
+          {
+            const bool isOddOffset = (parity == 1 && k == d + 1);
+            const double w = Wc.getVal(m, k);
+            const double u = isOddOffset ? CInducingWeightSpace::oddOffsetToUnconstrained(w) : w;
+            const double h = 1e-6 * max(1.0, fabs(u));
+            CMatrix Wp(Wc), Wm(Wc);
+            Wp.setVal(isOddOffset ? CInducingWeightSpace::oddOffsetFromUnconstrained(u + h) : (u + h), m, k);
+            Wm.setVal(isOddOffset ? CInducingWeightSpace::oddOffsetFromUnconstrained(u - h) : (u - h), m, k);
+            ind.setCentres(Wp);
+            const double Lp = objective(ind, G, Kb);
+            ind.setCentres(Wm);
+            const double Lm = objective(ind, G, Kb);
+            fdW.push_back((Lp - Lm) / (2.0 * h));
+            anW.push_back(gWAna.getVal(m, k));
+          }
+        ind.setCentres(Wc);
+        // Plain diagonal: K_mm ≡ 1 for normalised windows, so dK_mm/dW = 0 and FD is round-off.
+        // Check the analytic gradient vanishes instead of comparing against FD noise.
+        const bool plainDiag = (gi == 1 && parity == 0);
+        if(plainDiag)
+        {
+          double mx = 0.0;
+          for(unsigned int q = 0; q < anW.size(); q++)
+            mx = max(mx, fabs(anW[q]));
+          cout << "  " << tag << " G=" << gtag << " max |dL/dW| (should vanish) = " << mx << endl;
+          fail += failTrue(mx < 1e-10, "plain diagonal dK_uu/dW vanishes (K_mm identically 1)");
+        }
+        else
+        {
+          const double maxRelW = scaledErr(fdW, anW);
+          cout << "  " << tag << " G=" << gtag << " M=" << M << " d=" << d
+               << " scaled err dL/dW vs FD=" << maxRelW << endl;
+          fail += failTrue(maxRelW < 1e-6, tag + " " + gtag + " dK_uu/dW (directions and offsets) matches FD");
+        }
+
+        // Untied widths.
+        gKp.zeros();
+        gZ.zeros();
+        ind.gradFromKuuKuf(gKp, gZ, 0, kern, X, G, gKuf, false, false);
+        CMatrix gSAna(ind.windowWidthGrads());
+        vector<double> fdS, anS;
+        for(unsigned int m = 0; m < M; m++)
+        {
+          const double sm = ind.windowWidthAt(m);
+          const double h = 1e-6 * max(1.0, sm);
+          ind.setWindowWidthAt(m, sm + h);
+          const double Lp = objective(ind, G, Kb);
+          ind.setWindowWidthAt(m, sm - h);
+          const double Lm = objective(ind, G, Kb);
+          ind.setWindowWidthAt(m, sm);
+          fdS.push_back((Lp - Lm) / (2.0 * h));
+          anS.push_back(gSAna.getVal(m, 0));
+        }
+        if(plainDiag)
+        {
+          double mx = 0.0;
+          for(unsigned int q = 0; q < anS.size(); q++)
+            mx = max(mx, fabs(anS[q]));
+          cout << "  " << tag << " G=" << gtag << " max |dL/ds_m| untied (should vanish) = " << mx << endl;
+          fail += failTrue(mx < 1e-10, "plain diagonal dK_uu/ds_m vanishes (K_mm identically 1)");
+        }
+        else
+        {
+          const double maxRelS = scaledErr(fdS, anS);
+          cout << "  " << tag << " G=" << gtag << " scaled err dL/ds_m (untied) vs FD=" << maxRelS << endl;
+          fail += failTrue(maxRelS < 1e-6, tag + " " + gtag + " dK_uu/ds_m (untied widths) matches FD");
+        }
+
+        // Tied width on a fresh model with the same directions and offsets.
+        CInducingWeightSpace tied(W, s0, true, true);
+        tied.setOddParity(parity == 1);
+        gKp.zeros();
+        gZ.zeros();
+        tied.gradFromKuuKuf(gKp, gZ, 0, kern, X, G, gKuf, false, false);
+        const double gTiedAna = tied.windowWidthGrad();
+        const double st = tied.getWindowWidth();
+        const double h = 1e-6 * max(1.0, st);
+        tied.setWindowWidth(st + h);
+        const double Lp = objective(tied, G, Kb);
+        tied.setWindowWidth(st - h);
+        const double Lm = objective(tied, G, Kb);
+        tied.setWindowWidth(st);
+        const double fdT = (Lp - Lm) / (2.0 * h);
+        if(plainDiag)
+        {
+          cout << "  " << tag << " G=" << gtag << " |dL/ds| tied (should vanish) = " << fabs(gTiedAna) << endl;
+          fail += failTrue(fabs(gTiedAna) < 1e-10, "plain diagonal dK_uu/ds (tied) vanishes (K_mm identically 1)");
+        }
+        else
+        {
+          const double relT = scaledErr(vector<double>(1, fdT), vector<double>(1, gTiedAna));
+          cout << "  " << tag << " G=" << gtag << " scaled err dL/ds (tied) vs FD=" << relT << endl;
+          fail += failTrue(relT < 1e-6, tag + " " + gtag + " dK_uu/ds (tied width) matches FD");
+        }
+      }
+    }
+  }
+
+  // (e) a_m guard in odd mode: reject a_m < oddOffsetMin(), and unconstrained u -> -inf
+  // stays strictly above the floor so K_uu never loses a row.
+  {
+    const unsigned int M = 4, d = 1;
+    CMatrix W(M, d + 2);
+    const double s0 = CInducingWeightSpace::makeRidgeInit(W, M, d);
+    CMatrix Wzero(W);
+    Wzero.setVal(0.0, 0, d + 1);
+    CInducingWeightSpace bad(Wzero, s0, true, true);
+    bool threwEnable = false;
+    try { bad.setOddParity(true); }
+    catch(const ndlexceptions::Error&) { threwEnable = true; }
+    fail += failTrue(threwEnable, "setOddParity(true) rejects a_m = 0");
+
+    CInducingWeightSpace ok(W, s0, true, true);
+    ok.setOddParity(true);
+    bool threwSet = false;
+    try { ok.setCentres(Wzero); }
+    catch(const ndlexceptions::Error&) { threwSet = true; }
+    fail += failTrue(threwSet, "setCentres in odd mode rejects a_m = 0");
+
+    CMatrix p(1, ok.getNumParams());
+    ok.getParams(p, 0);
+    // Drive the first offset's unconstrained coordinate far negative.
+    p.setVal(-50.0, 0, (d + 1) * M);
+    ok.setParams(p, 0);
+    fail += failTrue(ok.centres().getVal(0, d + 1) >= CInducingWeightSpace::oddOffsetMin(),
+                     "odd offset transform keeps a_m >= oddOffsetMin() for u = -50");
+  }
+  return fail;
+}
+
+// CIP-0045 Phase 1: stream field oddParity. Written only for odd windows (absent ⇒ plain),
+// and a reloaded odd model reproduces K_uu exactly.
+int testCip0045OddStream()
+{
+  int fail = 0;
+  cout << "==== testCGp CIP-0045 Phase 1 odd-parity stream ====" << endl;
+  {
+    ToyGp toy(CGp::DTC);
+    toy.model->setInducingType("weightspace");
+    CInducingWeightSpace* pws = dynamic_cast<CInducingWeightSpace*>(toy.model->getInducing());
+    fail += failTrue(pws != 0, "toy model has weightspace inducing");
+    if(pws != 0)
+    {
+      pws->setWindowWidth(0.27);
+      pws->setOddParity(true);
+      ostringstream out;
+      writeGpToStream(*toy.model, out);
+      const string blob = out.str();
+      fail += failTrue(blob.find("oddParity=1") != string::npos, "stream writes oddParity=1 for odd windows");
+      istringstream in(blob);
+      CGp* round = readGpFromStream(in);
+      CInducingWeightSpace* rws =
+          dynamic_cast<CInducingWeightSpace*>(round ? round->getInducing() : 0);
+      fail += failTrue(rws != 0 && rws->oddParityEnabled(), "stream restores odd parity");
+      if(rws != 0)
+      {
+        CMatrix K1(M_ACTIVE, M_ACTIVE), K2(M_ACTIVE, M_ACTIVE);
+        toy.model->getInducing()->computeKuu(K1, *toy.model->getKernel());
+        rws->computeKuu(K2, *round->getKernel());
+        double maxDiff = 0.0;
+        for(unsigned int i = 0; i < M_ACTIVE; i++)
+          for(unsigned int j = 0; j < M_ACTIVE; j++)
+            maxDiff = max(maxDiff, fabs(K1.getVal(i, j) - K2.getVal(i, j)));
+        fail += failTrue(maxDiff < 1e-12, "odd K_uu identical after stream round-trip");
+      }
+    }
+  }
+  {
+    ToyGp toy(CGp::DTC);
+    toy.model->setInducingType("weightspace");
+    ostringstream out;
+    writeGpToStream(*toy.model, out);
+    fail += failTrue(out.str().find("oddParity") == string::npos,
+                     "plain weightspace stream has no oddParity key (unchanged format)");
+    istringstream in(out.str());
+    CGp* round = readGpFromStream(in);
+    CInducingWeightSpace* rws =
+        dynamic_cast<CInducingWeightSpace*>(round ? round->getInducing() : 0);
+    fail += failTrue(rws != 0 && !rws->oddParityEnabled(), "plain stream restores plain windows");
+  }
+  return fail;
+}
+
+// CIP-0045 Phase 2: redundancyReport() on well-separated vs planted-duplicate windows.
+int testCip0045RedundancyReport()
+{
+  int fail = 0;
+  cout << "==== testCGp CIP-0045 Phase 2 redundancyReport ====" << endl;
+  const unsigned int M = 12, d = 1;
+  CMatrix W(M, d + 2);
+  const double s0 = CInducingWeightSpace::makeRidgeInit(W, M, d);
+
+  for(unsigned int parity = 0; parity < 2; parity++)
+  {
+    const string tag = parity ? "odd" : "plain";
+    CInducingWeightSpace clean(W, s0, true, true);
+    if(parity)
+      clean.setOddParity(true);
+    const CInducingWeightSpace::RedundancyReport rClean = clean.redundancyReport(5, 0.98, 1e5);
+    cout << "  " << tag << " clean: cond=" << rClean.cond << " maxOverlap=" << rClean.maxOverlap
+         << " pinned=" << rClean.pinnedCount << " collapsed=" << rClean.collapsed << endl;
+    fail += failTrue(!rClean.collapsed, tag + " well-separated init is not flagged collapsed");
+    fail += failTrue(rClean.pinnedCount == 0, tag + " well-separated init has 0 pinned units");
+
+    // Plant a near-duplicate pair on (0, 1).
+    CMatrix Wdup(W);
+    for(unsigned int k = 0; k < d + 2; k++)
+      Wdup.setVal(W.getVal(0, k) + (k == 0 ? 1e-4 : 0.0), 1, k);
+    CInducingWeightSpace dup(Wdup, s0, true, true);
+    if(parity)
+      dup.setOddParity(true);
+    const CInducingWeightSpace::RedundancyReport rDup = dup.redundancyReport(5, 0.98, 1e5);
+    cout << "  " << tag << " planted dup: cond=" << rDup.cond << " maxOverlap=" << rDup.maxOverlap
+         << " top=(" << rDup.topPairs[0].i << "," << rDup.topPairs[0].j << ")" << endl;
+    fail += failTrue(rDup.collapsed, tag + " planted duplicate is flagged collapsed");
+    fail += failTrue(rDup.maxOverlap > 0.98, tag + " planted duplicate overlap > 0.98");
+    fail += failTrue(rDup.cond > 1e5, tag + " planted duplicate cond > 1e5");
+    fail += failTrue(!rDup.topPairs.empty() && rDup.topPairs[0].i == 0 && rDup.topPairs[0].j == 1,
+                     tag + " planted duplicate (0, 1) is top pair");
+  }
+
+  // Pinned-unit count.
+  CInducingWeightSpace pinned(W, s0, true, true);
+  pinned.setWindowWidthAt(0, CInducingWeightSpace::windowWidthMin());
+  pinned.setWindowWidthAt(1, CInducingWeightSpace::windowWidthMax());
+  const CInducingWeightSpace::RedundancyReport rPin = pinned.redundancyReport();
+  fail += failTrue(rPin.pinnedCount == 2, "pinnedCount counts units at sMin and sMax");
+
+  return fail;
+}
+
 int main()
 {
   int fail = 0;
   try
   {
+    fail += testCip0045UntiedSDerivative();
+    fail += testCip0045OddWindows();
+    fail += testCip0045OddStream();
+    fail += testCip0045RedundancyReport();
     fail += testPrediction();
     fail += testLatentPredictive();
     fail += testScaleLearning();

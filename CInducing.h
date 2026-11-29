@@ -282,7 +282,47 @@ class CInducingWeightSpace : public CInducing
   static double windowWidthMax() { return 1.0; }
   static void validateWindowWidth(double sIn);
 
+  // CIP-0045 Phase 0: untied ∂K_uu/∂s uses an exact row/column derivative by default.
+  // The legacy 2M full-assembly central difference is kept as a reference for one release.
+  static void setUntiedSFiniteDifference(bool on);
+  static bool untiedSFiniteDifference();
+
+  // CIP-0045 Phase 1: odd-parity windows. Default plain (existing models unchanged).
+  // Odd mode: K_uu[i,j] = ½[K(a_i,a_j) − K(a_i,−a_j)]; K_fu is unchanged.
+  // Offsets are guarded above oddOffsetMin() (a_m = a_min + softplus(u_m) in opt coords)
+  // so optimisation cannot drive a_m through zero where ψ ≡ 0.
+  static double oddOffsetMin() { return 0.05; }
+  static void validateOddOffset(double aIn);
+  static double oddOffsetFromUnconstrained(double u);
+  static double oddOffsetToUnconstrained(double aIn);
+  static double oddOffsetDaDu(double aIn);
+  void setOddParity(bool on);
+  bool oddParityEnabled() const { return oddParity; }
+
+  // CIP-0045 Phase 2: K_uu redundancy diagnostics (odd-aware when oddParity is on).
+  struct RedundancyPair
+  {
+    unsigned int i;
+    unsigned int j;
+    double overlap; // |K_uu[i,j]| / sqrt(K_uu[i,i] * K_uu[j,j])
+  };
+  struct RedundancyReport
+  {
+    double cond;
+    double minEig;
+    double maxEig;
+    double maxOverlap;
+    unsigned int pinnedCount;
+    bool collapsed; // cond > condThresh && maxOverlap > overlapThresh
+    std::vector<RedundancyPair> topPairs;
+  };
+  RedundancyReport redundancyReport(unsigned int topN = 5,
+                                    double overlapThresh = 0.98,
+                                    double condThresh = 1e5) const;
+
  private:
+  // gS_m = Σ_ij gKuu(i,j) ∂K_uu(i,j)/∂s_m (untied widths), M×1.
+  void kuuUntiedSGradient(CMatrix& gS, const CMatrix& gKuu) const;
   void fillKuu(CMatrix& Kuu) const;
   void fillKuuIsotropic(CMatrix& Kuu) const;
   void fillKuuRidge(CMatrix& Kuu) const;
@@ -295,6 +335,8 @@ class CInducingWeightSpace : public CInducing
   void gradWFromKuu(CMatrix& gW, const CMatrix& gKuu, const CMatrix& Kuu) const;
   // Analytic ∂⟨gKuu,Kuu⟩/∂(unit V, a); then chain to raw W via normalisation.
   void gradRawFromKuuRidge(CMatrix& gRaw, const CMatrix& gKuu) const;
+  // CIP-0045 Phase 1: same derivative via forward-mode seeds; used when oddParity is set.
+  void gradRawFromKuuRidgeSeeded(CMatrix& gRaw, const CMatrix& gKuu) const;
 
   CMatrix W; // owned; ridge: M×(d+2); isotropic: M×(d+1)
   double s;          // tied / broadcast mirror (CIP-0028)
@@ -302,6 +344,7 @@ class CInducingWeightSpace : public CInducing
   bool learnS;
   bool untiedS;      // false ⇒ treat as one shared s (default)
   bool ridge;
+  bool oddParity;    // CIP-0045 Phase 1: K_uu uses the odd part of each window (K_fu unchanged)
   mutable double gScache;
   mutable CMatrix gSvec; // M×1 when untied learnS
   mutable CMatrix Kfu;

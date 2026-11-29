@@ -4076,6 +4076,7 @@ void CGp::readParamsFromStream(istream& in)
     double windowWidth = -1.0;
     CMatrix weightCentres;
     bool haveWeightCentres = false;
+    bool oddParityOn = false;  // CIP-0045 Phase 1: optional line, absent ⇒ plain windows
     CMatrix hermiteV, hermiteKs;
     if(in.good() && !in.eof())
     {
@@ -4137,6 +4138,21 @@ void CGp::readParamsFromStream(istream& in)
               }
               else
                 in.seekg(pos3);
+            }
+            // CIP-0045 Phase 1: optional odd-parity flag after the centres (absent ⇒ plain).
+            if(in.good() && !in.eof())
+            {
+              streampos pos4 = in.tellg();
+              string line4;
+              if(ndlstrutil::getline(in, line4) && line4.size() > 0)
+              {
+                vector<string> t4;
+                ndlstrutil::tokenise(t4, line4, "=");
+                if(t4.size() == 2 && t4[0] == "oddParity")
+                  oddParityOn = (atoi(t4[1].c_str()) == 1);
+                else
+                  in.seekg(pos4);
+              }
             }
           }
         }
@@ -4228,8 +4244,14 @@ void CGp::readParamsFromStream(istream& in)
         s0 = ridge ? 0.6 : CInducingWhiteNoise::medianSpacing(W);
       if(!(s0 > 0.0))
         s0 = 1.0;
+      if(oddParityOn && !ridge)
+        throw ndlexceptions::StreamFormatError(
+            "oddParity", "oddParity=1 requires ridge weightspace windows (inputDim+2 columns).");
       delete pInducing;
-      pInducing = new CInducingWeightSpace(W, s0, false, ridge);
+      CInducingWeightSpace* pws = new CInducingWeightSpace(W, s0, false, ridge);
+      if(oddParityOn)
+        pws->setOddParity(true);
+      pInducing = pws;
       if(!isInducingFixed())
         gX_u.resize(numActive, W.getCols());
     }
@@ -4326,6 +4348,10 @@ void CGp::writeParamsToStream(ostream& out) const
     {
       writeToStream(out, "weightCentres", "");
       pInducing->centres().toStream(out);
+      // CIP-0045 Phase 1: written only for odd-parity windows, so plain streams are unchanged.
+      const CInducingWeightSpace* pws = dynamic_cast<const CInducingWeightSpace*>(pInducing);
+      if(pws != 0 && pws->oddParityEnabled())
+        writeToStream(out, "oddParity", true);
     }
   }
   // Written only when set, so streams of default models are unchanged and older

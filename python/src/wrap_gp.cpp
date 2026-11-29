@@ -1227,14 +1227,16 @@ PySparseGPRegression::PySparseGPRegression(
     unsigned int arccos_order,
     bool learn_window_width,
     bool learn_window_widths,
-    const std::string& sparse_linalg)
+    const std::string& sparse_linalg,
+    bool odd_parity)
     : X(matrixFromNumpy(Xin)),
       Y(matrixFromNumpy(Yin)),
       Z(matrixFromNumpy(Zin)),
       approxType("dtcvar"),
       inducingFixed(false),
       learnWindowWidth(learn_window_width),
-      learnWindowWidths(learn_window_widths)
+      learnWindowWidths(learn_window_widths),
+      oddParity(odd_parity)
 {
   checkXY(X, Y);
   if(arccos_order > 1)
@@ -1370,6 +1372,13 @@ PySparseGPRegression::PySparseGPRegression(
     CInducing* pInd = model->getInducing();
     if(pInd == 0)
       throw ndlexceptions::Error("weight-space inducing object missing after setInducingType");
+    if(oddParity)
+    {
+      CInducingWeightSpace* pWs = dynamic_cast<CInducingWeightSpace*>(pInd);
+      if(pWs == 0)
+        throw ndlexceptions::Error("odd_parity requires weight-space inducing.");
+      pWs->setOddParity(true);
+    }
 
     // CIP-0032: window_width may be a scalar or length-M vector.
     bool haveVectorS = false;
@@ -1436,6 +1445,10 @@ PySparseGPRegression::PySparseGPRegression(
   else if(hermite)
   {
     model->setInducingType("hermite"); // E1 / E2 / E4 / E5 raised in C++ before any change
+  }
+  else if(oddParity)
+  {
+    throw ndlexceptions::Error("odd_parity=True is only supported with inducing='weightspace'.");
   }
   else if(learnWindowWidth || learnWindowWidths)
   {
@@ -1516,6 +1529,41 @@ std::pair<py::array_t<double>, py::array_t<double>> PySparseGPRegression::predic
 py::array_t<double> PySparseGPRegression::inducing_inputs() const
 {
   return matrixToNumpy(Z);
+}
+
+py::array_t<double> PySparseGPRegression::inducing_windows() const
+{
+  const CInducingWeightSpace* pWs =
+      dynamic_cast<const CInducingWeightSpace*>(model->getInducing());
+  if(pWs == 0)
+    throw ndlexceptions::Error("inducing_windows() requires inducing='weightspace'.");
+  return matrixToNumpy(pWs->centres());
+}
+
+py::dict PySparseGPRegression::redundancy_report(unsigned int top_n,
+                                                 double overlap_thresh,
+                                                 double cond_thresh) const
+{
+  const CInducingWeightSpace* pWs =
+      dynamic_cast<const CInducingWeightSpace*>(model->getInducing());
+  if(pWs == 0)
+    throw ndlexceptions::Error("redundancy_report() requires inducing='weightspace'.");
+  const CInducingWeightSpace::RedundancyReport rep =
+      pWs->redundancyReport(top_n, overlap_thresh, cond_thresh);
+  py::list pairs;
+  for(size_t k = 0; k < rep.topPairs.size(); k++)
+  {
+    pairs.append(py::make_tuple(rep.topPairs[k].i, rep.topPairs[k].j, rep.topPairs[k].overlap));
+  }
+  py::dict out;
+  out["cond"] = rep.cond;
+  out["min_eig"] = rep.minEig;
+  out["max_eig"] = rep.maxEig;
+  out["max_overlap"] = rep.maxOverlap;
+  out["pinned_count"] = rep.pinnedCount;
+  out["collapsed"] = rep.collapsed;
+  out["top_pairs"] = pairs;
+  return out;
 }
 
 double PySparseGPRegression::window_width() const
@@ -1752,7 +1800,8 @@ void bind_gp(py::module_& m)
                     unsigned int,
                     bool,
                     bool,
-                    const std::string&>(),
+                    const std::string&,
+                    bool>(),
            py::arg("X"),
            py::arg("Y"),
            py::arg("Z"),
@@ -1766,6 +1815,7 @@ void bind_gp(py::module_& m)
            py::arg("learn_window_width") = false,
            py::arg("learn_window_widths") = false,
            py::arg("sparse_linalg") = "lq",
+           py::arg("odd_parity") = false,
            "Construct sparse Gaussian GP with inducing inputs Z.\n\n"
            "approx: 'dtcvar' (default), 'fitc', or 'dtc'.\n"
            "sparse_linalg: 'lq' (default), 'stable', or 'legacy' "
@@ -1855,7 +1905,20 @@ void bind_gp(py::module_& m)
       .def_property_readonly(
           "window_widths",
           &PySparseGPRegression::window_widths,
-          "Per-unit weight-space window widths as a length-M array (CIP-0032).");
+          "Per-unit weight-space window widths as a length-M array (CIP-0032).")
+      .def_property_readonly(
+          "odd_parity",
+          &PySparseGPRegression::odd_parity,
+          "True if odd-parity weight-space windows are enabled (CIP-0045).")
+      .def("inducing_windows",
+           &PySparseGPRegression::inducing_windows,
+           "Weight-space window centres W (M x (d+2): direction | offset; CIP-0045).")
+      .def("redundancy_report",
+           &PySparseGPRegression::redundancy_report,
+           py::arg("top_n") = 5,
+           py::arg("overlap_thresh") = 0.98,
+           py::arg("cond_thresh") = 1e5,
+           "K_uu redundancy diagnostics: cond, max_overlap, pinned_count, collapsed, top_pairs (CIP-0045).");
   defineSampling(clsSparse);
 
   m.def(

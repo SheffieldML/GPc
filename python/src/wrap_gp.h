@@ -197,6 +197,9 @@ public:
   py::dict redundancy_report(unsigned int top_n = 5,
                              double overlap_thresh = 0.98,
                              double cond_thresh = 1e5) const;
+  // CIP-0046 Phase 1 baseline: select the driver used by optimize() ("scg", "lbfgs", "conjgrad", "graddesc").
+  void set_optimiser(const std::string& name);
+  std::string get_optimiser() const;
 
 private:
   CMatrix X;

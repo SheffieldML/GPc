@@ -2324,6 +2324,16 @@ py::dict PySparseGPRegression::redundancy_report(unsigned int top_n,
   return out;
 }
 
+void PySparseGPRegression::set_optimiser(const std::string& name)
+{
+  model->setDefaultOptimiserStr(name);
+}
+
+std::string PySparseGPRegression::get_optimiser() const
+{
+  return model->getDefaultOptimiserStr();
+}
+
 double PySparseGPRegression::window_width() const
 {
   const CInducing* pInd = model->getInducing();
@@ -2678,6 +2688,10 @@ void bind_gp(py::module_& m)
       .def("inducing_windows",
            &PySparseGPRegression::inducing_windows,
            "Weight-space window centres W (M x (d+2): direction | offset; CIP-0045).")
+      .def("set_optimiser", &PySparseGPRegression::set_optimiser, py::arg("name"),
+           "Select the driver used by optimize(): 'scg' (default), 'lbfgs', 'conjgrad' or 'graddesc' (CIP-0046).")
+      .def("get_optimiser", &PySparseGPRegression::get_optimiser,
+           "Name of the driver used by optimize() (CIP-0046).")
       .def("redundancy_report",
            &PySparseGPRegression::redundancy_report,
            py::arg("top_n") = 5,

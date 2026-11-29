@@ -2491,6 +2491,65 @@ class CConvKern : public CKern {
   uint64_t diagSeed = 0;
 };
 
+// CIP-0048 Phase 1: first-order latent force covariance function (SIM / EQ_ODE1).
+// Each output d in [0, outputDim) obeys
+//   dy_d/dt = sum_{q=0}^{rank-1} W_{d,q} u_q(t - delay_d) - decay_d y_d(t), y_d(0) = 0,
+// where u_q are independent zero-mean GPs with k_{u_q}(z, z') = exp(-(z - z')^2 / l_q^2).
+// Inputs have 2 columns: column 0 is time t, column 1 is integer index i in [0, outputDim + rank):
+//   0 <= i < outputDim       : observed output d = i
+//   outputDim <= i < D + Q   : latent force q = i - outputDim.
+// Parameter order: lengthscale[0..Q-1], decay[0..D-1], W[d*Q+q], delay[0..D-1].
+class CSimKern: public CKern {
+ public:
+  CSimKern();
+  CSimKern(unsigned int outputDim, unsigned int rank=1);
+  CSimKern(const CMatrix& X, unsigned int outputDim, unsigned int rank=1);
+  ~CSimKern();
+  CSimKern(const CSimKern&);
+  CSimKern* clone() const
+  {
+    return new CSimKern(*this);
+  }
+  unsigned int getOutputDim() const { return outputDim; }
+  unsigned int getRank() const { return rank; }
+  void setLengthscales(const CMatrix& lsIn);
+  void setDecays(const CMatrix& decIn);
+  void setW(const CMatrix& Win);
+  void setDelays(const CMatrix& delayIn);
+  const CMatrix& getLengthscales() const { return lengthscales; }
+  const CMatrix& getDecays() const { return decays; }
+  const CMatrix& getW() const { return W; }
+  const CMatrix& getDelays() const { return delays; }
+  double getVariance() const;
+  void setVariance(double val);
+  void setInitParam();
+  double diagComputeElement(const CMatrix& X, unsigned int index) const;
+  void setParam(double val, unsigned int paramNum);
+  double getParam(unsigned int paramNum) const;
+  void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
+  void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  double getWhite() const { return 0.0; }
+  double computeElement(const CMatrix& X1, unsigned int index1,
+                        const CMatrix& X2, unsigned int index2) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise=true) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise=true) const;
+  void getDiagGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise=true) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const;
+  void writeParamsToStream(ostream& out) const;
+  void readParamsFromStream(istream& in);
+
+ private:
+  void _init();
+  unsigned int _indexOf(const CMatrix& X, unsigned int row) const;
+  unsigned int outputDim;
+  unsigned int rank;
+  CMatrix lengthscales; // 1 x rank
+  CMatrix decays;       // 1 x outputDim
+  CMatrix W;            // outputDim x rank
+  CMatrix delays;       // 1 x outputDim
+};
+
 ostream& operator<<(ostream& os, const CKern& A);
 void writeKernToStream(const CKern& kern, ostream& out);
 CKern* readKernFromStream(istream& in);

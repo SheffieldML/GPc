@@ -710,6 +710,9 @@ std::string addPartsCompound(CCmpndKern& kern, const CMatrix& X, const py::list&
   bool first = true;
   for(py::handle h : parts)
   {
+    if(!py::isinstance<py::dict>(h))
+      throw ndlexceptions::Error(
+          "each element of a kernel parts list must be a dict (combine gpc.kern objects with '+' or '*')");
     py::dict d = py::reinterpret_borrow<py::dict>(h);
     auto built = buildKernFromPart(X, d);
     if(!first)

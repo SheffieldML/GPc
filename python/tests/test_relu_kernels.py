@@ -106,9 +106,16 @@ def test_relu_gplvm():
 
 
 def test_relu_collapsed_bayesian_gplvm_refused():
-    # No psi statistics for ReLU: the collapsed Bayesian GP-LVM must refuse, not guess.
+    # No psi statistics for ReLU: the collapsed Bayesian GP-LVM must refuse at construction.
     rng = np.random.default_rng(4)
     Y = rng.normal(size=(18, 4))
     with pytest.raises(gpc.GpcError, match="psi0 not implemented for kernel type relu"):
-        m = gpc.models.BayesianGPLVM(Y, input_dim=2, num_inducing=6, kernel="relu")
-        m.optimize(iters=2)
+        gpc.models.BayesianGPLVM(Y, input_dim=2, num_inducing=6, kernel="relu")
+
+
+def test_bare_list_of_kern_objects_raises_type_error():
+    X, Y = _toy()
+    with pytest.raises(TypeError, match=r"'\+'"):
+        gpc.GPRegression(X, Y, kernel=[gpc.kern.ReLU(1), gpc.kern.White(1)])
+    with pytest.raises(TypeError, match=r"'\+'"):
+        gpc.GPRegression(X, Y, kernel=[gpc.kern.MLP(1), gpc.kern.White(1)])

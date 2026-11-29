@@ -84,6 +84,9 @@ std::string addPartsLatent(CCmpndKern& kern, const CMatrix& Xmeta, const py::lis
   bool first = true;
   for(py::handle h : parts)
   {
+    if(!py::isinstance<py::dict>(h))
+      throw ndlexceptions::Error(
+          "each element of a kernel parts list must be a dict (combine gpc.kern objects with '+' or '*')");
     py::dict d = py::reinterpret_borrow<py::dict>(h);
     const std::string type = partType(d);
     if(!first)
@@ -459,6 +462,13 @@ PyBayesianGPLVM::PyBayesianGPLVM(
   kern = std::make_unique<CCmpndKern>(Xmeta);
   kernelType = buildLatentKernel(*kern, Xmeta, kernel, /*mapStyleDefault=*/false,
                                  /*ardDefault=*/ard);
+
+  // Collapsed BayesianGPLVM requires psi statistics; fail at construction rather than on first optimize().
+  {
+    CMatrix Smeta(1, latentDim);
+    Smeta.ones();
+    kern->psi0(Xmeta, Smeta);
+  }
 
   ndlutil::init_genrand(0);
   model = std::make_unique<CBayesGplvm>(kern.get(), Y, latentDim, numActive,

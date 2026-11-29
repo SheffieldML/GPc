@@ -1027,8 +1027,18 @@ def normalize_kernel_arg(kernel: object) -> str | list[dict[str, Any]]:
     if isinstance(kernel, Kern):
         return kernel.to_parts()
     if isinstance(kernel, Sequence) and not isinstance(kernel, (str, bytes)):
-        # Already a parts list of dicts
-        return list(kernel)  # type: ignore[arg-type]
+        items = list(kernel)
+        if any(isinstance(p, Kern) for p in items):
+            raise TypeError(
+                "Pass compound kernels using '+' or '*' (e.g. k1 + k2), "
+                "not a list of gpc.kern.Kern objects"
+            )
+        if not all(isinstance(p, dict) for p in items):
+            raise TypeError(
+                "A kernel parts list must contain dicts; "
+                "use gpc.kern objects combined with '+' or '*'"
+            )
+        return items  # type: ignore[return-value]
     raise TypeError(
         "kernel must be a string name, a gpc.kern.Kern, or a parts list; "
         f"got {type(kernel)!r}"

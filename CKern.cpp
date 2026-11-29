@@ -1,4 +1,5 @@
 #include "CKern.h"
+#include <complex>
 #include <cmath>
 #include <vector>
 #ifdef GPC_OPENMP
@@ -130,6 +131,8 @@ string CKern::gpyComponentName() const
   if(t=="expquadcosine") return "ExpQuadCosine";
   if(t=="brownian") return "Brownian";
   if(t=="ibrownian" || t=="integratedbrownian") return "IntegratedBrownian";
+  if(t=="sim") return "eq_ode1";
+  if(t=="lfm") return "eq_ode2";
   if(t=="rbfard") return "rbf";
   if(t=="eq") return "ExpQuad";
   if(t=="mlpard") return "mlp";
@@ -10427,6 +10430,10 @@ CKern* readKernFromStream(istream& in)
     pkern = new CCoregionalizeKern();
   else if(type=="indexwhite")
     pkern = new CIndexWhiteKern();
+  else if(type=="sim" || type=="eq_ode1")
+    pkern = new CSimKern();
+  else if(type=="lfm" || type=="eq_ode2")
+    pkern = new CLfmKern();
   else if(type=="cmpnd")
     pkern = new CCmpndKern();
   else if(type=="tensor")
@@ -13908,4 +13915,1323 @@ void CConvKern::readParamsFromStream(istream& in)
   for(unsigned int i = 0; i < nw; i++)
     wParams[i] = wp.getVal(i);
   setWeightsFromParams();
+}
+
+// ============================================================================
+// CIP-0048 Phase 1: CSimKern (first-order latent force covariance, SIM/EQ_ODE1)
+// ============================================================================
+namespace {
+
+static const double kSqrtPi = 1.7724538509055160273;
+static const double kInvSqrtPi = 0.56418958354775628695;
+
+// Compute s * exp(expo + log|erf(a) - erf(b)|) stably for all real a, b,
+// where s = sign(erf(a) - erf(b)) in {-1, 0, +1}.
+static double simExpLnDiffErf(double expo, double a, double b)
+{
+  if(a == b)
+    return 0.0;
+  double s = (a > b) ? 1.0 : -1.0;
+  double hi = (a > b) ? a : b;
+  double lo = (a > b) ? b : a;
+  double logDiff;
+  if(lo <= 0.0 && hi >= 0.0)
+  {
+    double diff = std::erf(hi) - std::erf(lo);
+    if(diff <= 0.0)
+      return 0.0;
+    logDiff = std::log(diff);
+  }
+  else if(lo > 0.0)
+  {
+    double diff = derfcx_(lo) - derfcx_(hi) * std::exp(lo * lo - hi * hi);
+    if(diff <= 0.0)
+      return 0.0;
+    logDiff = -lo * lo + std::log(diff);
+  }
+  else
+  {
+    // lo < hi < 0: erf(hi) - erf(lo) = erf(-lo) - erf(-hi), 0 < -hi < -lo
+    double u = -hi;
+    double v = -lo;
+    double diff = derfcx_(u) - derfcx_(v) * std::exp(u * u - v * v);
+    if(diff <= 0.0)
+      return 0.0;
+    logDiff = -u * u + std::log(diff);
+  }
+  return s * std::exp(expo + logDiff);
+}
+
+struct SimUpsilon1 {
+  double val;
+  double dt;
+  double dz;
+  double dD;
+  double dl;
+};
+
+static double simUpsilon1Val(double t, double zp, double D, double l)
+{
+  if(t == 0.0)
+    return 0.0;
+  double nu = 0.5 * D * l;
+  return simExpLnDiffErf(nu * nu - D * (t - zp), zp / l + nu, (zp - t) / l + nu);
+}
+
+static SimUpsilon1 simUpsilon1Grad(double t, double zp, double D, double l)
+{
+  SimUpsilon1 r;
+  double u = simUpsilon1Val(t, zp, D, l);
+  r.val = u;
+  double invL = 1.0 / l;
+  double invL2 = invL * invL;
+  double tz = t - zp;
+  double E0 = std::exp(-zp * zp * invL2 - D * t);
+  double Et = std::exp(-tz * tz * invL2);
+  double twoOverSqrtPi = 2.0 * kInvSqrtPi;
+  r.dt = -D * u + (twoOverSqrtPi * invL) * Et;
+  r.dz = D * u + (twoOverSqrtPi * invL) * (E0 - Et);
+  r.dD = (0.5 * D * l * l - tz) * u + (l * kInvSqrtPi) * (E0 - Et);
+  r.dl = 0.5 * D * D * l * u
+       + twoOverSqrtPi * ((0.5 * D - zp * invL2) * E0 + ((zp - t) * invL2 - 0.5 * D) * Et);
+  return r;
+}
+
+struct SimPart1 {
+  double val;
+  double dt1;
+  double dt2;
+  double dD1;
+  double dD2;
+  double dDelta;
+  double dl;
+};
+
+static double simPart1Val(double t1, double t2, double D1, double D2, double delta, double l)
+{
+  double A = simUpsilon1Val(t1, t2 + delta, D1, l);
+  double B = simUpsilon1Val(t1, delta, D1, l);
+  double e2 = std::exp(-D2 * t2);
+  return (A - e2 * B) / (D1 + D2);
+}
+
+static SimPart1 simPart1Grad(double t1, double t2, double D1, double D2, double delta, double l)
+{
+  SimUpsilon1 A = simUpsilon1Grad(t1, t2 + delta, D1, l);
+  SimUpsilon1 B = simUpsilon1Grad(t1, delta, D1, l);
+  double e2 = std::exp(-D2 * t2);
+  double invS = 1.0 / (D1 + D2);
+  SimPart1 p;
+  p.val = (A.val - e2 * B.val) * invS;
+  p.dt1 = (A.dt - e2 * B.dt) * invS;
+  p.dt2 = (A.dz + D2 * e2 * B.val) * invS;
+  p.dD1 = (A.dD - e2 * B.dD - p.val) * invS;
+  p.dD2 = (t2 * e2 * B.val - p.val) * invS;
+  p.dDelta = (A.dz - e2 * B.dz) * invS;
+  p.dl = (A.dl - e2 * B.dl) * invS;
+  return p;
+}
+
+} // namespace
+
+CSimKern::CSimKern() : CKern(), outputDim(1), rank(1)
+{
+  _init();
+  setInputDim(2);
+  setInitParam();
+}
+CSimKern::CSimKern(unsigned int outDim, unsigned int rnk) : CKern(), outputDim(outDim), rank(rnk)
+{
+  _init();
+  setInputDim(2);
+  setInitParam();
+}
+CSimKern::CSimKern(const CMatrix& X, unsigned int outDim, unsigned int rnk)
+  : CKern(), outputDim(outDim), rank(rnk)
+{
+  _init();
+  setInputDim(X.getCols());
+  DIMENSIONMATCH(getInputDim() == 2);
+  setInitParam();
+}
+CSimKern::CSimKern(const CSimKern& kern)
+  : CKern(kern), outputDim(kern.outputDim), rank(kern.rank),
+    lengthscales(kern.lengthscales), decays(kern.decays), W(kern.W), delays(kern.delays)
+{
+}
+CSimKern::~CSimKern()
+{
+}
+void CSimKern::_init()
+{
+  BOUNDCHECK(outputDim >= 1);
+  BOUNDCHECK(rank >= 1);
+  nParams = rank + outputDim + outputDim * rank + outputDim;
+  setType("sim");
+  setName("First-order latent force (SIM)");
+  setStationary(false);
+  lengthscales.resize(1, rank);
+  decays.resize(1, outputDim);
+  W.resize(outputDim, rank);
+  delays.resize(1, outputDim);
+  paramNames.clear();
+  clearTransforms();
+  for(unsigned int q = 0; q < rank; q++)
+  {
+    setParamName("lengthscale_" + ndlstrutil::itoa(q), q);
+    addTransform(CTransform::defaultPositive(), q);
+  }
+  for(unsigned int d = 0; d < outputDim; d++)
+  {
+    unsigned int idx = rank + d;
+    setParamName("decay_" + ndlstrutil::itoa(d), idx);
+    addTransform(CTransform::defaultPositive(), idx);
+  }
+  for(unsigned int d = 0; d < outputDim; d++)
+  {
+    for(unsigned int q = 0; q < rank; q++)
+    {
+      unsigned int idx = rank + outputDim + d * rank + q;
+      setParamName("W_" + ndlstrutil::itoa(d) + "_" + ndlstrutil::itoa(q), idx);
+    }
+  }
+  for(unsigned int d = 0; d < outputDim; d++)
+  {
+    unsigned int idx = rank + outputDim + outputDim * rank + d;
+    setParamName("delay_" + ndlstrutil::itoa(d), idx);
+  }
+}
+void CSimKern::setInitParam()
+{
+  for(unsigned int q = 0; q < rank; q++)
+    lengthscales.setVal(1.0, q);
+  for(unsigned int d = 0; d < outputDim; d++)
+  {
+    decays.setVal(1.0, d);
+    delays.setVal(0.0, d);
+    for(unsigned int q = 0; q < rank; q++)
+      W.setVal(0.5 / std::sqrt(static_cast<double>(rank)), d, q);
+  }
+}
+void CSimKern::setLengthscales(const CMatrix& lsIn)
+{
+  DIMENSIONMATCH(lsIn.getNumElements() == rank);
+  for(unsigned int q = 0; q < rank; q++)
+  {
+    double v = lsIn.getVal(q);
+    if(!(v > 0.0))
+      throw ndlexceptions::Error("CSimKern: lengthscale must be strictly positive.");
+    lengthscales.setVal(v, q);
+  }
+}
+void CSimKern::setDecays(const CMatrix& decIn)
+{
+  DIMENSIONMATCH(decIn.getNumElements() == outputDim);
+  for(unsigned int d = 0; d < outputDim; d++)
+  {
+    double v = decIn.getVal(d);
+    if(!(v > 0.0))
+      throw ndlexceptions::Error("CSimKern: decay must be strictly positive.");
+    decays.setVal(v, d);
+  }
+}
+void CSimKern::setW(const CMatrix& Win)
+{
+  DIMENSIONMATCH(Win.getRows() == outputDim);
+  DIMENSIONMATCH(Win.getCols() == rank);
+  W.deepCopy(Win);
+}
+void CSimKern::setDelays(const CMatrix& delayIn)
+{
+  DIMENSIONMATCH(delayIn.getNumElements() == outputDim);
+  for(unsigned int d = 0; d < outputDim; d++)
+    delays.setVal(delayIn.getVal(d), d);
+}
+double CSimKern::getVariance() const
+{
+  return 1.0;
+}
+void CSimKern::setVariance(double /*val*/)
+{
+}
+unsigned int CSimKern::_indexOf(const CMatrix& X, unsigned int row) const
+{
+  DIMENSIONMATCH(X.getCols() == 2);
+  return indexFromDouble(X.getVal(row, 1), outputDim + rank);
+}
+void CSimKern::setParam(double val, unsigned int paramNum)
+{
+  BOUNDCHECK(paramNum < nParams);
+  if(paramNum < rank)
+  {
+    if(!(val > 0.0))
+      throw ndlexceptions::Error("CSimKern: lengthscale must be strictly positive.");
+    lengthscales.setVal(val, paramNum);
+  }
+  else if(paramNum < rank + outputDim)
+  {
+    if(!(val > 0.0))
+      throw ndlexceptions::Error("CSimKern: decay must be strictly positive.");
+    decays.setVal(val, paramNum - rank);
+  }
+  else if(paramNum < rank + outputDim + outputDim * rank)
+  {
+    unsigned int k = paramNum - rank - outputDim;
+    W.setVal(val, k / rank, k % rank);
+  }
+  else
+  {
+    delays.setVal(val, paramNum - rank - outputDim - outputDim * rank);
+  }
+}
+double CSimKern::getParam(unsigned int paramNum) const
+{
+  BOUNDCHECK(paramNum < nParams);
+  if(paramNum < rank)
+    return lengthscales.getVal(paramNum);
+  else if(paramNum < rank + outputDim)
+    return decays.getVal(paramNum - rank);
+  else if(paramNum < rank + outputDim + outputDim * rank)
+  {
+    unsigned int k = paramNum - rank - outputDim;
+    return W.getVal(k / rank, k % rank);
+  }
+  else
+    return delays.getVal(paramNum - rank - outputDim - outputDim * rank);
+}
+double CSimKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                const CMatrix& X2, unsigned int index2) const
+{
+  unsigned int i1 = _indexOf(X1, index1);
+  unsigned int i2 = _indexOf(X2, index2);
+  double t1 = X1.getVal(index1, 0);
+  double t2 = X2.getVal(index2, 0);
+  if(i1 >= outputDim && i2 >= outputDim)
+  {
+    unsigned int q1 = i1 - outputDim;
+    unsigned int q2 = i2 - outputDim;
+    if(q1 != q2)
+      return 0.0;
+    double r = (t1 - t2) / lengthscales.getVal(q1);
+    return std::exp(-r * r);
+  }
+  else if(i1 < outputDim && i2 >= outputDim)
+  {
+    unsigned int d = i1;
+    unsigned int q = i2 - outputDim;
+    double l = lengthscales.getVal(q);
+    double u = simUpsilon1Val(t1, t2 + delays.getVal(d), decays.getVal(d), l);
+    return W.getVal(d, q) * 0.5 * kSqrtPi * l * u;
+  }
+  else if(i1 >= outputDim && i2 < outputDim)
+  {
+    unsigned int q = i1 - outputDim;
+    unsigned int d = i2;
+    double l = lengthscales.getVal(q);
+    double u = simUpsilon1Val(t2, t1 + delays.getVal(d), decays.getVal(d), l);
+    return W.getVal(d, q) * 0.5 * kSqrtPi * l * u;
+  }
+  else
+  {
+    unsigned int d1 = i1;
+    unsigned int d2 = i2;
+    double D1 = decays.getVal(d1);
+    double D2 = decays.getVal(d2);
+    double Delta = delays.getVal(d1) - delays.getVal(d2);
+    double sum = 0.0;
+    for(unsigned int q = 0; q < rank; q++)
+    {
+      double l = lengthscales.getVal(q);
+      double h12 = simPart1Val(t1, t2, D1, D2, Delta, l);
+      double h21 = simPart1Val(t2, t1, D2, D1, -Delta, l);
+      sum += W.getVal(d1, q) * W.getVal(d2, q) * 0.5 * kSqrtPi * l * (h12 + h21);
+    }
+    return sum;
+  }
+}
+double CSimKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  unsigned int i = _indexOf(X, index);
+  if(i >= outputDim)
+    return 1.0;
+  double t = X.getVal(index, 0);
+  double D = decays.getVal(i);
+  double sum = 0.0;
+  for(unsigned int q = 0; q < rank; q++)
+  {
+    double l = lengthscales.getVal(q);
+    double h = simPart1Val(t, t, D, D, 0.0, l);
+    double w = W.getVal(i, q);
+    sum += w * w * kSqrtPi * l * h;
+  }
+  return sum;
+}
+void CSimKern::getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo,
+                        const CMatrix& X2, bool addG) const
+{
+  DIMENSIONMATCH(g.getRows() == X2.getRows());
+  DIMENSIONMATCH(g.getCols() == 2);
+  DIMENSIONMATCH(X.getCols() == 2);
+  DIMENSIONMATCH(X2.getCols() == 2);
+  if(!addG)
+    g.zeros();
+  unsigned int i1 = _indexOf(X, pointNo);
+  double t1 = X.getVal(pointNo, 0);
+  for(unsigned int r = 0; r < X2.getRows(); r++)
+  {
+    unsigned int i2 = _indexOf(X2, r);
+    double t2 = X2.getVal(r, 0);
+    double dt1 = 0.0;
+    if(i1 >= outputDim && i2 >= outputDim)
+    {
+      unsigned int q1 = i1 - outputDim;
+      unsigned int q2 = i2 - outputDim;
+      if(q1 == q2)
+      {
+        double l = lengthscales.getVal(q1);
+        double invL2 = 1.0 / (l * l);
+        double diff = t1 - t2;
+        dt1 = -2.0 * diff * invL2 * std::exp(-diff * diff * invL2);
+      }
+    }
+    else if(i1 < outputDim && i2 >= outputDim)
+    {
+      unsigned int d = i1;
+      unsigned int q = i2 - outputDim;
+      double l = lengthscales.getVal(q);
+      SimUpsilon1 u = simUpsilon1Grad(t1, t2 + delays.getVal(d), decays.getVal(d), l);
+      dt1 = W.getVal(d, q) * 0.5 * kSqrtPi * l * u.dt;
+    }
+    else if(i1 >= outputDim && i2 < outputDim)
+    {
+      unsigned int q = i1 - outputDim;
+      unsigned int d = i2;
+      double l = lengthscales.getVal(q);
+      SimUpsilon1 u = simUpsilon1Grad(t2, t1 + delays.getVal(d), decays.getVal(d), l);
+      dt1 = W.getVal(d, q) * 0.5 * kSqrtPi * l * u.dz;
+    }
+    else
+    {
+      unsigned int d1 = i1;
+      unsigned int d2 = i2;
+      double D1 = decays.getVal(d1);
+      double D2 = decays.getVal(d2);
+      double Delta = delays.getVal(d1) - delays.getVal(d2);
+      for(unsigned int q = 0; q < rank; q++)
+      {
+        double l = lengthscales.getVal(q);
+        SimPart1 h12 = simPart1Grad(t1, t2, D1, D2, Delta, l);
+        SimPart1 h21 = simPart1Grad(t2, t1, D2, D1, -Delta, l);
+        dt1 += W.getVal(d1, q) * W.getVal(d2, q) * 0.5 * kSqrtPi * l * (h12.dt1 + h21.dt2);
+      }
+    }
+    g.addVal(dt1, r, 0);
+  }
+}
+void CSimKern::getDiagGradX(CMatrix& g, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(g.getRows() == X.getRows());
+  DIMENSIONMATCH(g.getCols() == 2);
+  DIMENSIONMATCH(X.getCols() == 2);
+  if(!addG)
+    g.zeros();
+  for(unsigned int r = 0; r < X.getRows(); r++)
+  {
+    unsigned int i = _indexOf(X, r);
+    if(i >= outputDim)
+      continue;
+    double t = X.getVal(r, 0);
+    double D = decays.getVal(i);
+    double dt = 0.0;
+    for(unsigned int q = 0; q < rank; q++)
+    {
+      double l = lengthscales.getVal(q);
+      SimPart1 h = simPart1Grad(t, t, D, D, 0.0, l);
+      double w = W.getVal(i, q);
+      dt += w * w * kSqrtPi * l * (h.dt1 + h.dt2);
+    }
+    g.addVal(dt, r, 0);
+  }
+}
+void CSimKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2,
+                             const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows() == 1);
+  DIMENSIONMATCH(g.getCols() == nParams);
+  DIMENSIONMATCH(cvGrd.getRows() == X.getRows());
+  DIMENSIONMATCH(cvGrd.getCols() == X2.getRows());
+  g.zeros();
+  const unsigned int offD = rank;
+  const unsigned int offW = rank + outputDim;
+  const unsigned int offDel = rank + outputDim + outputDim * rank;
+
+  for(unsigned int r = 0; r < X.getRows(); r++)
+  {
+    unsigned int i1 = _indexOf(X, r);
+    double t1 = X.getVal(r, 0);
+    for(unsigned int c = 0; c < X2.getRows(); c++)
+    {
+      double cov = cvGrd.getVal(r, c);
+      if(cov == 0.0)
+        continue;
+      unsigned int i2 = _indexOf(X2, c);
+      double t2 = X2.getVal(c, 0);
+      if(i1 >= outputDim && i2 >= outputDim)
+      {
+        unsigned int q1 = i1 - outputDim;
+        unsigned int q2 = i2 - outputDim;
+        if(q1 == q2)
+        {
+          double l = lengthscales.getVal(q1);
+          double diff = t1 - t2;
+          double r2 = (diff * diff) / (l * l);
+          double dl = std::exp(-r2) * (2.0 * r2 / l);
+          g.addVal(cov * dl, q1);
+        }
+      }
+      else if(i1 < outputDim && i2 >= outputDim)
+      {
+        unsigned int d = i1;
+        unsigned int q = i2 - outputDim;
+        double l = lengthscales.getVal(q);
+        double w = W.getVal(d, q);
+        SimUpsilon1 u = simUpsilon1Grad(t1, t2 + delays.getVal(d), decays.getVal(d), l);
+        double pref = 0.5 * kSqrtPi * l;
+        g.addVal(cov * w * 0.5 * kSqrtPi * (u.val + l * u.dl), q);
+        g.addVal(cov * w * pref * u.dD, offD + d);
+        g.addVal(cov * pref * u.val, offW + d * rank + q);
+        g.addVal(cov * w * pref * u.dz, offDel + d);
+      }
+      else if(i1 >= outputDim && i2 < outputDim)
+      {
+        unsigned int q = i1 - outputDim;
+        unsigned int d = i2;
+        double l = lengthscales.getVal(q);
+        double w = W.getVal(d, q);
+        SimUpsilon1 u = simUpsilon1Grad(t2, t1 + delays.getVal(d), decays.getVal(d), l);
+        double pref = 0.5 * kSqrtPi * l;
+        g.addVal(cov * w * 0.5 * kSqrtPi * (u.val + l * u.dl), q);
+        g.addVal(cov * w * pref * u.dD, offD + d);
+        g.addVal(cov * pref * u.val, offW + d * rank + q);
+        g.addVal(cov * w * pref * u.dz, offDel + d);
+      }
+      else
+      {
+        unsigned int d1 = i1;
+        unsigned int d2 = i2;
+        double D1 = decays.getVal(d1);
+        double D2 = decays.getVal(d2);
+        double Delta = delays.getVal(d1) - delays.getVal(d2);
+        for(unsigned int q = 0; q < rank; q++)
+        {
+          double l = lengthscales.getVal(q);
+          double w1 = W.getVal(d1, q);
+          double w2 = W.getVal(d2, q);
+          double w12 = w1 * w2;
+          SimPart1 h12 = simPart1Grad(t1, t2, D1, D2, Delta, l);
+          SimPart1 h21 = simPart1Grad(t2, t1, D2, D1, -Delta, l);
+          double hSum = h12.val + h21.val;
+          double pref = 0.5 * kSqrtPi * l;
+          g.addVal(cov * w12 * 0.5 * kSqrtPi * (hSum + l * (h12.dl + h21.dl)), q);
+          g.addVal(cov * w12 * pref * (h12.dD1 + h21.dD2), offD + d1);
+          g.addVal(cov * w12 * pref * (h12.dD2 + h21.dD1), offD + d2);
+          g.addVal(cov * w2 * pref * hSum, offW + d1 * rank + q);
+          g.addVal(cov * w1 * pref * hSum, offW + d2 * rank + q);
+          double dDel = cov * w12 * pref * (h12.dDelta - h21.dDelta);
+          g.addVal(dDel, offDel + d1);
+          g.addVal(-dDel, offDel + d2);
+        }
+      }
+    }
+  }
+  if(regularise)
+    addPriorGrad(g);
+}
+void CSimKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  getGradParams(g, X, X, cvGrd, regularise);
+}
+void CSimKern::getDiagGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows() == 1);
+  DIMENSIONMATCH(g.getCols() == nParams);
+  DIMENSIONMATCH(cvGrd.getRows() == X.getRows());
+  DIMENSIONMATCH(cvGrd.getCols() == 1);
+  g.zeros();
+  const unsigned int offD = rank;
+  const unsigned int offW = rank + outputDim;
+  for(unsigned int r = 0; r < X.getRows(); r++)
+  {
+    unsigned int i = _indexOf(X, r);
+    if(i >= outputDim)
+      continue;
+    double cov = cvGrd.getVal(r, 0);
+    if(cov == 0.0)
+      continue;
+    double t = X.getVal(r, 0);
+    double D = decays.getVal(i);
+    for(unsigned int q = 0; q < rank; q++)
+    {
+      double l = lengthscales.getVal(q);
+      double w = W.getVal(i, q);
+      SimPart1 h = simPart1Grad(t, t, D, D, 0.0, l);
+      g.addVal(cov * w * w * kSqrtPi * (h.val + l * h.dl), q);
+      g.addVal(cov * w * w * kSqrtPi * l * (h.dD1 + h.dD2), offD + i);
+      g.addVal(cov * 2.0 * w * kSqrtPi * l * h.val, offW + i * rank + q);
+      // diag is invariant to delay_i (Delta = 0)
+    }
+  }
+  if(regularise)
+    addPriorGrad(g);
+}
+double CSimKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index < nParams);
+  CMatrix g(1, nParams);
+  getGradParams(g, X, X2, cvGrd, false);
+  return g.getVal(index);
+}
+double CSimKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index < nParams);
+  CMatrix g(1, nParams);
+  getGradParams(g, X, cvGrd, false);
+  return g.getVal(index);
+}
+void CSimKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "outputDim", outputDim);
+  writeToStream(out, "rank", rank);
+  writeToStream(out, "numParams", getNumParams());
+  CMatrix par(1, getNumParams());
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CSimKern::readParamsFromStream(istream& in)
+{
+  setInputDim(readIntFromStream(in, "inputDim"));
+  outputDim = readIntFromStream(in, "outputDim");
+  rank = readIntFromStream(in, "rank");
+  _init();
+  unsigned int nPars = readIntFromStream(in, "numParams");
+  CMatrix par(1, nPars);
+  par.fromStream(in);
+  if(nPars != getNumParams())
+    throw ndlexceptions::StreamFormatError("numParams", "Listed number of parameters does not match computed number of parameters.");
+  setParams(par);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
+// ============================================================================
+// CIP-0048 Phase 2: CLfmKern (second-order latent force covariance, LFM/EQ_ODE2)
+// ============================================================================
+namespace {
+
+using cplx = std::complex<double>;
+
+// Weideman (1994) N=40 rational approximation for Faddeeva w(z) = exp(-z^2) erfc(-i z)
+// in the upper half-plane Im(z) >= 0 (max rel err < 1e-14).
+static const double kWeidemanL = 5.3182958969449885;
+static const double kWeidemanA[40] = {
+  -1.7782104277376346e-15, 1.2442163732423919e-15, 1.1330330646562234e-14, -5.394808429316202e-15,
+  -7.0794779778713792e-14, 1.3636041457690459e-14, 4.5307339276301687e-13, 1.2009598791424322e-13,
+  -2.9076379707248684e-12, -2.7274182912151447e-12, 1.7714363309551116e-11, 3.4727332121065047e-11,
+  -9.0551299791741255e-11, -3.5632341521818489e-10, 2.1085999613035256e-10, 3.0177804921649453e-09,
+  3.2497465163316973e-09, -1.8315616800990142e-08, -6.3517734893991926e-08, 1.4198642359075642e-08,
+  5.9121369529110952e-07, 1.4835661133546716e-06, -1.0660138983310546e-06, -1.8007447144659883e-05,
+  -5.5913092642314872e-05, -3.9393631454787331e-05, 0.0004398070159869397, 0.0027054056330738348,
+  0.010048186242783461, 0.029202916471241864, 0.071823617790743227, 0.15504263802479484,
+  0.29989437996150048, 0.5266528988277086, 0.8472174576593815, 1.2563815675765131,
+  1.7253830848179779, 2.2015137948783119, 2.6160541527618606, 2.8996245093897053
+};
+
+static cplx lfmWofzUpper(cplx z)
+{
+  cplx iz(-z.imag(), z.real()); // i * z
+  cplx denom = cplx(kWeidemanL, 0.0) - iz;
+  cplx Z = (cplx(kWeidemanL, 0.0) + iz) / denom;
+  cplx p = kWeidemanA[0];
+  for(int i = 1; i < 40; i++)
+    p = p * Z + kWeidemanA[i];
+  return (2.0 * p) / (denom * denom) + kInvSqrtPi / denom;
+}
+
+static cplx lfmWofz(cplx z)
+{
+  if(z.imag() >= 0.0)
+    return lfmWofzUpper(z);
+  return 2.0 * std::exp(-z * z) - lfmWofzUpper(-z);
+}
+
+// Complex Upsilon_1(t, z, gamma, l) = (2 / (sqrt(pi) l)) int_0^t exp(-gamma(t-s)) exp(-(s-z)^2/l^2) ds
+static cplx lfmUpsilon1(double t, double z, cplx gamma, double l)
+{
+  if(t == 0.0)
+    return cplx(0.0, 0.0);
+  double invL = 1.0 / l;
+  cplx nu = 0.5 * gamma * l;
+  cplx u1 = cplx((z - t) * invL, 0.0) + nu;
+  cplx u2 = cplx(z * invL, 0.0) + nu;
+  cplx iu1(-u1.imag(), u1.real());
+  cplx iu2(-u2.imag(), u2.real());
+  double tz = (t - z) * invL;
+  double zl = z * invL;
+  return std::exp(-tz * tz) * lfmWofz(iu1) - std::exp(-zl * zl - gamma * t) * lfmWofz(iu2);
+}
+
+static cplx lfmDUpsilon1DGamma(double t, double z, cplx gamma, double l)
+{
+  if(t == 0.0)
+    return cplx(0.0, 0.0);
+  cplx u = lfmUpsilon1(t, z, gamma, l);
+  double invL = 1.0 / l;
+  double tz = t - z;
+  cplx E0 = std::exp(-(z * invL) * (z * invL) - gamma * t);
+  double Et = std::exp(-(tz * invL) * (tz * invL));
+  return (0.5 * gamma * l * l - tz) * u + (l * kInvSqrtPi) * (E0 - Et);
+}
+
+static cplx lfmH(double t1, double t2, cplx g1, cplx g2, double l)
+{
+  return (lfmUpsilon1(t1, t2, g1, l) - std::exp(-g2 * t2) * lfmUpsilon1(t1, 0.0, g1, l)) / (g1 + g2);
+}
+
+static cplx lfmDHDg1(double t1, double t2, cplx g1, cplx g2, double l)
+{
+  cplx hv = lfmH(t1, t2, g1, g2, l);
+  return (lfmDUpsilon1DGamma(t1, t2, g1, l) - std::exp(-g2 * t2) * lfmDUpsilon1DGamma(t1, 0.0, g1, l) - hv) / (g1 + g2);
+}
+
+static cplx lfmDHDg2(double t1, double t2, cplx g1, cplx g2, double l)
+{
+  cplx hv = lfmH(t1, t2, g1, g2, l);
+  return (t2 * std::exp(-g2 * t2) * lfmUpsilon1(t1, 0.0, g1, l) - hv) / (g1 + g2);
+}
+
+static cplx lfmD2HDg1Dg2(double t1, double t2, cplx g1, cplx g2, double l)
+{
+  cplx h1 = lfmDHDg1(t1, t2, g1, g2, l);
+  cplx h2 = lfmDHDg2(t1, t2, g1, g2, l);
+  return (t2 * std::exp(-g2 * t2) * lfmDUpsilon1DGamma(t1, 0.0, g1, l) - h2 - h1) / (g1 + g2);
+}
+
+// Scalar LFM K_fu kernel integral / (W_{d,q} * sqrt(pi)/2 * l)
+static double lfmKfuBase(double t, double z, double C, double B, double l)
+{
+  if(t == 0.0)
+    return 0.0;
+  double disc = 0.25 * C * C - B;
+  if(std::fabs(disc) < 1e-10)
+    return -lfmDUpsilon1DGamma(t, z, cplx(0.5 * C, 0.0), l).real();
+  cplx r = std::sqrt(cplx(disc, 0.0));
+  cplx gp = cplx(0.5 * C, 0.0) + r;
+  cplx gm = cplx(0.5 * C, 0.0) - r;
+  return ((lfmUpsilon1(t, z, gm, l) - lfmUpsilon1(t, z, gp, l)) / (gp - gm)).real();
+}
+
+// Scalar LFM K_ff kernel integral / (W_{d1,q} W_{d2,q} * sqrt(pi)/2 * l)
+static double lfmKffBase(double t1, double C1, double B1, double t2, double C2, double B2, double l)
+{
+  if(t1 == 0.0 || t2 == 0.0)
+    return 0.0;
+  double disc1 = 0.25 * C1 * C1 - B1;
+  double disc2 = 0.25 * C2 * C2 - B2;
+  bool crit1 = (std::fabs(disc1) < 1e-10);
+  bool crit2 = (std::fabs(disc2) < 1e-10);
+  if(!crit1 && !crit2)
+  {
+    cplx r1 = std::sqrt(cplx(disc1, 0.0));
+    cplx r2 = std::sqrt(cplx(disc2, 0.0));
+    cplx gp1 = cplx(0.5 * C1, 0.0) + r1, gm1 = cplx(0.5 * C1, 0.0) - r1;
+    cplx gp2 = cplx(0.5 * C2, 0.0) + r2, gm2 = cplx(0.5 * C2, 0.0) - r2;
+    cplx g1s[2] = {gm1, gp1}, g2s[2] = {gm2, gp2};
+    double s1s[2] = {1.0, -1.0}, s2s[2] = {1.0, -1.0};
+    cplx val(0.0, 0.0);
+    for(int a = 0; a < 2; a++)
+      for(int b = 0; b < 2; b++)
+        val += (s1s[a] * s2s[b]) * (lfmH(t1, t2, g1s[a], g2s[b], l) + lfmH(t2, t1, g2s[b], g1s[a], l));
+    return (val / ((gp1 - gm1) * (gp2 - gm2))).real();
+  }
+  else if(crit1 && crit2)
+  {
+    cplx a1(0.5 * C1, 0.0), a2(0.5 * C2, 0.0);
+    return (lfmD2HDg1Dg2(t1, t2, a1, a2, l) + lfmD2HDg1Dg2(t2, t1, a2, a1, l)).real();
+  }
+  else if(crit1)
+  {
+    cplx a1(0.5 * C1, 0.0);
+    cplx r2 = std::sqrt(cplx(disc2, 0.0));
+    cplx gp2 = cplx(0.5 * C2, 0.0) + r2, gm2 = cplx(0.5 * C2, 0.0) - r2;
+    cplx val = -(lfmDHDg1(t1, t2, a1, gm2, l) + lfmDHDg2(t2, t1, gm2, a1, l))
+               +(lfmDHDg1(t1, t2, a1, gp2, l) + lfmDHDg2(t2, t1, gp2, a1, l));
+    return (val / (gp2 - gm2)).real();
+  }
+  else
+  {
+    cplx a2(0.5 * C2, 0.0);
+    cplx r1 = std::sqrt(cplx(disc1, 0.0));
+    cplx gp1 = cplx(0.5 * C1, 0.0) + r1, gm1 = cplx(0.5 * C1, 0.0) - r1;
+    cplx val = -(lfmDHDg2(t1, t2, gm1, a2, l) + lfmDHDg1(t2, t1, a2, gm1, l))
+               +(lfmDHDg2(t1, t2, gp1, a2, l) + lfmDHDg1(t2, t1, a2, gp1, l));
+    return (val / (gp1 - gm1)).real();
+  }
+}
+
+struct LfmKfuGrad {
+  double val;
+  double dt;
+  double dz;
+  double dC;
+  double dB;
+  double dl;
+};
+
+static LfmKfuGrad lfmKfuBaseGrad(double t, double z, double C, double B, double l)
+{
+  LfmKfuGrad r;
+  r.val = lfmKfuBase(t, z, C, B, l);
+  const double h = 1e-6;
+  double ht = (t > h) ? h : 0.5 * t;
+  r.dt = (ht > 0.0) ? (lfmKfuBase(t + ht, z, C, B, l) - lfmKfuBase(t - ht, z, C, B, l)) / (2.0 * ht)
+                    : (lfmKfuBase(t + h, z, C, B, l) - r.val) / h;
+  r.dz = (lfmKfuBase(t, z + h, C, B, l) - lfmKfuBase(t, z - h, C, B, l)) / (2.0 * h);
+  double hC = std::min(h, 0.25 * C);
+  double hB = std::min(h, 0.25 * B);
+  double hl = std::min(h, 0.25 * l);
+  r.dC = (lfmKfuBase(t, z, C + hC, B, l) - lfmKfuBase(t, z, C - hC, B, l)) / (2.0 * hC);
+  r.dB = (lfmKfuBase(t, z, C, B + hB, l) - lfmKfuBase(t, z, C, B - hB, l)) / (2.0 * hB);
+  r.dl = (lfmKfuBase(t, z, C, B, l + hl) - lfmKfuBase(t, z, C, B, l - hl)) / (2.0 * hl);
+  return r;
+}
+
+struct LfmKffGrad {
+  double val;
+  double dt1;
+  double dt2;
+  double dC1;
+  double dB1;
+  double dC2;
+  double dB2;
+  double dl;
+};
+
+static LfmKffGrad lfmKffBaseGrad(double t1, double C1, double B1,
+                                 double t2, double C2, double B2, double l)
+{
+  LfmKffGrad r;
+  r.val = lfmKffBase(t1, C1, B1, t2, C2, B2, l);
+  const double h = 1e-6;
+  double ht1 = (t1 > h) ? h : 0.5 * t1;
+  double ht2 = (t2 > h) ? h : 0.5 * t2;
+  r.dt1 = (ht1 > 0.0) ? (lfmKffBase(t1 + ht1, C1, B1, t2, C2, B2, l) - lfmKffBase(t1 - ht1, C1, B1, t2, C2, B2, l)) / (2.0 * ht1)
+                      : (lfmKffBase(t1 + h, C1, B1, t2, C2, B2, l) - r.val) / h;
+  r.dt2 = (ht2 > 0.0) ? (lfmKffBase(t1, C1, B1, t2 + ht2, C2, B2, l) - lfmKffBase(t1, C1, B1, t2 - ht2, C2, B2, l)) / (2.0 * ht2)
+                      : (lfmKffBase(t1, C1, B1, t2 + h, C2, B2, l) - r.val) / h;
+  double hC1 = std::min(h, 0.25 * C1), hB1 = std::min(h, 0.25 * B1);
+  double hC2 = std::min(h, 0.25 * C2), hB2 = std::min(h, 0.25 * B2);
+  double hl  = std::min(h, 0.25 * l);
+  r.dC1 = (lfmKffBase(t1, C1 + hC1, B1, t2, C2, B2, l) - lfmKffBase(t1, C1 - hC1, B1, t2, C2, B2, l)) / (2.0 * hC1);
+  r.dB1 = (lfmKffBase(t1, C1, B1 + hB1, t2, C2, B2, l) - lfmKffBase(t1, C1, B1 - hB1, t2, C2, B2, l)) / (2.0 * hB1);
+  r.dC2 = (lfmKffBase(t1, C1, B1, t2, C2 + hC2, B2, l) - lfmKffBase(t1, C1, B1, t2, C2 - hC2, B2, l)) / (2.0 * hC2);
+  r.dB2 = (lfmKffBase(t1, C1, B1, t2, C2, B2 + hB2, l) - lfmKffBase(t1, C1, B1, t2, C2, B2 - hB2, l)) / (2.0 * hB2);
+  r.dl  = (lfmKffBase(t1, C1, B1, t2, C2, B2, l + hl) - lfmKffBase(t1, C1, B1, t2, C2, B2, l - hl)) / (2.0 * hl);
+  return r;
+}
+
+} // namespace
+
+CLfmKern::CLfmKern() : CKern(), outputDim(1), rank(1)
+{
+  _init();
+  setInputDim(2);
+  setInitParam();
+}
+CLfmKern::CLfmKern(unsigned int outDim, unsigned int rnk) : CKern(), outputDim(outDim), rank(rnk)
+{
+  _init();
+  setInputDim(2);
+  setInitParam();
+}
+CLfmKern::CLfmKern(const CMatrix& X, unsigned int outDim, unsigned int rnk)
+  : CKern(), outputDim(outDim), rank(rnk)
+{
+  _init();
+  setInputDim(X.getCols());
+  DIMENSIONMATCH(getInputDim() == 2);
+  setInitParam();
+}
+CLfmKern::CLfmKern(const CLfmKern& kern)
+  : CKern(kern), outputDim(kern.outputDim), rank(kern.rank),
+    lengthscales(kern.lengthscales), C(kern.C), B(kern.B), W(kern.W)
+{
+}
+CLfmKern::~CLfmKern()
+{
+}
+void CLfmKern::_init()
+{
+  BOUNDCHECK(outputDim >= 1);
+  BOUNDCHECK(rank >= 1);
+  nParams = rank + 2 * outputDim + outputDim * rank;
+  setType("lfm");
+  setName("Second-order latent force (LFM)");
+  setStationary(false);
+  lengthscales.resize(1, rank);
+  C.resize(1, outputDim);
+  B.resize(1, outputDim);
+  W.resize(outputDim, rank);
+  paramNames.clear();
+  clearTransforms();
+  for(unsigned int q = 0; q < rank; q++)
+  {
+    setParamName("lengthscale_" + ndlstrutil::itoa(q), q);
+    addTransform(CTransform::defaultPositive(), q);
+  }
+  for(unsigned int d = 0; d < outputDim; d++)
+  {
+    unsigned int idx = rank + d;
+    setParamName("C_" + ndlstrutil::itoa(d), idx);
+    addTransform(CTransform::defaultPositive(), idx);
+  }
+  for(unsigned int d = 0; d < outputDim; d++)
+  {
+    unsigned int idx = rank + outputDim + d;
+    setParamName("B_" + ndlstrutil::itoa(d), idx);
+    addTransform(CTransform::defaultPositive(), idx);
+  }
+  for(unsigned int d = 0; d < outputDim; d++)
+  {
+    for(unsigned int q = 0; q < rank; q++)
+    {
+      unsigned int idx = rank + 2 * outputDim + d * rank + q;
+      setParamName("W_" + ndlstrutil::itoa(d) + "_" + ndlstrutil::itoa(q), idx);
+    }
+  }
+}
+void CLfmKern::setInitParam()
+{
+  for(unsigned int q = 0; q < rank; q++)
+    lengthscales.setVal(1.0, q);
+  for(unsigned int d = 0; d < outputDim; d++)
+  {
+    C.setVal(1.0, d);
+    B.setVal(1.0, d);
+    for(unsigned int q = 0; q < rank; q++)
+      W.setVal(1.0, d, q);
+  }
+}
+void CLfmKern::setLengthscales(const CMatrix& lsIn)
+{
+  DIMENSIONMATCH(lsIn.getNumElements() == rank);
+  for(unsigned int q = 0; q < rank; q++)
+  {
+    double v = lsIn.getVal(q);
+    if(!(v > 0.0))
+      throw ndlexceptions::Error("CLfmKern: lengthscale must be strictly positive.");
+    lengthscales.setVal(v, q);
+  }
+}
+void CLfmKern::setC(const CMatrix& CIn)
+{
+  DIMENSIONMATCH(CIn.getNumElements() == outputDim);
+  for(unsigned int d = 0; d < outputDim; d++)
+  {
+    double v = CIn.getVal(d);
+    if(!(v > 0.0))
+      throw ndlexceptions::Error("CLfmKern: damping C must be strictly positive.");
+    C.setVal(v, d);
+  }
+}
+void CLfmKern::setB(const CMatrix& BIn)
+{
+  DIMENSIONMATCH(BIn.getNumElements() == outputDim);
+  for(unsigned int d = 0; d < outputDim; d++)
+  {
+    double v = BIn.getVal(d);
+    if(!(v > 0.0))
+      throw ndlexceptions::Error("CLfmKern: stiffness B must be strictly positive.");
+    B.setVal(v, d);
+  }
+}
+void CLfmKern::setW(const CMatrix& Win)
+{
+  DIMENSIONMATCH(Win.getRows() == outputDim);
+  DIMENSIONMATCH(Win.getCols() == rank);
+  W.deepCopy(Win);
+}
+double CLfmKern::getVariance() const
+{
+  return 1.0;
+}
+void CLfmKern::setVariance(double /*val*/)
+{
+}
+unsigned int CLfmKern::_indexOf(const CMatrix& X, unsigned int row) const
+{
+  DIMENSIONMATCH(X.getCols() == 2);
+  return indexFromDouble(X.getVal(row, 1), outputDim + rank);
+}
+void CLfmKern::setParam(double val, unsigned int paramNum)
+{
+  BOUNDCHECK(paramNum < nParams);
+  if(paramNum < rank)
+  {
+    if(!(val > 0.0))
+      throw ndlexceptions::Error("CLfmKern: lengthscale must be strictly positive.");
+    lengthscales.setVal(val, paramNum);
+  }
+  else if(paramNum < rank + outputDim)
+  {
+    if(!(val > 0.0))
+      throw ndlexceptions::Error("CLfmKern: damping C must be strictly positive.");
+    C.setVal(val, paramNum - rank);
+  }
+  else if(paramNum < rank + 2 * outputDim)
+  {
+    if(!(val > 0.0))
+      throw ndlexceptions::Error("CLfmKern: stiffness B must be strictly positive.");
+    B.setVal(val, paramNum - rank - outputDim);
+  }
+  else
+  {
+    unsigned int k = paramNum - rank - 2 * outputDim;
+    W.setVal(val, k / rank, k % rank);
+  }
+}
+double CLfmKern::getParam(unsigned int paramNum) const
+{
+  BOUNDCHECK(paramNum < nParams);
+  if(paramNum < rank)
+    return lengthscales.getVal(paramNum);
+  else if(paramNum < rank + outputDim)
+    return C.getVal(paramNum - rank);
+  else if(paramNum < rank + 2 * outputDim)
+    return B.getVal(paramNum - rank - outputDim);
+  else
+  {
+    unsigned int k = paramNum - rank - 2 * outputDim;
+    return W.getVal(k / rank, k % rank);
+  }
+}
+double CLfmKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                const CMatrix& X2, unsigned int index2) const
+{
+  unsigned int i1 = _indexOf(X1, index1);
+  unsigned int i2 = _indexOf(X2, index2);
+  double t1 = X1.getVal(index1, 0);
+  double t2 = X2.getVal(index2, 0);
+  if(i1 >= outputDim && i2 >= outputDim)
+  {
+    unsigned int q1 = i1 - outputDim;
+    unsigned int q2 = i2 - outputDim;
+    if(q1 != q2)
+      return 0.0;
+    double r = (t1 - t2) / lengthscales.getVal(q1);
+    return std::exp(-r * r);
+  }
+  else if(i1 < outputDim && i2 >= outputDim)
+  {
+    unsigned int d = i1;
+    unsigned int q = i2 - outputDim;
+    double l = lengthscales.getVal(q);
+    return W.getVal(d, q) * 0.5 * kSqrtPi * l * lfmKfuBase(t1, t2, C.getVal(d), B.getVal(d), l);
+  }
+  else if(i1 >= outputDim && i2 < outputDim)
+  {
+    unsigned int q = i1 - outputDim;
+    unsigned int d = i2;
+    double l = lengthscales.getVal(q);
+    return W.getVal(d, q) * 0.5 * kSqrtPi * l * lfmKfuBase(t2, t1, C.getVal(d), B.getVal(d), l);
+  }
+  else
+  {
+    unsigned int d1 = i1;
+    unsigned int d2 = i2;
+    double sum = 0.0;
+    for(unsigned int q = 0; q < rank; q++)
+    {
+      double l = lengthscales.getVal(q);
+      sum += W.getVal(d1, q) * W.getVal(d2, q) * 0.5 * kSqrtPi * l
+           * lfmKffBase(t1, C.getVal(d1), B.getVal(d1), t2, C.getVal(d2), B.getVal(d2), l);
+    }
+    return sum;
+  }
+}
+double CLfmKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  unsigned int i = _indexOf(X, index);
+  if(i >= outputDim)
+    return 1.0;
+  double t = X.getVal(index, 0);
+  double Cd = C.getVal(i);
+  double Bd = B.getVal(i);
+  double sum = 0.0;
+  for(unsigned int q = 0; q < rank; q++)
+  {
+    double l = lengthscales.getVal(q);
+    double w = W.getVal(i, q);
+    sum += w * w * 0.5 * kSqrtPi * l * lfmKffBase(t, Cd, Bd, t, Cd, Bd, l);
+  }
+  return sum;
+}
+void CLfmKern::getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo,
+                        const CMatrix& X2, bool addG) const
+{
+  DIMENSIONMATCH(g.getRows() == X2.getRows());
+  DIMENSIONMATCH(g.getCols() == 2);
+  DIMENSIONMATCH(X.getCols() == 2);
+  DIMENSIONMATCH(X2.getCols() == 2);
+  if(!addG)
+    g.zeros();
+  unsigned int i1 = _indexOf(X, pointNo);
+  double t1 = X.getVal(pointNo, 0);
+  for(unsigned int r = 0; r < X2.getRows(); r++)
+  {
+    unsigned int i2 = _indexOf(X2, r);
+    double t2 = X2.getVal(r, 0);
+    double dt1 = 0.0;
+    if(i1 >= outputDim && i2 >= outputDim)
+    {
+      unsigned int q1 = i1 - outputDim;
+      unsigned int q2 = i2 - outputDim;
+      if(q1 == q2)
+      {
+        double l = lengthscales.getVal(q1);
+        double invL2 = 1.0 / (l * l);
+        double diff = t1 - t2;
+        dt1 = -2.0 * diff * invL2 * std::exp(-diff * diff * invL2);
+      }
+    }
+    else if(i1 < outputDim && i2 >= outputDim)
+    {
+      unsigned int d = i1;
+      unsigned int q = i2 - outputDim;
+      double l = lengthscales.getVal(q);
+      LfmKfuGrad u = lfmKfuBaseGrad(t1, t2, C.getVal(d), B.getVal(d), l);
+      dt1 = W.getVal(d, q) * 0.5 * kSqrtPi * l * u.dt;
+    }
+    else if(i1 >= outputDim && i2 < outputDim)
+    {
+      unsigned int q = i1 - outputDim;
+      unsigned int d = i2;
+      double l = lengthscales.getVal(q);
+      LfmKfuGrad u = lfmKfuBaseGrad(t2, t1, C.getVal(d), B.getVal(d), l);
+      dt1 = W.getVal(d, q) * 0.5 * kSqrtPi * l * u.dz;
+    }
+    else
+    {
+      unsigned int d1 = i1;
+      unsigned int d2 = i2;
+      for(unsigned int q = 0; q < rank; q++)
+      {
+        double l = lengthscales.getVal(q);
+        LfmKffGrad k = lfmKffBaseGrad(t1, C.getVal(d1), B.getVal(d1),
+                                      t2, C.getVal(d2), B.getVal(d2), l);
+        dt1 += W.getVal(d1, q) * W.getVal(d2, q) * 0.5 * kSqrtPi * l * k.dt1;
+      }
+    }
+    g.addVal(dt1, r, 0);
+  }
+}
+void CLfmKern::getDiagGradX(CMatrix& g, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(g.getRows() == X.getRows());
+  DIMENSIONMATCH(g.getCols() == 2);
+  DIMENSIONMATCH(X.getCols() == 2);
+  if(!addG)
+    g.zeros();
+  for(unsigned int r = 0; r < X.getRows(); r++)
+  {
+    unsigned int i = _indexOf(X, r);
+    if(i >= outputDim)
+      continue;
+    double t = X.getVal(r, 0);
+    double Cd = C.getVal(i), Bd = B.getVal(i);
+    double dt = 0.0;
+    for(unsigned int q = 0; q < rank; q++)
+    {
+      double l = lengthscales.getVal(q);
+      double w = W.getVal(i, q);
+      LfmKffGrad k = lfmKffBaseGrad(t, Cd, Bd, t, Cd, Bd, l);
+      dt += w * w * 0.5 * kSqrtPi * l * (k.dt1 + k.dt2);
+    }
+    g.addVal(dt, r, 0);
+  }
+}
+void CLfmKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2,
+                             const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows() == 1);
+  DIMENSIONMATCH(g.getCols() == nParams);
+  DIMENSIONMATCH(cvGrd.getRows() == X.getRows());
+  DIMENSIONMATCH(cvGrd.getCols() == X2.getRows());
+  g.zeros();
+  const unsigned int offC = rank;
+  const unsigned int offB = rank + outputDim;
+  const unsigned int offW = rank + 2 * outputDim;
+
+  for(unsigned int r = 0; r < X.getRows(); r++)
+  {
+    unsigned int i1 = _indexOf(X, r);
+    double t1 = X.getVal(r, 0);
+    for(unsigned int c = 0; c < X2.getRows(); c++)
+    {
+      double cov = cvGrd.getVal(r, c);
+      if(cov == 0.0)
+        continue;
+      unsigned int i2 = _indexOf(X2, c);
+      double t2 = X2.getVal(c, 0);
+      if(i1 >= outputDim && i2 >= outputDim)
+      {
+        unsigned int q1 = i1 - outputDim;
+        unsigned int q2 = i2 - outputDim;
+        if(q1 == q2)
+        {
+          double l = lengthscales.getVal(q1);
+          double diff = t1 - t2;
+          double r2 = (diff * diff) / (l * l);
+          double dl = std::exp(-r2) * (2.0 * r2 / l);
+          g.addVal(cov * dl, q1);
+        }
+      }
+      else if(i1 < outputDim && i2 >= outputDim)
+      {
+        unsigned int d = i1;
+        unsigned int q = i2 - outputDim;
+        double l = lengthscales.getVal(q);
+        double w = W.getVal(d, q);
+        LfmKfuGrad u = lfmKfuBaseGrad(t1, t2, C.getVal(d), B.getVal(d), l);
+        double pref = 0.5 * kSqrtPi * l;
+        g.addVal(cov * w * 0.5 * kSqrtPi * (u.val + l * u.dl), q);
+        g.addVal(cov * w * pref * u.dC, offC + d);
+        g.addVal(cov * w * pref * u.dB, offB + d);
+        g.addVal(cov * pref * u.val, offW + d * rank + q);
+      }
+      else if(i1 >= outputDim && i2 < outputDim)
+      {
+        unsigned int q = i1 - outputDim;
+        unsigned int d = i2;
+        double l = lengthscales.getVal(q);
+        double w = W.getVal(d, q);
+        LfmKfuGrad u = lfmKfuBaseGrad(t2, t1, C.getVal(d), B.getVal(d), l);
+        double pref = 0.5 * kSqrtPi * l;
+        g.addVal(cov * w * 0.5 * kSqrtPi * (u.val + l * u.dl), q);
+        g.addVal(cov * w * pref * u.dC, offC + d);
+        g.addVal(cov * w * pref * u.dB, offB + d);
+        g.addVal(cov * pref * u.val, offW + d * rank + q);
+      }
+      else
+      {
+        unsigned int d1 = i1;
+        unsigned int d2 = i2;
+        for(unsigned int q = 0; q < rank; q++)
+        {
+          double l = lengthscales.getVal(q);
+          double w1 = W.getVal(d1, q);
+          double w2 = W.getVal(d2, q);
+          double w12 = w1 * w2;
+          LfmKffGrad k = lfmKffBaseGrad(t1, C.getVal(d1), B.getVal(d1),
+                                        t2, C.getVal(d2), B.getVal(d2), l);
+          double pref = 0.5 * kSqrtPi * l;
+          g.addVal(cov * w12 * 0.5 * kSqrtPi * (k.val + l * k.dl), q);
+          g.addVal(cov * w12 * pref * k.dC1, offC + d1);
+          g.addVal(cov * w12 * pref * k.dC2, offC + d2);
+          g.addVal(cov * w12 * pref * k.dB1, offB + d1);
+          g.addVal(cov * w12 * pref * k.dB2, offB + d2);
+          g.addVal(cov * w2 * pref * k.val, offW + d1 * rank + q);
+          g.addVal(cov * w1 * pref * k.val, offW + d2 * rank + q);
+        }
+      }
+    }
+  }
+  if(regularise)
+    addPriorGrad(g);
+}
+void CLfmKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  getGradParams(g, X, X, cvGrd, regularise);
+}
+void CLfmKern::getDiagGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows() == 1);
+  DIMENSIONMATCH(g.getCols() == nParams);
+  DIMENSIONMATCH(cvGrd.getRows() == X.getRows());
+  DIMENSIONMATCH(cvGrd.getCols() == 1);
+  g.zeros();
+  const unsigned int offC = rank;
+  const unsigned int offB = rank + outputDim;
+  const unsigned int offW = rank + 2 * outputDim;
+  for(unsigned int r = 0; r < X.getRows(); r++)
+  {
+    unsigned int i = _indexOf(X, r);
+    if(i >= outputDim)
+      continue;
+    double cov = cvGrd.getVal(r, 0);
+    if(cov == 0.0)
+      continue;
+    double t = X.getVal(r, 0);
+    double Cd = C.getVal(i), Bd = B.getVal(i);
+    for(unsigned int q = 0; q < rank; q++)
+    {
+      double l = lengthscales.getVal(q);
+      double w = W.getVal(i, q);
+      LfmKffGrad k = lfmKffBaseGrad(t, Cd, Bd, t, Cd, Bd, l);
+      double pref = 0.5 * kSqrtPi * l;
+      g.addVal(cov * w * w * 0.5 * kSqrtPi * (k.val + l * k.dl), q);
+      g.addVal(cov * w * w * pref * (k.dC1 + k.dC2), offC + i);
+      g.addVal(cov * w * w * pref * (k.dB1 + k.dB2), offB + i);
+      g.addVal(cov * 2.0 * w * pref * k.val, offW + i * rank + q);
+    }
+  }
+  if(regularise)
+    addPriorGrad(g);
+}
+double CLfmKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index < nParams);
+  CMatrix g(1, nParams);
+  getGradParams(g, X, X2, cvGrd, false);
+  return g.getVal(index);
+}
+double CLfmKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index < nParams);
+  CMatrix g(1, nParams);
+  getGradParams(g, X, cvGrd, false);
+  return g.getVal(index);
+}
+void CLfmKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "outputDim", outputDim);
+  writeToStream(out, "rank", rank);
+  writeToStream(out, "numParams", getNumParams());
+  CMatrix par(1, getNumParams());
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CLfmKern::readParamsFromStream(istream& in)
+{
+  setInputDim(readIntFromStream(in, "inputDim"));
+  outputDim = readIntFromStream(in, "outputDim");
+  rank = readIntFromStream(in, "rank");
+  _init();
+  unsigned int nPars = readIntFromStream(in, "numParams");
+  CMatrix par(1, nPars);
+  par.fromStream(in);
+  if(nPars != getNumParams())
+    throw ndlexceptions::StreamFormatError("numParams", "Listed number of parameters does not match computed number of parameters.");
+  setParams(par);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
 }

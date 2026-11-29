@@ -335,6 +335,54 @@ void applyAtomicParams(CKern& k, const py::dict& d)
     // Defaults come from setInitParam (W / kappa); optional overrides via paths.
     return;
   }
+  if(isType(type, {"sim", "Sim", "SIM", "eq_ode1", "EQ_ODE1"}))
+  {
+    auto setVec = [&](const char* key, const std::string& prefix) {
+      if(!d.contains(key) || d[key].is_none()) return;
+      py::sequence seq = py::reinterpret_borrow<py::sequence>(d[key]);
+      for(ssize_t i = 0; i < py::len(seq); ++i)
+        k.setByPath(prefix + std::to_string(static_cast<long long>(i)), py::cast<double>(seq[i]));
+    };
+    setVec("lengthscale", "lengthscale_");
+    setVec("decay", "decay_");
+    setVec("delay", "delay_");
+    if(d.contains("W") && !d["W"].is_none())
+    {
+      py::sequence rows = py::reinterpret_borrow<py::sequence>(d["W"]);
+      for(ssize_t r = 0; r < py::len(rows); ++r)
+      {
+        py::sequence cols = py::reinterpret_borrow<py::sequence>(rows[r]);
+        for(ssize_t c = 0; c < py::len(cols); ++c)
+          k.setByPath("W_" + std::to_string(static_cast<long long>(r)) + "_" +
+                      std::to_string(static_cast<long long>(c)), py::cast<double>(cols[c]));
+      }
+    }
+    return;
+  }
+  if(isType(type, {"lfm", "Lfm", "LFM", "eq_ode2", "EQ_ODE2"}))
+  {
+    auto setVec = [&](const char* key, const std::string& prefix) {
+      if(!d.contains(key) || d[key].is_none()) return;
+      py::sequence seq = py::reinterpret_borrow<py::sequence>(d[key]);
+      for(ssize_t i = 0; i < py::len(seq); ++i)
+        k.setByPath(prefix + std::to_string(static_cast<long long>(i)), py::cast<double>(seq[i]));
+    };
+    setVec("lengthscale", "lengthscale_");
+    setVec("C", "C_");
+    setVec("B", "B_");
+    if(d.contains("W") && !d["W"].is_none())
+    {
+      py::sequence rows = py::reinterpret_borrow<py::sequence>(d["W"]);
+      for(ssize_t r = 0; r < py::len(rows); ++r)
+      {
+        py::sequence cols = py::reinterpret_borrow<py::sequence>(rows[r]);
+        for(ssize_t c = 0; c < py::len(cols); ++c)
+          k.setByPath("W_" + std::to_string(static_cast<long long>(r)) + "_" +
+                      std::to_string(static_cast<long long>(c)), py::cast<double>(cols[c]));
+      }
+    }
+    return;
+  }
   if(isType(type, {"indexwhite", "IndexWhite"}))
   {
     if(d.contains("variances"))
@@ -388,6 +436,24 @@ makeAtomicKernFromPart(const CMatrix& X, const py::dict& d)
       throw ndlexceptions::Error("IndexWhite requires output_dim >= 1");
     k = std::make_unique<CIndexWhiteKern>(1, outputDim);
     label = "indexwhite";
+  }
+  else if(isType(type, {"sim", "Sim", "SIM", "eq_ode1", "EQ_ODE1"}))
+  {
+    const unsigned int outputDim = dictGetUInt(d, "output_dim", 1);
+    const unsigned int rank = dictGetUInt(d, "rank", 1);
+    if(outputDim < 1 || rank < 1)
+      throw ndlexceptions::Error("Sim requires output_dim >= 1 and rank >= 1");
+    k = std::make_unique<CSimKern>(outputDim, rank);
+    label = "sim";
+  }
+  else if(isType(type, {"lfm", "Lfm", "LFM", "eq_ode2", "EQ_ODE2"}))
+  {
+    const unsigned int outputDim = dictGetUInt(d, "output_dim", 1);
+    const unsigned int rank = dictGetUInt(d, "rank", 1);
+    if(outputDim < 1 || rank < 1)
+      throw ndlexceptions::Error("Lfm requires output_dim >= 1 and rank >= 1");
+    k = std::make_unique<CLfmKern>(outputDim, rank);
+    label = "lfm";
   }
   else if(isRbfKernelName(type) || isType(type, {"rbfard"}))
   {

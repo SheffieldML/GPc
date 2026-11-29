@@ -108,6 +108,7 @@ public:
   CMean* getMean() { return pmean.get(); }
   // Throws NotImplementedError if the current configuration cannot honour a mean function.
   void checkMeanSupported(const string& what) const;
+  void checkMeanSupportedFor(bool ep, bool laplace, const string& what) const;
 
   // CIP-001B: SparseLinalgLQ (LQ of [I,A]) is the default.
   // CIP-0012 StableFactor remains available (--sparse-linalg stable).

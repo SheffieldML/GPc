@@ -117,12 +117,31 @@ void CLaplaceInference::computeBStats(const CMatrix& K,
       KiWI.setVal(KiWI.getVal(j, i), i, j);
 }
 
-double CLaplaceInference::run(const CMatrix& KIn, const CMatrix& Y)
+double CLaplaceInference::run(const CMatrix& KIn, const CMatrix& Y,
+                              const CMatrix* m0OrNull)
 {
   const unsigned int n = KIn.getRows();
   DIMENSIONMATCH(KIn.getCols() == n);
   DIMENSIONMATCH(Y.getRows() == n);
   DIMENSIONMATCH(Y.getCols() == 1);
+  // CIP-0042 Phase 4: prior f ~ N(m0, K); the mode is f = m0 + K a (R&W 3.4 with
+  // a prior mean). The Newton system, objective and log|B| act on g = f - m0.
+  CMatrix m0(n, 1);
+  m0.zeros();
+  if(m0OrNull != 0)
+  {
+    DIMENSIONMATCH(m0OrNull->getRows() == n && m0OrNull->getCols() == 1);
+    m0.deepCopy(*m0OrNull);
+  }
+  CMatrix gCen(n, 1);
+  auto centre = [&](const CMatrix& f) {
+    for(unsigned int i = 0; i < n; i++)
+      gCen.setVal(f.getVal(i, 0) - m0.getVal(i, 0), i, 0);
+  };
+  auto addMean = [&](CMatrix& f) {
+    for(unsigned int i = 0; i < n; i++)
+      f.setVal(f.getVal(i, 0) + m0.getVal(i, 0), i, 0);
+  };
 
   CMatrix K(KIn);
   for(unsigned int i = 0; i < n; i++)
@@ -132,7 +151,7 @@ double CLaplaceInference::run(const CMatrix& KIn, const CMatrix& Y)
   KiF.resize(n, 1);
   KiF.zeros();
   fHat.resize(n, 1);
-  fHat.zeros();
+  fHat.deepCopy(m0);
   haveGradCache = false;
 
   CMatrix logp, d1, Wdiag, dWdf;
@@ -150,7 +169,8 @@ double CLaplaceInference::run(const CMatrix& KIn, const CMatrix& Y)
     // b = W f + ∇logp; a = b − K_Wi_i K b  (R&W / GPy rasm_mode)
     CMatrix b(n, 1);
     for(unsigned int i = 0; i < n; i++)
-      b.setVal(Wdiag.getVal(i, 0) * fHat.getVal(i, 0) + d1.getVal(i, 0), i, 0);
+      b.setVal(Wdiag.getVal(i, 0) * (fHat.getVal(i, 0) - m0.getVal(i, 0))
+               + d1.getVal(i, 0), i, 0);
     CMatrix Kb(n, 1);
     Kb.gemvColCol(0, K, b, 0, 1.0, 0.0, "n");
     CMatrix KWiKb(n, 1);
@@ -163,7 +183,8 @@ double CLaplaceInference::run(const CMatrix& KIn, const CMatrix& Y)
     for(unsigned int i = 0; i < n; i++)
       dKi.setVal(fullStep.getVal(i, 0) - KiF.getVal(i, 0), i, 0);
 
-    const double oldObj = objective(KiF, fHat, logp);
+    centre(fHat);
+    const double oldObj = objective(KiF, gCen, logp);
     double step = 1.0;
     CMatrix KiTrial(n, 1), fTrial(n, 1), logpTrial;
     double newObj = oldObj;
@@ -173,8 +194,10 @@ double CLaplaceInference::run(const CMatrix& KIn, const CMatrix& Y)
       for(unsigned int i = 0; i < n; i++)
         KiTrial.setVal(KiF.getVal(i, 0) + step * dKi.getVal(i, 0), i, 0);
       fTrial.gemvColCol(0, K, KiTrial, 0, 1.0, 0.0, "n");
+      addMean(fTrial);
       fillDerivs(fTrial, Y, logpTrial, d1, Wdiag, dWdf);
-      newObj = objective(KiTrial, fTrial, logpTrial);
+      centre(fTrial);
+      newObj = objective(KiTrial, gCen, logpTrial);
       if(newObj >= oldObj - 1e-12)
       {
         accepted = true;
@@ -189,8 +212,10 @@ double CLaplaceInference::run(const CMatrix& KIn, const CMatrix& Y)
       for(unsigned int i = 0; i < n; i++)
         KiTrial.setVal(KiF.getVal(i, 0) + step * dKi.getVal(i, 0), i, 0);
       fTrial.gemvColCol(0, K, KiTrial, 0, 1.0, 0.0, "n");
+      addMean(fTrial);
       fillDerivs(fTrial, Y, logpTrial, d1, Wdiag, dWdf);
-      newObj = objective(KiTrial, fTrial, logpTrial);
+      centre(fTrial);
+      newObj = objective(KiTrial, gCen, logpTrial);
     }
 
     KiF.deepCopy(KiTrial);
@@ -208,7 +233,8 @@ double CLaplaceInference::run(const CMatrix& KIn, const CMatrix& Y)
   // Final marginal + gradient cache at mode.
   fillDerivs(fHat, Y, logp, d1, Wdiag, dWdf);
   computeBStats(K, Wdiag, KWiI, KiWI, logDetB);
-  logMarginal = objective(KiF, fHat, logp) - 0.5 * logDetB;
+  centre(fHat);
+  logMarginal = objective(KiF, gCen, logp) - 0.5 * logDetB;
 
   // dL_dfhat = −½ diag(Ki_W_i) ⊙ dW_df  (GPy)
   CMatrix dLdf(n, 1);
@@ -223,6 +249,17 @@ double CLaplaceInference::run(const CMatrix& KIn, const CMatrix& Y)
   for(unsigned int i = 0; i < n; i++)
     for(unsigned int j = 0; j < n; j++)
       IKWi.setVal(IKWi.getVal(i, j) - KKWi.getVal(i, j), i, j);
+
+  // dL/dm0 (CIP-0042): explicit a = K^{-1}(f_hat - m0), plus the mode moving with the
+  // prior mean, d f_hat / d m0 = (I + K W)^{-1} = I_KW_i, through dL_dfhat.
+  dLdmCache.resize(n, 1);
+  for(unsigned int j = 0; j < n; j++)
+  {
+    double v = KiF.getVal(j, 0);
+    for(unsigned int i = 0; i < n; i++)
+      v += dLdf.getVal(i, 0) * IKWi.getVal(i, j);
+    dLdmCache.setVal(v, j, 0);
+  }
 
   // explicit = ½(ααᵀ − K_Wi_i); implicit = α dL_dfᵀ (I − K K_Wi_i)
   dLdKCache.resize(n, n);
@@ -265,6 +302,13 @@ double CLaplaceInference::run(const CMatrix& KIn, const CMatrix& Y)
   KWiICache.deepCopy(KWiI);
   haveGradCache = true;
   return logMarginal;
+}
+
+void CLaplaceInference::fillDLDm(CMatrix& dLdm) const
+{
+  if(!haveGradCache)
+    throw ndlexceptions::Error("CLaplaceInference::fillDLDm requires a prior run().");
+  dLdm.deepCopy(dLdmCache);
 }
 
 void CLaplaceInference::fillDLDK(CMatrix& dLdK) const

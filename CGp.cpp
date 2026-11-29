@@ -159,8 +159,6 @@ void CGp::_init()
 
 void CGp::setEpInference(bool on)
 {
-  if(on && hasMean())
-    throw ndlexceptions::NotImplementedError("EP inference with a mean function (CIP-0042 Phase 4).");
   if(on)
   {
     if(isSparseApproximation() || getApproximationType() != FTC)
@@ -170,6 +168,8 @@ void CGp::setEpInference(bool on)
     // needs it to supply cavity moments. (Before this, a single output was
     // treated as probit whatever the noise object was.)
     pnoise->requireCapability(CNoise::CapCavityMoments, "CGp::setEpInference");
+    if(hasMean())
+      checkMeanSupportedFor(true, false, "setEpInference");
     // EP/Laplace follow GPy: Phi(y f) on f. The legacy probit (step on f+eps,
     // softener as White in K) is for IVM/ADF; switch it over, as the old
     // probit-only EP path always behaved this way.
@@ -183,6 +183,8 @@ void CGp::setEpInference(bool on)
     laplaceInference = false;
     laplaceUpToDate = false;
   }
+  else if(hasMean())
+    checkMeanSupportedFor(false, laplaceInference, "setEpInference(false)");
   epInference = on;
   epUpToDate = false;
   setKupToDate(false);
@@ -190,8 +192,6 @@ void CGp::setEpInference(bool on)
 
 void CGp::setLaplaceInference(bool on)
 {
-  if(on && hasMean())
-    throw ndlexceptions::NotImplementedError("Laplace inference with a mean function (CIP-0042 Phase 4).");
   if(on)
   {
     if(isSparseApproximation() || getApproximationType() != FTC)
@@ -201,12 +201,16 @@ void CGp::setLaplaceInference(bool on)
     // sharing the kernel; a coupled block of b latents per datum is solved by
     // CLaplaceInference::runBlock (block W), one problem per group of b outputs.
     pnoise->requireCapability(CNoise::CapPointDerivs, "CGp::setLaplaceInference");
+    if(hasMean())
+      checkMeanSupportedFor(false, true, "setLaplaceInference");
     if(getOutputDim() % pnoise->blockSize() != 0)
       throw ndlexceptions::Error(
           "CGp::setLaplaceInference: outputDim must be a multiple of the likelihood block size.");
     epInference = false;
     epUpToDate = false;
   }
+  else if(hasMean())
+    checkMeanSupportedFor(epInference, false, "setLaplaceInference(false)");
   laplaceInference = on;
   laplaceUpToDate = false;
   setKupToDate(false);
@@ -217,11 +221,18 @@ double CGp::epLogLikelihood() const
   const unsigned int n = getNumData();
   CMatrix Kep(n, n);
   pkern->compute(Kep, *pX);
+  CMatrix m0;
+  if(pmean)
+  {
+    m0.resize(n, getOutputDim());
+    pmean->compute(m0, *pX);  // prior mean of f; EP works on f directly (no scale/bias)
+  }
+  const CMatrix* pm0 = pmean ? &m0 : 0;
   if(epUsesBlockEngine())
     epLogMarginalCache = epEngine.runBlock(std::vector<CMatrix>(1, Kep), *py, *pnoise,
-                                           epSites, epMu, epVarDiag);
+                                           epSites, epMu, epVarDiag, pm0);
   else
-    epLogMarginalCache = epEngine.run(Kep, *py, epSites, epMu, epVarDiag);
+    epLogMarginalCache = epEngine.run(Kep, *py, epSites, epMu, epVarDiag, pm0);
   epUpToDate = true;
   return epLogMarginalCache + pkern->priorLogProb();
 }
@@ -242,6 +253,12 @@ void CGp::epLatentMeanVar(CMatrix& mu, CMatrix& varDiag, const CMatrix& Xin) con
   if(!epUsesBlockEngine())
   {
     epEngine.predictiveMeanVar(Kx, kss, mu, varDiag);
+    if(pmean)
+    {
+      CMatrix mx(nt, getOutputDim());
+      pmean->compute(mx, Xin);
+      mu.axpy(mx, 1.0);
+    }
     return;
   }
   const unsigned int D = getOutputDim();
@@ -256,6 +273,12 @@ void CGp::epLatentMeanVar(CMatrix& mu, CMatrix& varDiag, const CMatrix& Xin) con
       mu.setVal(mk.getVal(i), i, k);
       varDiag.setVal(vk.getVal(i), i, k);
     }
+  }
+  if(pmean)
+  {
+    CMatrix mx(nt, D);
+    pmean->compute(mx, Xin);
+    mu.axpy(mx, 1.0);
   }
 }
 
@@ -301,6 +324,12 @@ void CGp::laplaceLatentMeanVar(CMatrix& mu, CMatrix& varDiag, const CMatrix& Xin
       varDiag.setVal(vk.getVal(i), i, k);
     }
   }
+  if(pmean)
+  {
+    CMatrix mx(nt, D);
+    pmean->compute(mx, Xin);
+    mu.axpy(mx, 1.0);
+  }
 }
 
 double CGp::laplaceLogLikelihood() const
@@ -335,12 +364,24 @@ double CGp::laplaceLogLikelihood() const
   }
   laplaceCols.assign(D, laplaceEngine);
   CMatrix yk(n, 1);
+  CMatrix mu0;
+  if(pmean)
+  {
+    mu0.resize(n, D);
+    pmean->compute(mu0, *pX);
+  }
+  CMatrix mk0(n, 1);
   for(unsigned int k = 0; k < D; k++)
   {
     for(unsigned int i = 0; i < n; i++)
       yk.setVal(py->getVal(i, k), i, 0);
     laplaceCols[k].setNoise(pnoise);
-    laplaceLogMarginalCache += laplaceCols[k].run(Klap, yk);
+    if(pmean)
+    {
+      for(unsigned int i = 0; i < n; i++)
+        mk0.setVal(mu0.getVal(i, k), i, 0);
+    }
+    laplaceLogMarginalCache += laplaceCols[k].run(Klap, yk, pmean ? &mk0 : 0);
     for(unsigned int i = 0; i < n; i++)
       laplaceFhat.setVal(laplaceCols[k].lastFhat().getVal(i, 0), i, k);
   }
@@ -593,6 +634,29 @@ void CGp::updateM() const
 // with D scaled relative to 1/beta, as in updateAD().
 void CGp::_meanGradientWeights(CMatrix& G) const
 {
+  if(epInference || laplaceInference)
+  {
+    // dL/dmu with the sites fixed (EP, as GPy's dL_dm = alpha) or including the
+    // mode's response (Laplace). One column per output.
+    if(epInference && !epUpToDate)
+      (void)epLogLikelihood();
+    if(laplaceInference && !laplaceUpToDate)
+      (void)laplaceLogLikelihood();
+    const unsigned int n = getNumData();
+    const unsigned int D = getOutputDim();
+    G.resize(n, D);
+    for(unsigned int k = 0; k < D; k++)
+    {
+      CMatrix col(n, 1);
+      if(epInference)
+        col.deepCopy(epUsesBlockEngine() ? epEngine.lastAlphaBlock(k) : epEngine.lastAlpha());
+      else
+        laplaceCols[k].fillDLDm(col);
+      for(unsigned int i = 0; i < n; i++)
+        G.setVal(col.getVal(i, 0), i, k);
+    }
+    return;
+  }
   updateAlpha();
   if(!isSparseApproximation())
   {
@@ -632,19 +696,26 @@ void CGp::_meanGradientWeights(CMatrix& G) const
 
 void CGp::checkMeanSupported(const string& what) const
 {
+  checkMeanSupportedFor(epInference, laplaceInference, what);
+}
+
+void CGp::checkMeanSupportedFor(bool ep, bool laplace, const string& what) const
+{
   // Every path that reads the centred target must honour the mean (CIP-0042);
   // the ones that do not yet refuse here rather than silently ignore it.
-  const string why = " (CIP-0042 supports Gaussian regression: FTC, DTC, DTCVAR, FITC and PITC)";
+  const string why = " (CIP-0042 supports Gaussian regression: FTC, DTC, DTCVAR, FITC and PITC; EP; scalar Laplace)";
   if(isSparseApproximation() && isOutputScaleLearnt())
     throw ndlexceptions::NotImplementedError("Mean function with a sparse approximation and learnt output scales: the sparse scale gradient is not implemented ("+what+")");
-  if(epInference || laplaceInference)
-    throw ndlexceptions::NotImplementedError("Mean function with EP/Laplace inference: "+what+why);
   if(isOptimiseX())
     throw ndlexceptions::NotImplementedError("Mean function with optimised inputs (GP-LVM): "+what+why);
+  if(laplace && pnoise!=0 && pnoise->blockSize()>1)
+    throw ndlexceptions::NotImplementedError("Mean function with block Laplace (likelihood block size > 1): "+what+why);
+  if(ep || laplace)
+    return; // the prior mean enters the EP / Laplace engines directly; any likelihood is allowed
   if(!isSpherical())
     throw ndlexceptions::NotImplementedError("Mean function with non-spherical noise: "+what+why);
   if(pnoise!=0 && !isGaussianNoise())
-    throw ndlexceptions::NotImplementedError("Mean function with non-Gaussian noise: "+what+why);
+    throw ndlexceptions::NotImplementedError("Mean function with non-Gaussian noise (call setEpInference or setLaplaceInference first): "+what+why);
 }
 
 void CGp::setMean(const CMean& mean)

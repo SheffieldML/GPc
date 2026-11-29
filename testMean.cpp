@@ -932,9 +932,6 @@ int main()
         try { M.gp->setApproximationType(CGp::DTC); threw = false; } catch(ndlexceptions::NotImplementedError&) { threw = true; }
         check(!threw, "sparse approximation after a mean function is accepted");
         threw = false;
-        try { M.gp->setEpInference(true); } catch(ndlexceptions::NotImplementedError&) { threw = true; }
-        check(threw, "EP with a mean function is refused");
-        threw = false;
         try { M.gp->setOptimiseX(true); } catch(ndlexceptions::NotImplementedError&) { threw = true; }
         check(threw, "optimising inputs with a mean function is refused");
       }

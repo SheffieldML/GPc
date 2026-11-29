@@ -233,6 +233,135 @@ def _svgp_case(outdir: str, name: str, kind: str, q: int, d: int, num_inducing: 
            header="latent mean (D cols), latent variance (D cols)")
 
 
+def _ep_case(outdir: str, name: str, kind: str, q: int):
+    """GPy EP (Bernoulli, probit) with a mean function: log marginal, gradients and latent predictions."""
+    from GPy.inference.latent_function_inference.expectation_propagation import EP
+
+    rng = np.random.default_rng(SEED + zlib.crc32(name.encode()) % 100000)
+    X, Y1, Xs = _data(q, 1, rng)
+    # Labels from a latent with a trend the mean function can absorb, plus noise flips.
+    Y = (Y1 + 0.5 * rng.normal(size=Y1.shape) > 0.3).astype(float)
+    mean = _build_mean(kind, q, 1, rng)
+    kern = GPy.kern.RBF(q, variance=1.3, lengthscale=0.8)
+    m = GPy.core.GP(X, Y, kernel=kern, likelihood=GPy.likelihoods.Bernoulli(),
+                    inference_method=EP(epsilon=1e-12, always_reset=True, max_iters=2000),
+                    mean_function=mean)
+    cdir = os.path.join(outdir, name)
+    os.makedirs(cdir, exist_ok=True)
+    _write(os.path.join(cdir, "X.csv"), X)
+    _write(os.path.join(cdir, "Y.csv"), Y)
+    _write(os.path.join(cdir, "Xtest.csv"), Xs)
+    names = m.parameter_names_flat(include_fixed=True)
+    p0 = m.param_array.copy()
+    gpy_grad = m.gradient.copy()
+    fd = np.zeros_like(p0)
+    for idx in range(len(p0)):
+        h = 1e-5 * (1.0 + abs(p0[idx]))
+        m.param_array[idx] = p0[idx] + h
+        m._trigger_params_changed()
+        lp = np.asarray(m.log_likelihood()).item()
+        m.param_array[idx] = p0[idx] - h
+        m._trigger_params_changed()
+        lm = np.asarray(m.log_likelihood()).item()
+        m.param_array[idx] = p0[idx]
+        m._trigger_params_changed()
+        fd[idx] = (lp - lm) / (2 * h)
+    with open(os.path.join(cdir, "params.csv"), "w") as f:
+        f.write("name,value,gradient,gpy_reported_gradient\n")
+        for n, v, g, gr in zip(names, p0, fd, gpy_grad):
+            f.write(f"{n},{v:.17g},{g:.17g},{gr:.17g}\n")
+    with open(os.path.join(cdir, "loglik.csv"), "w") as f:
+        f.write(f"{np.asarray(m.log_likelihood()).item():.17g}\n")
+    mu, var = m._raw_predict(Xs)
+    _write(os.path.join(cdir, "predict_latent.csv"), np.hstack([mu, var]),
+           header="latent mean, latent variance")
+    _write(os.path.join(cdir, "mean_at_test.csv"), mean.f(Xs))
+
+
+def _laplace_twin(X, y, Xs, var, ls, A, c0, jitter=1e-6):
+    """Independent dense Laplace (Rasmussen and Williams 3.4, prior mean m0) for probit labels.
+
+    GPy asserts when a Laplace model has a mean function, so there is no GPy reference; this
+    is a plain numpy Newton solve on f with prior N(m0, K), m0 = X A + c0.
+    """
+    from scipy.stats import norm
+
+    n = X.shape[0]
+
+    def gram(Xa, Xb):
+        d2 = ((Xa[:, None, :] - Xb[None, :, :]) ** 2).sum(-1) / ls**2
+        return var * np.exp(-0.5 * d2)
+
+    def mean(Xa):
+        return (Xa @ A + c0).ravel()
+
+    K = gram(X, X) + jitter * np.eye(n)
+    m0 = mean(X)
+    s = 2.0 * y.ravel() - 1.0
+
+    def derivs(f):
+        z = s * f
+        r = np.exp(norm.logpdf(z) - norm.logcdf(z))
+        return norm.logcdf(z), s * r, r * (z + r)
+
+    f = m0.copy()
+    for _ in range(200):
+        lp, d1, W = derivs(f)
+        # Newton on psi(f) = log p(y|f) - 0.5 (f-m0)^T K^-1 (f-m0): (K^-1 + W) df = d1 - K^-1 (f-m0)
+        Ki = np.linalg.inv(K)
+        g = d1 - Ki @ (f - m0)
+        step = np.linalg.solve(Ki + np.diag(W), g)
+        f = f + step
+        if np.max(np.abs(step)) < 1e-13:
+            break
+    lp, d1, W = derivs(f)
+    B = np.eye(n) + np.sqrt(W)[:, None] * K * np.sqrt(W)[None, :]
+    a = np.linalg.solve(K, f - m0)
+    logml = lp.sum() - 0.5 * (f - m0) @ a - 0.5 * np.linalg.slogdet(B)[1]
+    Ks = gram(X, Xs)
+    mu = mean(Xs) + Ks.T @ a
+    S = np.linalg.inv(K + np.diag(1.0 / W))
+    v = var - np.einsum("ij,ik,kj->j", Ks, S, Ks)
+    return logml, f, mu, v
+
+
+def _laplace_case(outdir: str, name: str, q: int):
+    rng = np.random.default_rng(SEED + zlib.crc32(name.encode()) % 100000)
+    X, Y1, Xs = _data(q, 1, rng)
+    Y = (Y1 + 0.5 * rng.normal(size=Y1.shape) > 0.3).astype(float)
+    A = rng.normal(size=(q, 1))
+    c0 = rng.normal(size=(1,))
+    var, ls = 1.3, 0.8
+    cdir = os.path.join(outdir, name)
+    os.makedirs(cdir, exist_ok=True)
+    _write(os.path.join(cdir, "X.csv"), X)
+    _write(os.path.join(cdir, "Y.csv"), Y)
+    _write(os.path.join(cdir, "Xtest.csv"), Xs)
+
+    def L(v, l, A_, c_):
+        return _laplace_twin(X, Y, Xs, v, l, A_, c_)[0]
+
+    theta = np.concatenate([[var, ls], A.ravel(), c0])
+    names = ["rbf.variance", "rbf.lengthscale"] + [f"linmap.A[{i}:0]" for i in range(q)] + ["constmap.C[0]"]
+
+    def f_of(t):
+        return L(t[0], t[1], t[2:2 + q].reshape(q, 1), t[2 + q:])
+
+    with open(os.path.join(cdir, "params.csv"), "w") as f:
+        f.write("name,value,gradient\n")
+        for k, n in enumerate(names):
+            h = 1e-5 * (1.0 + abs(theta[k]))
+            tp, tm = theta.copy(), theta.copy()
+            tp[k] += h
+            tm[k] -= h
+            f.write(f"{n},{theta[k]:.17g},{(f_of(tp) - f_of(tm)) / (2 * h):.17g}\n")
+    logml, fhat, mu, v = _laplace_twin(X, Y, Xs, var, ls, A, c0)
+    with open(os.path.join(cdir, "loglik.csv"), "w") as f:
+        f.write(f"{logml:.17g}\n")
+    _write(os.path.join(cdir, "fhat.csv"), fhat[:, None])
+    _write(os.path.join(cdir, "predict_latent.csv"), np.hstack([mu[:, None], v[:, None]]))
+
+
 def _mapping_case(outdir: str, name: str, build, q: int, d: int, n: int = 15):
     """Forward values and gradients of a mapping for a fixed upstream gradient (no GP involved)."""
     rng = np.random.default_rng(SEED + zlib.crc32(name.encode()) % 100000)
@@ -303,6 +432,9 @@ def main() -> int:
     _mapping_cases(outdir)
     _sparse_case(outdir, "sparse_linear_1d", "linear", 1, 1, 4)
     _sparse_case(outdir, "sparse_additive_2d_2out", "additive", 2, 2, 8)
+    _laplace_case(outdir, "laplace_linear_2d", 2)
+    _ep_case(outdir, "ep_linear_2d", "linear", 2)
+    _ep_case(outdir, "ep_additive_1d", "additive", 1)
     _svgp_case(outdir, "svgp_linear_1d", "linear", 1, 1, 4)
     _svgp_case(outdir, "svgp_additive_2d_2out", "additive", 2, 2, 6)
 

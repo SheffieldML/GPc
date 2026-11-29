@@ -299,6 +299,27 @@ class CInducingWeightSpace : public CInducing
   void setOddParity(bool on);
   bool oddParityEnabled() const { return oddParity; }
 
+  // CIP-0045 Phase 2: K_uu redundancy diagnostics (odd-aware when oddParity is on).
+  struct RedundancyPair
+  {
+    unsigned int i;
+    unsigned int j;
+    double overlap; // |K_uu[i,j]| / sqrt(K_uu[i,i] * K_uu[j,j])
+  };
+  struct RedundancyReport
+  {
+    double cond;
+    double minEig;
+    double maxEig;
+    double maxOverlap;
+    unsigned int pinnedCount;
+    bool collapsed; // cond > condThresh && maxOverlap > overlapThresh
+    std::vector<RedundancyPair> topPairs;
+  };
+  RedundancyReport redundancyReport(unsigned int topN = 5,
+                                    double overlapThresh = 0.98,
+                                    double condThresh = 1e5) const;
+
  private:
   // gS_m = Σ_ij gKuu(i,j) ∂K_uu(i,j)/∂s_m (untied widths), M×1.
   void kuuUntiedSGradient(CMatrix& gS, const CMatrix& gKuu) const;

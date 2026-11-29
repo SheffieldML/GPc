@@ -84,3 +84,24 @@ def test_odd_parity_weightspace():
     assert mu.shape == Y.shape and np.all(var >= 0.0)
     with pytest.raises(gpc.GpcError, match="weightspace"):
         gpc.SparseGPRegression(X, Y, Z, kernel="rbf", inducing="points", odd_parity=True)
+
+
+def test_inducing_windows_and_redundancy_report():
+    X, Y, Z = _toy()
+    # Well-separated M=4, d=1 odd-parity model (no antipodal pairs).
+    m = gpc.SparseGPRegression(
+        X, Y, Z[:4], kernel="mlp", inducing="weightspace", window_width=0.55, odd_parity=True
+    )
+    W = m.inducing_windows()
+    assert W.shape == (4, X.shape[1] + 2)
+    rep = m.redundancy_report(top_n=3)
+    assert set(rep.keys()) >= {"cond", "max_overlap", "pinned_count", "collapsed", "top_pairs"}
+    assert rep["cond"] > 0.0 and np.isfinite(rep["cond"])
+    assert len(rep["top_pairs"]) == 3
+    assert rep["collapsed"] is False
+
+    m_pts = gpc.SparseGPRegression(X, Y, Z, kernel="rbf", inducing="points")
+    with pytest.raises(gpc.GpcError, match="weightspace"):
+        m_pts.inducing_windows()
+    with pytest.raises(gpc.GpcError, match="weightspace"):
+        m_pts.redundancy_report()

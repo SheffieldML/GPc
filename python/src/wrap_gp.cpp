@@ -1531,6 +1531,41 @@ py::array_t<double> PySparseGPRegression::inducing_inputs() const
   return matrixToNumpy(Z);
 }
 
+py::array_t<double> PySparseGPRegression::inducing_windows() const
+{
+  const CInducingWeightSpace* pWs =
+      dynamic_cast<const CInducingWeightSpace*>(model->getInducing());
+  if(pWs == 0)
+    throw ndlexceptions::Error("inducing_windows() requires inducing='weightspace'.");
+  return matrixToNumpy(pWs->centres());
+}
+
+py::dict PySparseGPRegression::redundancy_report(unsigned int top_n,
+                                                 double overlap_thresh,
+                                                 double cond_thresh) const
+{
+  const CInducingWeightSpace* pWs =
+      dynamic_cast<const CInducingWeightSpace*>(model->getInducing());
+  if(pWs == 0)
+    throw ndlexceptions::Error("redundancy_report() requires inducing='weightspace'.");
+  const CInducingWeightSpace::RedundancyReport rep =
+      pWs->redundancyReport(top_n, overlap_thresh, cond_thresh);
+  py::list pairs;
+  for(size_t k = 0; k < rep.topPairs.size(); k++)
+  {
+    pairs.append(py::make_tuple(rep.topPairs[k].i, rep.topPairs[k].j, rep.topPairs[k].overlap));
+  }
+  py::dict out;
+  out["cond"] = rep.cond;
+  out["min_eig"] = rep.minEig;
+  out["max_eig"] = rep.maxEig;
+  out["max_overlap"] = rep.maxOverlap;
+  out["pinned_count"] = rep.pinnedCount;
+  out["collapsed"] = rep.collapsed;
+  out["top_pairs"] = pairs;
+  return out;
+}
+
 double PySparseGPRegression::window_width() const
 {
   const CInducing* pInd = model->getInducing();
@@ -1874,7 +1909,16 @@ void bind_gp(py::module_& m)
       .def_property_readonly(
           "odd_parity",
           &PySparseGPRegression::odd_parity,
-          "True if odd-parity weight-space windows are enabled (CIP-0045).");
+          "True if odd-parity weight-space windows are enabled (CIP-0045).")
+      .def("inducing_windows",
+           &PySparseGPRegression::inducing_windows,
+           "Weight-space window centres W (M x (d+2): direction | offset; CIP-0045).")
+      .def("redundancy_report",
+           &PySparseGPRegression::redundancy_report,
+           py::arg("top_n") = 5,
+           py::arg("overlap_thresh") = 0.98,
+           py::arg("cond_thresh") = 1e5,
+           "K_uu redundancy diagnostics: cond, max_overlap, pinned_count, collapsed, top_pairs (CIP-0045).");
   defineSampling(clsSparse);
 
   m.def(

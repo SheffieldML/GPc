@@ -189,6 +189,10 @@ public:
   double window_width() const;
   py::array_t<double> window_widths() const;
   py::array_t<double> inducing_inputs() const;
+  py::array_t<double> inducing_windows() const;
+  py::dict redundancy_report(unsigned int top_n = 5,
+                             double overlap_thresh = 0.98,
+                             double cond_thresh = 1e5) const;
 
 private:
   CMatrix X;

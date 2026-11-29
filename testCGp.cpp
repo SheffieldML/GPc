@@ -4109,6 +4109,54 @@ int testCip0045OddStream()
   return fail;
 }
 
+// CIP-0045 Phase 2: redundancyReport() on well-separated vs planted-duplicate windows.
+int testCip0045RedundancyReport()
+{
+  int fail = 0;
+  cout << "==== testCGp CIP-0045 Phase 2 redundancyReport ====" << endl;
+  const unsigned int M = 12, d = 1;
+  CMatrix W(M, d + 2);
+  const double s0 = CInducingWeightSpace::makeRidgeInit(W, M, d);
+
+  for(unsigned int parity = 0; parity < 2; parity++)
+  {
+    const string tag = parity ? "odd" : "plain";
+    CInducingWeightSpace clean(W, s0, true, true);
+    if(parity)
+      clean.setOddParity(true);
+    const CInducingWeightSpace::RedundancyReport rClean = clean.redundancyReport(5, 0.98, 1e5);
+    cout << "  " << tag << " clean: cond=" << rClean.cond << " maxOverlap=" << rClean.maxOverlap
+         << " pinned=" << rClean.pinnedCount << " collapsed=" << rClean.collapsed << endl;
+    fail += failTrue(!rClean.collapsed, tag + " well-separated init is not flagged collapsed");
+    fail += failTrue(rClean.pinnedCount == 0, tag + " well-separated init has 0 pinned units");
+
+    // Plant a near-duplicate pair on (0, 1).
+    CMatrix Wdup(W);
+    for(unsigned int k = 0; k < d + 2; k++)
+      Wdup.setVal(W.getVal(0, k) + (k == 0 ? 1e-4 : 0.0), 1, k);
+    CInducingWeightSpace dup(Wdup, s0, true, true);
+    if(parity)
+      dup.setOddParity(true);
+    const CInducingWeightSpace::RedundancyReport rDup = dup.redundancyReport(5, 0.98, 1e5);
+    cout << "  " << tag << " planted dup: cond=" << rDup.cond << " maxOverlap=" << rDup.maxOverlap
+         << " top=(" << rDup.topPairs[0].i << "," << rDup.topPairs[0].j << ")" << endl;
+    fail += failTrue(rDup.collapsed, tag + " planted duplicate is flagged collapsed");
+    fail += failTrue(rDup.maxOverlap > 0.98, tag + " planted duplicate overlap > 0.98");
+    fail += failTrue(rDup.cond > 1e5, tag + " planted duplicate cond > 1e5");
+    fail += failTrue(!rDup.topPairs.empty() && rDup.topPairs[0].i == 0 && rDup.topPairs[0].j == 1,
+                     tag + " planted duplicate (0, 1) is top pair");
+  }
+
+  // Pinned-unit count.
+  CInducingWeightSpace pinned(W, s0, true, true);
+  pinned.setWindowWidthAt(0, CInducingWeightSpace::windowWidthMin());
+  pinned.setWindowWidthAt(1, CInducingWeightSpace::windowWidthMax());
+  const CInducingWeightSpace::RedundancyReport rPin = pinned.redundancyReport();
+  fail += failTrue(rPin.pinnedCount == 2, "pinnedCount counts units at sMin and sMax");
+
+  return fail;
+}
+
 int main()
 {
   int fail = 0;
@@ -4117,6 +4165,7 @@ int main()
     fail += testCip0045UntiedSDerivative();
     fail += testCip0045OddWindows();
     fail += testCip0045OddStream();
+    fail += testCip0045RedundancyReport();
     fail += testPrediction();
     fail += testLatentPredictive();
     fail += testScaleLearning();

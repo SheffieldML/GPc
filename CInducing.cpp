@@ -728,6 +728,73 @@ void CInducingWeightSpace::setOddParity(bool on)
   oddParity = on;
 }
 
+CInducingWeightSpace::RedundancyReport
+CInducingWeightSpace::redundancyReport(unsigned int topN,
+                                       double overlapThresh,
+                                       double condThresh) const
+{
+  const unsigned int M = numInducing();
+  CMatrix Kuu(M, M);
+  fillKuu(Kuu);
+
+  // Normalised off-diagonal overlaps: |K_uu[i,j]| / sqrt(K_uu[i,i] * K_uu[j,j]).
+  std::vector<RedundancyPair> pairs;
+  pairs.reserve(M > 1 ? (M * (M - 1)) / 2 : 0);
+  double maxOv = 0.0;
+  for(unsigned int i = 0; i < M; i++)
+  {
+    const double di = Kuu.getVal(i, i);
+    for(unsigned int j = i + 1; j < M; j++)
+    {
+      const double dj = Kuu.getVal(j, j);
+      const double denom = sqrt((di > 0.0 ? di : 0.0) * (dj > 0.0 ? dj : 0.0));
+      const double ov = (denom > 0.0) ? fabs(Kuu.getVal(i, j)) / denom : 0.0;
+      if(ov > maxOv)
+        maxOv = ov;
+      RedundancyPair rp;
+      rp.i = i;
+      rp.j = j;
+      rp.overlap = ov;
+      pairs.push_back(rp);
+    }
+  }
+  std::sort(pairs.begin(), pairs.end(),
+            [](const RedundancyPair& a, const RedundancyPair& b) {
+              return a.overlap > b.overlap;
+            });
+  if(pairs.size() > topN)
+    pairs.resize(topN);
+
+  // Condition number via LAPACK syev (ascending eigenvalues).
+  CMatrix Kwork(Kuu);
+  CMatrix lam(M, 1);
+  Kwork.syev(lam, "n", "u");
+  const double minEig = (M > 0) ? lam.getVal(0, 0) : 0.0;
+  const double maxEig = (M > 0) ? lam.getVal(M - 1, 0) : 0.0;
+  const double cond = (minEig > 0.0) ? (maxEig / minEig) : std::numeric_limits<double>::infinity();
+
+  // Pinned widths: within 1e-3 of windowWidthMin() or windowWidthMax().
+  unsigned int pinned = 0;
+  const double sLo = windowWidthMin() + 1e-3;
+  const double sHi = windowWidthMax() - 1e-3;
+  for(unsigned int m = 0; m < M; m++)
+  {
+    const double sm = windowWidthAt(m);
+    if(sm <= sLo || sm >= sHi)
+      pinned++;
+  }
+
+  RedundancyReport rep;
+  rep.cond = cond;
+  rep.minEig = minEig;
+  rep.maxEig = maxEig;
+  rep.maxOverlap = maxOv;
+  rep.pinnedCount = pinned;
+  rep.collapsed = (cond > condThresh) && (maxOv > overlapThresh);
+  rep.topPairs = pairs;
+  return rep;
+}
+
 void CInducingWeightSpace::syncSVecFromScalar()
 {
   const unsigned int M = W.getRows();

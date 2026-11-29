@@ -48,6 +48,8 @@ POST_ITERS = t1.POST_ITERS
 KAPPA_MAX = t1.KAPPA_MAX
 TAU_MERGE = t1.TAU_MERGE
 COLLAPSE_OVERLAP = t1.COLLAPSE_OVERLAP
+EPS = 1e-9          # replicate jitter on the pre-move vector (noise floor study)
+REPS = 8
 CHUNK = 20          # k: evaluation steps per deferred-acceptance decision
 CHECK_EVERY = 40    # T: trigger check interval
 SPLIT_OFFSET = 0.59 # a ± 0.59 s for merge with split
@@ -167,12 +169,17 @@ def attempt(model, arm: str, rep: dict, rng: np.random.Generator, force_reject: 
                 mov_obj=mov_obj, restore_obj_err=restore_obj_err)
 
 
-def run_arm(case: str, seed: int, arm: str):
+def run_arm(case: str, seed: int, arm: str, rep: int | None = None):
+    """One run. If ``rep`` is given, the pre-move vector is jittered by EPS with the
+    replicate's seed, so the arms of one replicate share the same starting point."""
     M, model, data = build(case, seed)
-    rng = np.random.default_rng(seed + 1000)
+    rng = np.random.default_rng(seed + 1000 if rep is None else 100_000 * seed + rep)
     rows = []
     trace = []
     model.optimize(iters=PRE_ITERS)
+    if rep is not None:
+        v = model.opt_params()
+        model.set_opt_params(v + EPS * np.random.default_rng(10_000 + rep).normal(size=v.shape))
     rows.append(state_row(model, data, case, seed, arm, "pre_move", PRE_ITERS, dict(M=M)))
     n_fire = n_att = n_acc = 0
     restore_err = 0.0
@@ -219,14 +226,57 @@ def noise_floor(case: str, seed: int, eps: float, reps: int):
     return finals
 
 
+def replicate_main():
+    """Paired replicate study: every arm sees the same REPS jittered starts per seed."""
+    out = HERE / "phase2_replicates.csv"
+    rows = []
+    for case in CASES:
+        for arm in ARMS:
+            for seed in SEEDS:
+                for rep in range(REPS):
+                    r, _ = run_arm(case, seed, arm, rep=rep)
+                    for row in r:
+                        row["rep"] = rep
+                    rows.extend(r)
+    fields = ["case", "arm", "seed", "rep", "phase", "iter", "train_nll", "cond",
+              "max_overlap", "triggers", "attempts", "accepts"]
+    with open(out, "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(rows)
+    print(f"wrote {len(rows)} rows to {out}")
+
+    final = {(r["case"], r["arm"], r["seed"], r["rep"]): r for r in rows if r["phase"] == "final"}
+    print(f"{'case':<24}{'arm':<15}{'median NLL':>11}{'paired diff vs no_move':>24}"
+          f"{'better':>9}{'att/acc':>9}")
+    for case in CASES:
+        base = {k: v["train_nll"] for k, v in final.items() if k[0] == case and k[1] == "no_move"}
+        for arm in ARMS:
+            keys = [(case, arm, s, rep) for s in SEEDS for rep in range(REPS)]
+            vals = np.array([final[k]["train_nll"] for k in keys])
+            diffs = np.array([final[k]["train_nll"] - base[(k[0], "no_move", k[2], k[3])]
+                              for k in keys])
+            att = sum(final[k]["attempts"] for k in keys)
+            acc = sum(final[k]["accepts"] for k in keys)
+            better = int(np.sum(diffs < 0))
+            print(f"{case:<24}{arm:<15}{np.median(vals):>11.2f}"
+                  f"{np.median(diffs):>+12.2f} (mean {np.mean(diffs):+.2f})"
+                  f"{f'{better}/24':>9}{f'{att}/{acc}':>9}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(HERE / "phase2_merge.csv"))
     ap.add_argument("--floor", action="store_true",
                     help="write the optimiser noise-floor table instead of the arm comparison")
+    ap.add_argument("--replicates", action="store_true",
+                    help="paired replicate study (REPS jittered starts per seed and arm)")
     args = ap.parse_args()
     if args.floor:
         floor_main()
+        return
+    if args.replicates:
+        replicate_main()
         return
 
     rows = []

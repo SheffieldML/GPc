@@ -211,6 +211,24 @@ const CSvgp& CDeepGp::layer(unsigned int ell) const
   return *layers[ell];
 }
 
+void CDeepGp::setMeanMap(unsigned int ell, const CMatrix& W)
+{
+  if(ell >= numLayers)
+    throw ndlexceptions::Error("CDeepGp::setMeanMap: layer out of range");
+  if(W.getRows() != layerDims[ell] || W.getCols() != layerDims[ell + 1])
+    throw ndlexceptions::Error("CDeepGp::setMeanMap: weight must be "
+                               + std::to_string(layerDims[ell]) + " x "
+                               + std::to_string(layerDims[ell + 1]));
+  meanP[ell].deepCopy(W);
+  // Layer inputs are X pushed through the maps, so every later layer changes.
+  for(unsigned int l = 1; l < numLayers; l++)
+  {
+    layerX[l].resize(nData, layerDims[l]);
+    layerX[l].gemm(layerX[l - 1], meanP[l - 1], 1.0, 0.0, "n", "n");
+    layers[l]->updateKernelMatrices();
+  }
+}
+
 void CDeepGp::initMeanMaps()
 {
   for(unsigned int ell = 0; ell < numLayers; ell++)

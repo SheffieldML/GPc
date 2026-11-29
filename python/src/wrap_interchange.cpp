@@ -60,6 +60,43 @@ private:
   std::unique_ptr<CInterchange> impl;
 };
 
+
+// A CIP-0008 deep GP built from a models.deep_gp document. Exposes the same
+// objective/predict surface as the GP model so the Python reference is shared.
+class PyInterchangeDeepModel
+{
+public:
+  explicit PyInterchangeDeepModel(const std::string& json)
+      : impl(CInterchangeDeep::fromJson(CJson::parse(json)))
+  {
+  }
+
+  double objective() { return -impl->elbo(); }
+  bool is_laplace() const { return false; }
+
+  std::pair<py::array_t<double>, py::array_t<double>> predict(
+      py::array_t<double, py::array::c_style | py::array::forcecast> Xnew)
+  {
+    CMatrix Xn = matrixFromNumpy(Xnew);
+    std::vector<double> mean, var;
+    impl->predict(Xn, mean, var, true);
+    py::array_t<double> m(mean.size()), v(var.size());
+    std::copy(mean.begin(), mean.end(), m.mutable_data());
+    std::copy(var.begin(), var.end(), v.mutable_data());
+    return {m, v};
+  }
+
+  std::vector<double> kernel_params(unsigned int ell) const { return impl->kernelParams(ell); }
+
+  void set_frozen_eps(py::array_t<double, py::array::c_style | py::array::forcecast> eps)
+  {
+    impl->setFrozenEps(matrixFromNumpy(eps));
+  }
+
+private:
+  std::unique_ptr<CInterchangeDeep> impl;
+};
+
 }  // namespace
 
 void bind_interchange(py::module_& m)
@@ -77,4 +114,13 @@ void bind_interchange(py::module_& m)
       .def("set_by_path", &PyInterchangeModel::set_by_path)
       .def("get_by_path", &PyInterchangeModel::get_by_path)
       .def("param_paths", &PyInterchangeModel::param_paths);
+
+  py::class_<PyInterchangeDeepModel>(m, "InterchangeDeepModel",
+      "Deep GP (CIP-0008 models.deep_gp) built from an interchange JSON document by CInterchangeDeep.")
+      .def(py::init<const std::string&>(), py::arg("json"))
+      .def("objective", &PyInterchangeDeepModel::objective)
+      .def("predict", &PyInterchangeDeepModel::predict, py::arg("Xnew"))
+      .def("is_laplace", &PyInterchangeDeepModel::is_laplace)
+      .def("kernel_params", &PyInterchangeDeepModel::kernel_params, py::arg("layer"))
+      .def("set_frozen_eps", &PyInterchangeDeepModel::set_frozen_eps, py::arg("eps"));
 }

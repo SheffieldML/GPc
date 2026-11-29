@@ -601,7 +601,8 @@ void CInducingGreens::setCentres(const CMatrix& Z)
 
 CInducingWeightSpace::CInducingWeightSpace(const CMatrix& WIn, double sIn, bool learnSIn,
                                            bool ridgeIn)
-  : W(WIn), s(sIn), learnS(learnSIn), untiedS(false), ridge(ridgeIn), gScache(0.0)
+  : W(WIn), s(sIn), learnS(learnSIn), untiedS(false), ridge(ridgeIn), oddParity(false),
+    gScache(0.0)
 {
   if(W.getRows() == 0 || W.getCols() == 0)
     throw ndlexceptions::Error("CInducingWeightSpace requires non-empty W.");
@@ -933,7 +934,7 @@ inline Dual dexp(const Dual& a)
 // log K_uu[i,j] for two ridge units; same expression as fillKuuRidge with
 // T = double (value) or T = Dual (value and ∂/∂ si, sj).
 template <class T>
-T ridgePairLogK(const T& si, const T& sj, double c, double am, double an, unsigned int Dp)
+T ridgePairLogK(const T& si, const T& sj, const T& c, const T& am, const T& an, unsigned int Dp)
 {
   const T s2i = si * si;
   const T s2j = sj * sj;
@@ -955,6 +956,29 @@ T ridgePairLogK(const T& si, const T& sj, double c, double am, double an, unsign
                     - 0.5 * (double)(Dp - 1) * dlog(2.0 * M_PI);
   return lognorm + 0.5 * (double)Dp * dlog(2.0 * M_PI) - 0.5 * dlog(detI) + 0.5 * quad
          - am * am / (2.0 * s2i) - an * an / (2.0 * s2j);
+}
+
+// CIP-0045 Phase 1: odd-parity pair kernel. K_odd(i,j) = ½[K(a_i,a_j) − K(a_i,−a_j)],
+// the Gram of the odd part of each window. K_fu is unchanged by parity.
+// Inputs are ordered (c, s_i, s_j, a_i, a_j) so that seeds are picked by index.
+enum { kInC = 0, kInSi = 1, kInSj = 2, kInAi = 3, kInAj = 4 };
+
+inline Dual pairKernelDual(bool odd, const Dual in[5], unsigned int Dp)
+{
+  const Dual K1 = dexp(ridgePairLogK<Dual>(in[kInSi], in[kInSj], in[kInC], in[kInAi], in[kInAj], Dp));
+  if(!odd)
+    return K1;
+  const Dual K2 = dexp(ridgePairLogK<Dual>(in[kInSi], in[kInSj], in[kInC], in[kInAi], -in[kInAj], Dp));
+  return Dual(0.5, 0.0) * (K1 - K2);
+}
+
+// Value (.v) and ∂/∂x_k (.d) of the pair kernel at x = (c, s_i, s_j, a_i, a_j).
+inline Dual pairKernelSeeded(bool odd, const double x[5], unsigned int k, unsigned int Dp)
+{
+  Dual in[5];
+  for(unsigned int t = 0; t < 5; t++)
+    in[t] = Dual(x[t], (t == k) ? 1.0 : 0.0);
+  return pairKernelDual(odd, in, Dp);
 }
 
 }  // namespace
@@ -1010,18 +1034,18 @@ void CInducingWeightSpace::kuuUntiedSGradient(CMatrix& gS, const CMatrix& gKuu) 
       if(j == m)
       {
         // Diagonal: K(m,m) depends on s_m through both arguments.
-        const Dual sd(sm, 1.0);
-        const Dual K = dexp(ridgePairLogK<Dual>(sd, sd, C.getVal(m, m), am, am, Dp));
-        acc += gKuu.getVal(m, m) * K.d;
+        const double x[5] = {C.getVal(m, m), sm, sm, am, am};
+        acc += gKuu.getVal(m, m) * (pairKernelSeeded(oddParity, x, kInSi, Dp).d
+                                    + pairKernelSeeded(oddParity, x, kInSj, Dp).d);
       }
       else
       {
         // K(m,j) and K(j,m) are equal; both entries of gKuu contribute.
         const double sj = sVec.getVal(j, 0);
         const double aj = atmp.getVal(j, 0);
-        const Dual K = dexp(ridgePairLogK<Dual>(Dual(sm, 1.0), Dual(sj, 0.0),
-                                                C.getVal(m, j), am, aj, Dp));
-        acc += (gKuu.getVal(m, j) + gKuu.getVal(j, m)) * K.d;
+        const double x[5] = {C.getVal(m, j), sm, sj, am, aj};
+        acc += (gKuu.getVal(m, j) + gKuu.getVal(j, m))
+               * pairKernelSeeded(oddParity, x, kInSi, Dp).d;
       }
     }
     gS.setVal(acc, m, 0);
@@ -1062,8 +1086,6 @@ void CInducingWeightSpace::fillKuuRidge(CMatrix& Kuu) const
   for(unsigned int i = 0; i < M; i++)
   {
     const double si = sVec.getVal(i, 0);
-    const double s2i = si * si;
-    const double alphai = 1.0 / s2i - 0.5;
     const double am = atmp.getVal(i, 0);
     for(unsigned int j = i; j < M; j++)
     {
@@ -1073,28 +1095,15 @@ void CInducingWeightSpace::fillKuuRidge(CMatrix& Kuu) const
       if(c > 1.0) c = 1.0;
       if(c < -1.0) c = -1.0;
       const double sj = sVec.getVal(j, 0);
-      const double s2j = sj * sj;
-      const double alphaj = 1.0 / s2j - 0.5;
       const double an = atmp.getVal(j, 0);
-      const double detI = (1.0 + alphai) * (1.0 + alphaj) - alphai * alphaj * c * c;
-      BOUNDCHECK(detI > 0.0);
-      const double minv11 = (1.0 + alphaj) / detI;
-      const double minv12 = -alphai * c / detI;
-      const double minv21 = -alphaj * c / detI;
-      const double minv22 = (1.0 + alphai) / detI;
-      const double H11 = minv11 + c * minv21;
-      const double H12 = minv12 + c * minv22;
-      const double H21 = c * minv11 + minv21;
-      const double H22 = c * minv12 + minv22;
-      const double bm = am / s2i;
-      const double bn = an / s2j;
-      const double quad = H11 * bm * bm + H22 * bn * bn + (H12 + H21) * bm * bn;
-      const double lognorm = -0.25 * log(M_PI * s2i) - 0.25 * log(M_PI * s2j)
-                             - 0.5 * (double)(Dp - 1) * log(2.0 * M_PI);
-      const double logK = lognorm + 0.5 * (double)Dp * log(2.0 * M_PI)
-                          - 0.5 * log(detI) + 0.5 * quad
-                          - am * am / (2.0 * s2i) - an * an / (2.0 * s2j);
-      const double kij = exp(logK);
+      {
+        const double ai = 1.0 / (si * si) - 0.5;
+        const double aj = 1.0 / (sj * sj) - 0.5;
+        BOUNDCHECK((1.0 + ai) * (1.0 + aj) - ai * aj * c * c > 0.0);
+      }
+      double kij = exp(ridgePairLogK<double>(si, sj, c, am, an, Dp));
+      if(oddParity)
+        kij = 0.5 * (kij - exp(ridgePairLogK<double>(si, sj, c, am, -an, Dp)));
       Kuu.setVal(kij, i, j);
       if(j != i)
         Kuu.setVal(kij, j, i);
@@ -1216,8 +1225,88 @@ void CInducingWeightSpace::computeKux(CMatrix& Kux, const CKern& kern, const CMa
   kufFromKfu(Kux, Kfu);
 }
 
+// CIP-0045 Phase 1: ∂⟨gKuu, K_uu⟩/∂(unit V, a) for either parity, using forward-mode
+// seeds on (c, a_i, a_j) of the same pair kernel as the value path. Used for odd parity.
+// For plain parity, testCip0045OddWindows checks it against FD and against the
+// hand-derived gradRawFromKuuRidge.
+void CInducingWeightSpace::gradRawFromKuuRidgeSeeded(CMatrix& gRaw, const CMatrix& gKuu) const
+{
+  ridgeFactors(Vtmp, atmp);
+  const unsigned int M = numInducing();
+  const unsigned int Dp = weightDim();
+  BOUNDCHECK(sVec.getRows() == M);
+  CMatrix gV(M, Dp);
+  CMatrix ga(M, 1);
+  gV.zeros();
+  ga.zeros();
+
+  for(unsigned int i = 0; i < M; i++)
+  {
+    const double si = sVec.getVal(i, 0);
+    const double ai = atmp.getVal(i, 0);
+    for(unsigned int j = i; j < M; j++)
+    {
+      double c = 0.0;
+      for(unsigned int k = 0; k < Dp; k++)
+        c += Vtmp.getVal(i, k) * Vtmp.getVal(j, k);
+      if(c > 1.0) c = 1.0;
+      if(c < -1.0) c = -1.0;
+      const double sj = sVec.getVal(j, 0);
+      const double aj = atmp.getVal(j, 0);
+      const double x[5] = {c, si, sj, ai, aj};
+      if(i == j)
+      {
+        // Unit directions pin c ≡ 1, so only the offset seeds contribute. Both
+        // arguments are the same unit, so the total is the sum of the two seeds.
+        ga.addVal(gKuu.getVal(i, i) * (pairKernelSeeded(oddParity, x, kInAi, Dp).d
+                                       + pairKernelSeeded(oddParity, x, kInAj, Dp).d),
+                  i, 0);
+        continue;
+      }
+      const double gsym = gKuu.getVal(i, j) + gKuu.getVal(j, i);
+      ga.addVal(gsym * pairKernelSeeded(oddParity, x, kInAi, Dp).d, i, 0);
+      ga.addVal(gsym * pairKernelSeeded(oddParity, x, kInAj, Dp).d, j, 0);
+      const double coeff = gsym * pairKernelSeeded(oddParity, x, kInC, Dp).d;
+      for(unsigned int k = 0; k < Dp; k++)
+      {
+        gV.addVal(coeff * Vtmp.getVal(j, k), i, k);
+        gV.addVal(coeff * Vtmp.getVal(i, k), j, k);
+      }
+    }
+  }
+
+  // Chain through v = w_dir / ||w_dir||, as in gradRawFromKuuRidge.
+  gRaw.resize(M, Dp + 1);
+  gRaw.zeros();
+  for(unsigned int i = 0; i < M; i++)
+  {
+    double nrm = 0.0;
+    for(unsigned int k = 0; k < Dp; k++)
+    {
+      const double wk = W.getVal(i, k);
+      nrm += wk * wk;
+    }
+    nrm = sqrt(nrm);
+    BOUNDCHECK(nrm > 1e-15);
+    double gdotv = 0.0;
+    for(unsigned int k = 0; k < Dp; k++)
+      gdotv += gV.getVal(i, k) * Vtmp.getVal(i, k);
+    for(unsigned int k = 0; k < Dp; k++)
+    {
+      const double gv = gV.getVal(i, k) - gdotv * Vtmp.getVal(i, k);
+      gRaw.setVal(gv / nrm, i, k);
+    }
+    gRaw.setVal(ga.getVal(i, 0), i, Dp);
+  }
+}
+
 void CInducingWeightSpace::gradRawFromKuuRidge(CMatrix& gRaw, const CMatrix& gKuu) const
 {
+  if(oddParity)
+  {
+    gradRawFromKuuRidgeSeeded(gRaw, gKuu);
+    return;
+  }
   // Analytic ∂⟨gKuu, Kuu⟩ through unit directions / offsets, then chain to raw W.
   // CIP-0032: per-unit s_m (α_i = 1/s_i² - 1/2).
   ridgeFactors(Vtmp, atmp);

@@ -287,6 +287,11 @@ class CInducingWeightSpace : public CInducing
   static void setUntiedSFiniteDifference(bool on);
   static bool untiedSFiniteDifference();
 
+  // CIP-0045 Phase 1: odd-parity windows. Default plain (existing models unchanged).
+  // Odd mode: K_uu[i,j] = ½[K(a_i,a_j) − K(a_i,−a_j)]; K_fu is unchanged. Requires a_m ≠ 0.
+  void setOddParity(bool on) { oddParity = on; }
+  bool oddParityEnabled() const { return oddParity; }
+
  private:
   // gS_m = Σ_ij gKuu(i,j) ∂K_uu(i,j)/∂s_m (untied widths), M×1.
   void kuuUntiedSGradient(CMatrix& gS, const CMatrix& gKuu) const;
@@ -302,6 +307,8 @@ class CInducingWeightSpace : public CInducing
   void gradWFromKuu(CMatrix& gW, const CMatrix& gKuu, const CMatrix& Kuu) const;
   // Analytic ∂⟨gKuu,Kuu⟩/∂(unit V, a); then chain to raw W via normalisation.
   void gradRawFromKuuRidge(CMatrix& gRaw, const CMatrix& gKuu) const;
+  // CIP-0045 Phase 1: same derivative via forward-mode seeds; used when oddParity is set.
+  void gradRawFromKuuRidgeSeeded(CMatrix& gRaw, const CMatrix& gKuu) const;
 
   CMatrix W; // owned; ridge: M×(d+2); isotropic: M×(d+1)
   double s;          // tied / broadcast mirror (CIP-0028)
@@ -309,6 +316,7 @@ class CInducingWeightSpace : public CInducing
   bool learnS;
   bool untiedS;      // false ⇒ treat as one shared s (default)
   bool ridge;
+  bool oddParity;    // CIP-0045 Phase 1: K_uu uses the odd part of each window (K_fu unchanged)
   mutable double gScache;
   mutable CMatrix gSvec; // M×1 when untied learnS
   mutable CMatrix Kfu;

@@ -53,4 +53,4 @@ Findings:
 - GPy's EP mean gradient is correct (unlike `VarDTC`): the reported gradients equal finite differences of its own marginal.
 - A zero mean gives bit-identical log marginals, predictions and gradients for EP and Laplace.
 - Setting a mean on a non-Gaussian model needs EP or Laplace on first (otherwise the mean would be ignored, so we refuse); turning EP off under such a mean is refused too.
-- Block Laplace (likelihood block size > 1, for example softmax) is refused with a typed error; the block Newton solve is not extended yet. Block EP is supported because the engine takes N x K prior means.
+- Block Laplace (likelihood block size > 1, for example softmax) is supported: `runBlock` takes N x b prior means, the stacked system works on g = f - m0, and dL/dm0 = a + (I + W K)^-1 s, which equals the existing `u` vector. It is verified against finite differences and zero-mean bit-identity; there is no GPy reference because GPy asserts on Laplace with a mean. Block EP is supported because the engine takes N x K prior means.

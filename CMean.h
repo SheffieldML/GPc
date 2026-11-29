@@ -233,6 +233,8 @@ class CLinearMean : public CMean
   unsigned int getInputDim() const { return q; }
   unsigned int getOutputDim() const { return D; }
   unsigned int getNumParams() const { return q * D; }
+  const CMatrix& weights() const { return A; }
+  void setWeights(const CMatrix& W) { q = W.getRows(); D = W.getCols(); A.deepCopy(W); }
   // GPy flattens A row-major: index = i * D + j.
   double getParam(unsigned int k) const { BOUNDCHECK(k < q * D); return A.getVal(k / D, k % D); }
   void setParam(double val, unsigned int k) { BOUNDCHECK(k < q * D); A.setVal(val, k / D, k % D); }

@@ -147,7 +147,7 @@ CDeepGp::~CDeepGp() {}
 
 void CDeepGp::rebuildLayers(double beta)
 {
-  meanP.resize(numLayers);
+  meanMaps.resize(numLayers);
   Zstore.resize(numLayers);
   hiddenY.resize(numLayers);
   layerX.resize(numLayers);
@@ -179,7 +179,7 @@ void CDeepGp::rebuildLayers(double beta)
     else
     {
       layerX[ell].resize(nData, layerDims[ell]);
-      layerX[ell].gemm(layerX[ell - 1], meanP[ell - 1], 1.0, 0.0, "n", "n");
+      pushMean(ell - 1, layerX[ell - 1], layerX[ell]);
     }
     layers[ell].reset(new CSvgp(pkerns[ell], &layerX[ell], pY, Zstore[ell], beta, verbosity));
     layers[ell]->setQParamMode(CSvgp::QModeCholesky);
@@ -235,12 +235,12 @@ void CDeepGp::setMeanMap(unsigned int ell, const CMatrix& W)
     throw ndlexceptions::Error("CDeepGp::setMeanMap: weight must be "
                                + std::to_string(layerDims[ell]) + " x "
                                + std::to_string(layerDims[ell + 1]));
-  meanP[ell].deepCopy(W);
+  meanMaps[ell].setWeights(W);
   // Layer inputs are X pushed through the maps, so every later layer changes.
   for(unsigned int l = 1; l < numLayers; l++)
   {
     layerX[l].resize(nData, layerDims[l]);
-    layerX[l].gemm(layerX[l - 1], meanP[l - 1], 1.0, 0.0, "n", "n");
+    pushMean(l - 1, layerX[l - 1], layerX[l]);
     layers[l]->updateKernelMatrices();
   }
 }
@@ -251,17 +251,21 @@ void CDeepGp::initMeanMaps()
   {
     const unsigned int Din = layerDims[ell];
     const unsigned int Dout = layerDims[ell + 1];
-    meanP[ell].resize(Din, Dout);
-    meanP[ell].zeros();
+    CMatrix P(Din, Dout);
+    P.zeros();
     if(ell + 1 == numLayers)
+    {
+      meanMaps[ell].setWeights(P);
       continue;
+    }
     if(ell == 0 && Din != Dout)
-      pcaTop(X, Dout, meanP[ell]);
+      pcaTop(X, Dout, P);
     else if(Din == Dout)
-      meanP[ell].addDiag(1.0);
+      P.addDiag(1.0);
     else
       throw ndlexceptions::Error(
           "CDeepGp: non-square mean map only supported on first layer (PCA)");
+    meanMaps[ell].setWeights(P);
   }
 }
 
@@ -286,7 +290,7 @@ void CDeepGp::initInducing()
     if(ell + 1 < numLayers)
     {
       CMatrix Hnext(nData, Dout);
-      Hnext.gemm(H, meanP[ell], 1.0, 0.0, "n", "n");
+      pushMean(ell, H, Hnext);
       H.deepCopy(Hnext);
     }
   }
@@ -587,7 +591,7 @@ double CDeepGp::objectiveGradBatch(const vector<unsigned int>& batch, CMatrix& g
             epss[ell].setVal(epsAll.getVal(idx, 0), b, j);
           }
       CMatrix Hnext(B, Dout);
-      Hnext.gemm(Hs[ell], meanP[ell], 1.0, 0.0, "n", "n");
+      pushMean(ell, Hs[ell], Hnext);
       for(unsigned int b = 0; b < B; b++)
         for(unsigned int j = 0; j < Dout; j++)
           {
@@ -634,7 +638,7 @@ double CDeepGp::objectiveGradBatch(const vector<unsigned int>& batch, CMatrix& g
       if(ell > 0)
       {
         CMatrix gHprev(B, layerDims[ell]);
-        gHprev.gemm(gH, meanP[ell], 1.0, 0.0, "n", "t");
+        meanMaps[ell].gradX(gHprev, gH, Hs[ell]);
         for(unsigned int b = 0; b < B; b++)
           for(unsigned int d = 0; d < layerDims[ell]; d++)
             gHprev.setVal(gHprev.getVal(b, d) + gXH.getVal(b, d), b, d);
@@ -688,7 +692,7 @@ void CDeepGp::forwardSample(const CMatrix& Xin, const CMatrix& epsFlat,
     CMatrix mu, var;
     layers[ell]->marginalsAt(Hs[ell], mu, var);
     CMatrix Hnext(B, Dout);
-    Hnext.gemm(Hs[ell], meanP[ell], 1.0, 0.0, "n", "n");
+    pushMean(ell, Hs[ell], Hnext);
     for(unsigned int b = 0; b < B; b++)
       for(unsigned int j = 0; j < Dout; j++)
       {
@@ -718,7 +722,7 @@ void CDeepGp::forwardPriorDraw(const CMatrix& Xin,
     CMatrix f;
     layers[ell]->applyWhitenedAt(H, vs[ell], f);
     CMatrix Hnext(B, Dout);
-    Hnext.gemm(H, meanP[ell], 1.0, 0.0, "n", "n");
+    pushMean(ell, H, Hnext);
     for(unsigned int b = 0; b < B; b++)
       for(unsigned int j = 0; j < Dout; j++)
         Hnext.setVal(Hnext.getVal(b, j) + f.getVal(b, j), b, j);
@@ -750,7 +754,7 @@ void CDeepGp::predictMeanVar(const CMatrix& Xstar, CMatrix& mu, CMatrix& var,
       CMatrix m, v;
       layers[ell]->marginalsAt(H, m, v);
       CMatrix Hnext(H.getRows(), layerDims[ell + 1]);
-      Hnext.gemm(H, meanP[ell], 1.0, 0.0, "n", "n");
+      pushMean(ell, H, Hnext);
       for(unsigned int i = 0; i < Hnext.getRows(); i++)
         for(unsigned int j = 0; j < Hnext.getCols(); j++)
           Hnext.setVal(Hnext.getVal(i, j) + m.getVal(i, j), i, j);
@@ -793,7 +797,7 @@ void CDeepGp::predictMeanVar(const CMatrix& Xstar, CMatrix& mu, CMatrix& var,
       CMatrix m, v;
       layers[ell]->marginalsAt(H, m, v);
       CMatrix Hnext(Ns, Dh);
-      Hnext.gemm(H, meanP[ell], 1.0, 0.0, "n", "n");
+      pushMean(ell, H, Hnext);
       for(unsigned int b = 0; b < Ns; b++)
         for(unsigned int j = 0; j < Dh; j++)
         {
@@ -986,7 +990,7 @@ void CDeepGp::writeParamsToStream(ostream& os) const
   Y.toStream(os);
   for(unsigned int ell = 0; ell < numLayers; ell++)
   {
-    meanP[ell].toStream(os);
+    meanMaps[ell].weights().toStream(os);
     pkerns[ell]->toStream(os);
     CMatrix pe;
     layers[ell]->getStochasticParams(pe);
@@ -1083,7 +1087,7 @@ void CDeepGp::readParamsFromStream(istream& is)
     adoptLikelihood(std::move(loadedLikelihood));  // before parameters: it changes the free set
   for(unsigned int ell = 0; ell < numLayers; ell++)
   {
-    meanP[ell].deepCopy(savedMeanP[ell]);
+    meanMaps[ell].setWeights(savedMeanP[ell]);
     if(hermiteLoaded[ell])
       layers[ell]->setInducing(hermiteLoaded[ell].release()); // stored V, ks
     else if(inducingTypes[ell] != "points")

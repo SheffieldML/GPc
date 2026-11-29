@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import re
 import sys
 from pathlib import Path
 
@@ -62,6 +63,26 @@ MAX_PRE = 200
 
 CASES = ("synth_4d_clean", "synth_4d_planted_dups")
 ARMS = ("no_move", "grow_struct", "grow_random")
+ANGLE_ARMS = ("grow_angle30", "grow_angle60", "grow_angle90")
+COLLAPSE_OVERLAP = p.COLLAPSE_OVERLAP
+KAPPA_MAX = p.KAPPA_MAX
+
+# Dimension and starting-size sweep (dimensionality check). Names "synth_d{D}_M{M}_clean"
+# use make_synth(D, seed) with M starting windows. Patched onto table1_baseline.make_case
+# so the phase2 and phase3 plumbing is unchanged (and it also applies in --one subprocesses).
+_SYNTH_RE = re.compile(r"synth_d(\d+)_M(\d+)_clean$")
+_orig_make_case = t1.make_case
+
+
+def _make_case_any(name: str, seed: int):
+    m = _SYNTH_RE.match(name)
+    if m is None:
+        return _orig_make_case(name, seed)
+    D, M = int(m.group(1)), int(m.group(2))
+    return M, t1._t1.make_synth(D, seed)
+
+
+t1.make_case = _make_case_any
 
 
 def construct(case: str, seed: int, M: int):
@@ -119,10 +140,28 @@ def grow_model(old, case: str, seed: int, arm: str, rng: np.random.Generator):
     w = max(range(M), key=lambda k: (s[k], -k))  # widest unit
     dir_w = W[w, :d1].copy()
     a_w = float(W[w, -1])
-    if arm == "grow_struct":
+    split_w = arm == "grow_struct" or arm.startswith("grow_angle")
+    if split_w:
         half = float(np.clip(s[w] / np.sqrt(2.0), S_MIN, S_MAX))
         delta = SPLIT_OFFSET * s[w]
-        new_dir, new_a, new_s = dir_w, max(a_w + delta, A_MIN + 1e-6), half
+        if arm == "grow_struct":
+            # Same direction for both halves (the original split).
+            w_dir = dir_w
+            new_dir = dir_w
+        else:
+            # Symmetry-broken split: rotate the parent direction by +theta and -theta within
+            # the plane spanned by the parent ridge direction v and a random unit u ⊥ v.
+            theta = np.deg2rad(float(arm[len("grow_angle"):]))
+            norms = np.linalg.norm(W[:, :d1], axis=1)
+            v = dir_w / np.linalg.norm(dir_w)
+            u = rng.normal(size=d1)
+            u -= (u @ v) * v
+            u /= np.linalg.norm(u)
+            scale = float(np.mean(norms))
+            w_dir = (np.cos(theta) * v + np.sin(theta) * u) * scale
+            new_dir = (np.cos(theta) * v - np.sin(theta) * u) * scale
+        new_a = max(a_w + delta, A_MIN + 1e-6)
+        new_s = half
     elif arm == "grow_random":
         norms = np.linalg.norm(W[:, :d1], axis=1)
         u = rng.normal(size=d1)
@@ -142,11 +181,11 @@ def grow_model(old, case: str, seed: int, arm: str, rng: np.random.Generator):
     assert len(v_new) - dd * (M + 1) - (M + 1) == len(tail_old)
     v_new[dd * (M + 1) + (M + 1):] = tail_old
     new.set_opt_params(v_new)
-    if arm == "grow_struct":
-        new.set_window_unit(w, dir_w, max(a_w - delta, A_MIN + 1e-6), half)
+    if split_w:
+        new.set_window_unit(w, w_dir, max(a_w - delta, A_MIN + 1e-6), half)
     # Exact carry-over check on units that are not modified (raw readback).
     Wn = new.inducing_windows()
-    keep = [k for k in range(M) if not (arm == "grow_struct" and k == w)]
+    keep = [k for k in range(M) if not (split_w and k == w)]
     assert np.allclose(Wn[keep], W[keep], atol=1e-12, rtol=0.0)
     return new
 
@@ -164,6 +203,10 @@ def run(case: str, seed: int, rep: int, arm: str):
         row["grew"] = 1
         row["M"] = M + 1
         row["nll_after_grow"] = float(model.objective())
+        rep_g = model.redundancy_report(top_n=3, overlap_thresh=COLLAPSE_OVERLAP,
+                                        cond_thresh=KAPPA_MAX)
+        row["cond_after_grow"] = rep_g["cond"]
+        row["max_overlap_after_grow"] = rep_g["max_overlap"]
     for _ in range(POST_ITERS // CHUNK):
         model.optimize(iters=CHUNK)
     row["final_nll"] = float(model.objective())
@@ -191,7 +234,11 @@ def run_isolated(case: str, seed: int, rep: int, arm: str):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default=str(HERE / "phase3_grow.csv"))
+    ap.add_argument("--out", default=str(HERE / "phase3_angle.csv"))
+    ap.add_argument("--arms", default=",".join(ARMS + ANGLE_ARMS),
+                    help="comma-separated arms (default: all)")
+    ap.add_argument("--cases", default=",".join(CASES), help="comma-separated cases")
+    ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--one", nargs=4, metavar=("CASE", "SEED", "REP", "ARM"),
                     help="internal: run a single arm and print its row as JSON")
     args = ap.parse_args()
@@ -203,43 +250,56 @@ def main():
                           for k, v in row.items()}))
         return
 
-    rows = []
-    for case in CASES:
-        for seed in SEEDS:
-            for rep in range(REPS):
-                for arm in ARMS:
-                    rows.append(run_isolated(case, seed, rep, arm))
+    from concurrent.futures import ThreadPoolExecutor
+
+    arms = args.arms.split(",")
+    cases = args.cases.split(",")
+    jobs = [(case, seed, rep, arm) for case in cases for seed in SEEDS
+            for rep in range(REPS) for arm in arms]
+    with ThreadPoolExecutor(max_workers=args.workers) as ex:
+        rows = list(ex.map(lambda j: run_isolated(*j), jobs))
     fields = ["case", "seed", "rep", "arm", "M", "grew", "t_grow", "pinned_at_check",
-              "improvement_at_check", "max_s_at_check", "nll_after_grow", "final_nll"]
+              "improvement_at_check", "max_s_at_check", "nll_after_grow", "final_nll",
+              "cond_after_grow", "max_overlap_after_grow"]
     with open(args.out, "w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore")
         w.writeheader()
         w.writerows(rows)
     print(f"wrote {len(rows)} rows to {args.out}")
 
-    fin = {(r["case"], r["arm"], r["seed"], r["rep"]): r for r in rows}
-    gate_ok = True
-    print(f"{'case':<22}{'seed':>5}{'grew/trig':>11}{'struct-random median':>22}"
-          f"{'better':>8}{'struct-no_move':>17}")
-    for case in CASES:
-        seeds_pass = 0
-        for seed in SEEDS:
-            reps = range(REPS)
-            trig = sum(fin[(case, "grow_struct", seed, k)]["grew"] for k in reps)
-            d = np.array([fin[(case, "grow_struct", seed, k)]["final_nll"]
-                          - fin[(case, "grow_random", seed, k)]["final_nll"] for k in reps])
-            dn = np.array([fin[(case, "grow_struct", seed, k)]["final_nll"]
-                           - fin[(case, "no_move", seed, k)]["final_nll"] for k in reps])
-            med = float(np.median(d))
-            if med < -1.0:
-                seeds_pass += 1
-            print(f"{case:<22}{seed:>5}{f'{trig}/{REPS}':>11}{med:>+22.2f}"
-                  f"{int(np.sum(d < 0)):>5}/{REPS}{float(np.median(dn)):>+17.2f}")
-        ok = seeds_pass >= 2
-        gate_ok = gate_ok and ok
-        print(f"  {case}: seeds with grow_struct beating grow_random by > 1 nat: "
-              f"{seeds_pass}/3 -> {'pass' if ok else 'fail'}")
-    print(f"Phase 3 gate (both cases): {'pass' if gate_ok else 'fail'}")
+    fin = {(r["case"], r["arm"], r["seed"], int(r["rep"])): r for r in rows}
+    split_arms = [a for a in arms if a.startswith("grow_struct") or a.startswith("grow_angle")]
+    for case in cases:
+        trig = {s: sum(fin[(case, split_arms[0] if split_arms else "no_move", s, k)]["grew"]
+                       for k in range(REPS)) for s in SEEDS}
+        print(f"{case}: trigger fired in {trig} of {REPS} replicates per seed")
+    print("gate per split arm: median paired (arm minus grow_random) per seed, and")
+    print("replicates where the arm is better; pass needs median < -1 on >= 2 of 3 seeds.")
+    print(f"{'case':<22}{'arm':<14}{'seed':>5}{'median vs random':>18}{'better':>9}"
+          f"{'median vs no_move':>19}{'cond after':>12}{'maxov after':>13}")
+    for arm in split_arms:
+        gate_ok = True
+        for case in cases:
+            seeds_pass = 0
+            for seed in SEEDS:
+                reps = range(REPS)
+                d = np.array([fin[(case, arm, seed, k)]["final_nll"]
+                              - fin[(case, "grow_random", seed, k)]["final_nll"] for k in reps])
+                dn = np.array([fin[(case, arm, seed, k)]["final_nll"]
+                               - fin[(case, "no_move", seed, k)]["final_nll"] for k in reps])
+                cond = np.median([float(fin[(case, arm, seed, k)]["cond_after_grow"]) for k in reps])
+                mov = np.median([float(fin[(case, arm, seed, k)]["max_overlap_after_grow"]) for k in reps])
+                med = float(np.median(d))
+                if med < -1.0:
+                    seeds_pass += 1
+                print(f"{case:<22}{arm:<14}{seed:>5}{med:>+18.2f}"
+                      f"{int(np.sum(d < 0)):>6}/{REPS}{float(np.median(dn)):>+19.2f}"
+                      f"{cond:>12.3g}{mov:>13.3f}")
+            ok = seeds_pass >= 2
+            gate_ok = gate_ok and ok
+            print(f"  {arm} on {case}: {seeds_pass}/3 seeds beat grow_random by > 1 nat "
+                  f"-> {'pass' if ok else 'fail'}")
+        print(f"Phase 3 gate for {arm} (both cases): {'pass' if gate_ok else 'fail'}\n")
 
 
 if __name__ == "__main__":

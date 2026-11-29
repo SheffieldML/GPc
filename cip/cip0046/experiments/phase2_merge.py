@@ -136,6 +136,16 @@ def apply_move(model, arm: str, rep: dict, rng: np.random.Generator) -> bool:
         new_s = float(np.clip(np.median(s[others]), S_MIN, S_MAX))
         model.set_window_unit(c, direction, max(float(W[c, -1]), A_MIN + 1e-6), new_s)
         return True
+    if arm == "merge_random":
+        # Merge then add a unit at random: the colliding unit is removed and one new unit with
+        # a uniformly random direction (no coverage selection) takes its place.
+        U = W[others, :d1]
+        norms = np.linalg.norm(U, axis=1)
+        u = rng.normal(size=d1)
+        direction = u / np.linalg.norm(u) * float(np.mean(norms))
+        new_s = float(np.clip(np.median(s[others]), S_MIN, S_MAX))
+        model.set_window_unit(c, direction, max(float(W[c, -1]), A_MIN + 1e-6), new_s)
+        return True
     if arm == "merge_split":
         w = max(others, key=lambda k: (s[k], -k))  # widest remaining unit
         half = float(np.clip(s[w] / np.sqrt(2.0), S_MIN, S_MAX))

@@ -46,3 +46,5 @@ Phase 5 implemented (pending review). `SparseGPRegression`/`DeepGP` accept `indu
 Closed 2026-11-26 after phase 6 made W3 reachable from Python (PR #156).
 
 Found and fixed during this phase: `ndlutil::randn` keeps a Box-Muller spare across `init_genrand`, so the Hermite layout depended on how many normals had been drawn earlier in the process (same seed, different layout). Added `ndlutil::resetRandn()` and call it in `CInducingHermite::makeLayout`; regression in `testDeterminism`. Layouts built by earlier phase tests changed accordingly; all gates still pass.
+
+Follow-up (2026-11-29, CIP-0046): the fix was incomplete. The weight-space layout (`CInducing.cpp`, `makeLayout` after `init_genrand`) had the same dependence, and the Hermite-only call left every other `init_genrand` site exposed. `ndlutil::init_genrand` now calls `resetRandn()` itself, so each seeded stream is reproducible regardless of earlier `randn()` calls. This changes seeded results in any process that builds more than one model (e.g. other CIPs' numerical baselines); the Python suite passes (199 passed, 2 skipped), but any cited numbers from multi-model runs should be regenerated.

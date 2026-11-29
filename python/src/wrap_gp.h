@@ -145,7 +145,8 @@ public:
       unsigned int arccos_order = 0,
       bool learn_window_width = false,
       bool learn_window_widths = false,
-      const std::string& sparse_linalg = "lq");
+      const std::string& sparse_linalg = "lq",
+      bool odd_parity = false);
 
   std::vector<std::string> hermite_warnings() const
   {
@@ -184,6 +185,7 @@ public:
   bool inducing_fixed() const { return inducingFixed; }
   bool learn_window_width() const { return learnWindowWidth && !learnWindowWidths; }
   bool learn_window_widths() const { return learnWindowWidths; }
+  bool odd_parity() const { return oddParity; }
   double window_width() const;
   py::array_t<double> window_widths() const;
   py::array_t<double> inducing_inputs() const;
@@ -199,6 +201,7 @@ private:
   bool inducingFixed;
   bool learnWindowWidth;
   bool learnWindowWidths;
+  bool oddParity;
   std::unique_ptr<CCmpndKern> kern;
   std::unique_ptr<CGaussianNoise> noise;
   std::unique_ptr<CGp> model;

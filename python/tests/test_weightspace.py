@@ -62,3 +62,25 @@ def test_unknown_inducing_raises():
     X, Y, Z = _toy()
     with pytest.raises(gpc.GpcError, match="inducing"):
         gpc.SparseGPRegression(X, Y, Z, inducing="greens")
+
+
+def test_odd_parity_weightspace():
+    X, Y, Z = _toy()
+    m_plain = gpc.SparseGPRegression(
+        X, Y, Z, kernel="mlp", inducing="weightspace", window_width=0.55
+    )
+    m_odd = gpc.SparseGPRegression(
+        X, Y, Z, kernel="mlp", inducing="weightspace", window_width=0.55,
+        odd_parity=True, learn_window_widths=True,
+    )
+    assert m_plain.odd_parity is False
+    assert m_odd.odd_parity is True
+    before = m_odd.objective()
+    assert np.isfinite(before)
+    m_odd.optimize(iters=30)
+    after = m_odd.objective()
+    assert np.isfinite(after) and after <= before + 1e-6
+    mu, var = m_odd.predict(X)
+    assert mu.shape == Y.shape and np.all(var >= 0.0)
+    with pytest.raises(gpc.GpcError, match="weightspace"):
+        gpc.SparseGPRegression(X, Y, Z, kernel="rbf", inducing="points", odd_parity=True)

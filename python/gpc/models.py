@@ -170,6 +170,7 @@ class SparseGPRegression(_SparseGPRegression):
         learn_window_width: bool = False,
         learn_window_widths: bool = False,
         sparse_linalg: str = "lq",
+        odd_parity: bool = False,
     ) -> None:
         spec = kern_mod.normalize_kernel_arg(kernel)
         super().__init__(
@@ -186,6 +187,7 @@ class SparseGPRegression(_SparseGPRegression):
             learn_window_width=learn_window_width,
             learn_window_widths=learn_window_widths,
             sparse_linalg=sparse_linalg,
+            odd_parity=odd_parity,
         )
         _emit_hermite_warnings(self)
 

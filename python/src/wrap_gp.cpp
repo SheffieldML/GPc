@@ -1227,14 +1227,16 @@ PySparseGPRegression::PySparseGPRegression(
     unsigned int arccos_order,
     bool learn_window_width,
     bool learn_window_widths,
-    const std::string& sparse_linalg)
+    const std::string& sparse_linalg,
+    bool odd_parity)
     : X(matrixFromNumpy(Xin)),
       Y(matrixFromNumpy(Yin)),
       Z(matrixFromNumpy(Zin)),
       approxType("dtcvar"),
       inducingFixed(false),
       learnWindowWidth(learn_window_width),
-      learnWindowWidths(learn_window_widths)
+      learnWindowWidths(learn_window_widths),
+      oddParity(odd_parity)
 {
   checkXY(X, Y);
   if(arccos_order > 1)
@@ -1370,6 +1372,13 @@ PySparseGPRegression::PySparseGPRegression(
     CInducing* pInd = model->getInducing();
     if(pInd == 0)
       throw ndlexceptions::Error("weight-space inducing object missing after setInducingType");
+    if(oddParity)
+    {
+      CInducingWeightSpace* pWs = dynamic_cast<CInducingWeightSpace*>(pInd);
+      if(pWs == 0)
+        throw ndlexceptions::Error("odd_parity requires weight-space inducing.");
+      pWs->setOddParity(true);
+    }
 
     // CIP-0032: window_width may be a scalar or length-M vector.
     bool haveVectorS = false;
@@ -1436,6 +1445,10 @@ PySparseGPRegression::PySparseGPRegression(
   else if(hermite)
   {
     model->setInducingType("hermite"); // E1 / E2 / E4 / E5 raised in C++ before any change
+  }
+  else if(oddParity)
+  {
+    throw ndlexceptions::Error("odd_parity=True is only supported with inducing='weightspace'.");
   }
   else if(learnWindowWidth || learnWindowWidths)
   {
@@ -1752,7 +1765,8 @@ void bind_gp(py::module_& m)
                     unsigned int,
                     bool,
                     bool,
-                    const std::string&>(),
+                    const std::string&,
+                    bool>(),
            py::arg("X"),
            py::arg("Y"),
            py::arg("Z"),
@@ -1766,6 +1780,7 @@ void bind_gp(py::module_& m)
            py::arg("learn_window_width") = false,
            py::arg("learn_window_widths") = false,
            py::arg("sparse_linalg") = "lq",
+           py::arg("odd_parity") = false,
            "Construct sparse Gaussian GP with inducing inputs Z.\n\n"
            "approx: 'dtcvar' (default), 'fitc', or 'dtc'.\n"
            "sparse_linalg: 'lq' (default), 'stable', or 'legacy' "
@@ -1855,7 +1870,11 @@ void bind_gp(py::module_& m)
       .def_property_readonly(
           "window_widths",
           &PySparseGPRegression::window_widths,
-          "Per-unit weight-space window widths as a length-M array (CIP-0032).");
+          "Per-unit weight-space window widths as a length-M array (CIP-0032).")
+      .def_property_readonly(
+          "odd_parity",
+          &PySparseGPRegression::odd_parity,
+          "True if odd-parity weight-space windows are enabled (CIP-0045).");
   defineSampling(clsSparse);
 
   m.def(

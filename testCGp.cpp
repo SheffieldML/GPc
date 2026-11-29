@@ -3927,11 +3927,13 @@ int testCip0045OddWindows()
         for(unsigned int m = 0; m < M; m++)
           for(unsigned int k = 0; k < d + 2; k++)
           {
+            const bool isOddOffset = (parity == 1 && k == d + 1);
             const double w = Wc.getVal(m, k);
-            const double h = 1e-6 * max(1.0, fabs(w));
+            const double u = isOddOffset ? CInducingWeightSpace::oddOffsetToUnconstrained(w) : w;
+            const double h = 1e-6 * max(1.0, fabs(u));
             CMatrix Wp(Wc), Wm(Wc);
-            Wp.setVal(w + h, m, k);
-            Wm.setVal(w - h, m, k);
+            Wp.setVal(isOddOffset ? CInducingWeightSpace::oddOffsetFromUnconstrained(u + h) : (u + h), m, k);
+            Wm.setVal(isOddOffset ? CInducingWeightSpace::oddOffsetFromUnconstrained(u - h) : (u - h), m, k);
             ind.setCentres(Wp);
             const double Lp = objective(ind, G, Kb);
             ind.setCentres(Wm);
@@ -4020,6 +4022,36 @@ int testCip0045OddWindows()
         }
       }
     }
+  }
+
+  // (e) a_m guard in odd mode: reject a_m < oddOffsetMin(), and unconstrained u -> -inf
+  // stays strictly above the floor so K_uu never loses a row.
+  {
+    const unsigned int M = 4, d = 1;
+    CMatrix W(M, d + 2);
+    const double s0 = CInducingWeightSpace::makeRidgeInit(W, M, d);
+    CMatrix Wzero(W);
+    Wzero.setVal(0.0, 0, d + 1);
+    CInducingWeightSpace bad(Wzero, s0, true, true);
+    bool threwEnable = false;
+    try { bad.setOddParity(true); }
+    catch(const ndlexceptions::Error&) { threwEnable = true; }
+    fail += failTrue(threwEnable, "setOddParity(true) rejects a_m = 0");
+
+    CInducingWeightSpace ok(W, s0, true, true);
+    ok.setOddParity(true);
+    bool threwSet = false;
+    try { ok.setCentres(Wzero); }
+    catch(const ndlexceptions::Error&) { threwSet = true; }
+    fail += failTrue(threwSet, "setCentres in odd mode rejects a_m = 0");
+
+    CMatrix p(1, ok.getNumParams());
+    ok.getParams(p, 0);
+    // Drive the first offset's unconstrained coordinate far negative.
+    p.setVal(-50.0, 0, (d + 1) * M);
+    ok.setParams(p, 0);
+    fail += failTrue(ok.centres().getVal(0, d + 1) >= CInducingWeightSpace::oddOffsetMin(),
+                     "odd offset transform keeps a_m >= oddOffsetMin() for u = -50");
   }
   return fail;
 }

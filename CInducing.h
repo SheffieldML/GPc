@@ -288,8 +288,15 @@ class CInducingWeightSpace : public CInducing
   static bool untiedSFiniteDifference();
 
   // CIP-0045 Phase 1: odd-parity windows. Default plain (existing models unchanged).
-  // Odd mode: K_uu[i,j] = ½[K(a_i,a_j) − K(a_i,−a_j)]; K_fu is unchanged. Requires a_m ≠ 0.
-  void setOddParity(bool on) { oddParity = on; }
+  // Odd mode: K_uu[i,j] = ½[K(a_i,a_j) − K(a_i,−a_j)]; K_fu is unchanged.
+  // Offsets are guarded above oddOffsetMin() (a_m = a_min + softplus(u_m) in opt coords)
+  // so optimisation cannot drive a_m through zero where ψ ≡ 0.
+  static double oddOffsetMin() { return 0.05; }
+  static void validateOddOffset(double aIn);
+  static double oddOffsetFromUnconstrained(double u);
+  static double oddOffsetToUnconstrained(double aIn);
+  static double oddOffsetDaDu(double aIn);
+  void setOddParity(bool on);
   bool oddParityEnabled() const { return oddParity; }
 
  private:

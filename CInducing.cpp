@@ -667,6 +667,67 @@ double CInducingWeightSpace::windowWidthDsDu(double sIn)
   return span * z * (1.0 - z);
 }
 
+void CInducingWeightSpace::validateOddOffset(double aIn)
+{
+  if(!(aIn >= oddOffsetMin()))
+  {
+    ostringstream msg;
+    msg << "CInducingWeightSpace odd-parity offset must be >= "
+        << oddOffsetMin() << " (got " << aIn
+        << "). At a=0 the odd window vanishes identically.";
+    throw ndlexceptions::Error(msg.str());
+  }
+}
+
+double CInducingWeightSpace::oddOffsetFromUnconstrained(double u)
+{
+  double sp;
+  if(u > 30.0)
+    sp = u;
+  else if(u < -30.0)
+    sp = exp(u);
+  else
+    sp = log(1.0 + exp(u));
+  if(sp < 1e-12)
+    sp = 1e-12;
+  return oddOffsetMin() + sp;
+}
+
+double CInducingWeightSpace::oddOffsetToUnconstrained(double aIn)
+{
+  validateOddOffset(aIn);
+  double delta = aIn - oddOffsetMin();
+  if(delta < 1e-12)
+    delta = 1e-12;
+  if(delta > 30.0)
+    return delta;
+  return log(expm1(delta));
+}
+
+double CInducingWeightSpace::oddOffsetDaDu(double aIn)
+{
+  double delta = aIn - oddOffsetMin();
+  if(delta < 0.0)
+    delta = 0.0;
+  if(delta > 30.0)
+    return 1.0;
+  return -expm1(-delta);
+}
+
+void CInducingWeightSpace::setOddParity(bool on)
+{
+  if(on)
+  {
+    if(!ridge)
+      throw ndlexceptions::Error(
+          "CInducingWeightSpace odd-parity mode requires ridge windows.");
+    const unsigned int Dp = weightDim();
+    for(unsigned int i = 0; i < numInducing(); i++)
+      validateOddOffset(W.getVal(i, Dp));
+  }
+  oddParity = on;
+}
+
 void CInducingWeightSpace::syncSVecFromScalar()
 {
   const unsigned int M = W.getRows();
@@ -1501,6 +1562,8 @@ void CInducingWeightSpace::gradFromKuuKuf(CMatrix& gKernParams, CMatrix& gZ, CMa
         gZ.addVal(gv / nrm, i, k);
       }
       gZ.addVal(ga.getVal(i, 0), i, Dp);
+      if(oddParity)
+        gZ.setVal(gZ.getVal(i, Dp) * oddOffsetDaDu(W.getVal(i, Dp)), i, Dp);
     }
   }
   else
@@ -1662,11 +1725,14 @@ unsigned int CInducingWeightSpace::getNumParams() const
 void CInducingWeightSpace::getParams(CMatrix& param, unsigned int offset) const
 {
   unsigned int counter = offset;
+  const unsigned int offsetCol = ridge ? weightDim() : domainDim();
   for(unsigned int j = 0; j < domainDim(); j++)
   {
+    const bool transformOffset = (oddParity && ridge && j == offsetCol);
     for(unsigned int i = 0; i < numInducing(); i++)
     {
-      param.setVal(W.getVal(i, j), counter);
+      const double v = W.getVal(i, j);
+      param.setVal(transformOffset ? oddOffsetToUnconstrained(v) : v, counter);
       counter++;
     }
   }
@@ -1693,11 +1759,14 @@ void CInducingWeightSpace::getParams(CMatrix& param, unsigned int offset) const
 void CInducingWeightSpace::setParams(const CMatrix& param, unsigned int offset)
 {
   unsigned int counter = offset;
+  const unsigned int offsetCol = ridge ? weightDim() : domainDim();
   for(unsigned int j = 0; j < domainDim(); j++)
   {
+    const bool transformOffset = (oddParity && ridge && j == offsetCol);
     for(unsigned int i = 0; i < numInducing(); i++)
     {
-      W.setVal(param.getVal(counter), i, j);
+      const double v = param.getVal(counter);
+      W.setVal(transformOffset ? oddOffsetFromUnconstrained(v) : v, i, j);
       counter++;
     }
   }
@@ -1725,6 +1794,12 @@ void CInducingWeightSpace::setCentres(const CMatrix& Z)
 {
   DIMENSIONMATCH(Z.getRows() == W.getRows());
   DIMENSIONMATCH(Z.getCols() == W.getCols());
+  if(oddParity && ridge)
+  {
+    const unsigned int Dp = weightDim();
+    for(unsigned int i = 0; i < Z.getRows(); i++)
+      validateOddOffset(Z.getVal(i, Dp));
+  }
   W.deepCopy(Z);
 }
 

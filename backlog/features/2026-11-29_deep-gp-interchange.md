@@ -44,7 +44,7 @@ gp-scuderia CIP-0008 adds a `models.deep_gp` wire type (inference `vi`, whitened
 ## Related
 
 - CIP: gp-scuderia `cip/cip0008.md` (`deep_gp` wire format and checks)
-- PRs: (to be added)
+- PRs: [GPc #171](https://github.com/SheffieldML/GPc/pull/171)
 - Documentation: `CDeepGp.h`, `CSvgp.h`
 
 ## Progress Updates
@@ -57,4 +57,4 @@ Implemented the deep reader (`CInterchangeDeep`), `CDeepGp::setMeanMap`, the `_g
 
 The full Python suite segfaulted in `test_gplvm_facade.py` on this tree. The cause was stale `python/src/*.o` objects, not these changes. `make -C python clean` and a rebuild fixed it.
 
-Status set to Completed. The GPc PR is still to be opened.
+Status set to Completed. PR opened: [GPc #171](https://github.com/SheffieldML/GPc/pull/171).

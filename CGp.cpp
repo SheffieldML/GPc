@@ -313,6 +313,12 @@ void CGp::laplaceLatentMeanVar(CMatrix& mu, CMatrix& varDiag, const CMatrix& Xin
           varDiag.setVal(vk.getVal(i, a), i, g * bsz + a);
         }
     }
+    if(pmean)
+    {
+      CMatrix mx(nt, D);
+      pmean->compute(mx, Xin);
+      mu.axpy(mx, 1.0);
+    }
     return;
   }
   for(unsigned int k = 0; k < D; k++)
@@ -343,6 +349,12 @@ double CGp::laplaceLogLikelihood() const
   const unsigned int bsz = pnoise->blockSize();
   laplaceLogMarginalCache = 0.0;
   laplaceFhat.resize(n, D);
+  CMatrix muAll;
+  if(pmean && bsz > 1)
+  {
+    muAll.resize(n, D);
+    pmean->compute(muAll, *pX);
+  }
   if(bsz > 1)
   {
     const unsigned int groups = D / bsz;
@@ -354,7 +366,16 @@ double CGp::laplaceLogLikelihood() const
         for(unsigned int a = 0; a < bsz; a++)
           yg.setVal(py->getVal(i, g * bsz + a), i, a);
       laplaceCols[g].setNoise(pnoise);
-      laplaceLogMarginalCache += laplaceCols[g].runBlock(Klap, yg);
+      if(pmean)
+      {
+        CMatrix mg(n, bsz);
+        for(unsigned int i = 0; i < n; i++)
+          for(unsigned int a = 0; a < bsz; a++)
+            mg.setVal(muAll.getVal(i, g * bsz + a), i, a);
+        laplaceLogMarginalCache += laplaceCols[g].runBlock(Klap, yg, &mg);
+      }
+      else
+        laplaceLogMarginalCache += laplaceCols[g].runBlock(Klap, yg);
       for(unsigned int i = 0; i < n; i++)
         for(unsigned int a = 0; a < bsz; a++)
           laplaceFhat.setVal(laplaceCols[g].lastFhat().getVal(i, a), i, g * bsz + a);
@@ -645,6 +666,19 @@ void CGp::_meanGradientWeights(CMatrix& G) const
     const unsigned int n = getNumData();
     const unsigned int D = getOutputDim();
     G.resize(n, D);
+    if(laplaceInference && pnoise->blockSize() > 1)
+    {
+      const unsigned int bsz = pnoise->blockSize();
+      for(unsigned int grp = 0; grp < D / bsz; grp++)
+      {
+        CMatrix blk;
+        laplaceCols[grp].fillDLDm(blk);
+        for(unsigned int a = 0; a < bsz; a++)
+          for(unsigned int i = 0; i < n; i++)
+            G.setVal(blk.getVal(i, a), i, grp * bsz + a);
+      }
+      return;
+    }
     for(unsigned int k = 0; k < D; k++)
     {
       CMatrix col(n, 1);
@@ -708,8 +742,6 @@ void CGp::checkMeanSupportedFor(bool ep, bool laplace, const string& what) const
     throw ndlexceptions::NotImplementedError("Mean function with a sparse approximation and learnt output scales: the sparse scale gradient is not implemented ("+what+")");
   if(isOptimiseX())
     throw ndlexceptions::NotImplementedError("Mean function with optimised inputs (GP-LVM): "+what+why);
-  if(laplace && pnoise!=0 && pnoise->blockSize()>1)
-    throw ndlexceptions::NotImplementedError("Mean function with block Laplace (likelihood block size > 1): "+what+why);
   if(ep || laplace)
     return; // the prior mean enters the EP / Laplace engines directly; any likelihood is allowed
   if(!isSpherical())

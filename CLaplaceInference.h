@@ -37,7 +37,9 @@ class CLaplaceInference
   // (SPD): O((N*blockSize)^3), the straightforward version of Rasmussen & Williams
   // 3.3. Requires an attached noise with CapPointDerivs. fillDLDK then returns
   // dL/dK summed over the latents; lastFhat is N x blockSize.
-  double runBlock(const CMatrix& K, const CMatrix& Y);
+  // Optional prior means m0 (N x blockSize): f ~ N(m0, K) per latent (CIP-0042); after
+  // runBlock fillDLDm returns dL/dm0 as N x blockSize.
+  double runBlock(const CMatrix& K, const CMatrix& Y, const CMatrix* m0OrNull = 0);
   // Latent predictive marginals for a block fit: mu, varDiag are N_* x blockSize.
   void predictiveMeanVarBlock(const CMatrix& KtrainTest,
                               const CMatrix& kss,

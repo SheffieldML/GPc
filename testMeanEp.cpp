@@ -378,22 +378,66 @@ int main()
         gp.setEpInference(false);
       }
       {
-        const unsigned int N = 12, D = 3;
+        // Block Laplace (softmax, b = 3) with a mean: gradients, mode identity, zero mean.
+        const unsigned int N = 18, D = 3;
         CMatrix Xb(N, 1), Yb(N, D);
         Yb.zeros();
         for(unsigned int i = 0; i < N; i++)
         {
-          Xb.setVal(0.3 * i, i, 0);
-          Yb.setVal(1.0, i, i % D);
+          const double x = -2.5 + 5.0 * i / (N - 1.0);
+          Xb.setVal(x, i, 0);
+          Yb.setVal(1.0, i, x < -0.8 ? 0 : (x < 0.9 ? 1 : 2));
         }
         CRbfKern k(Xb);
         CSoftmaxNoise sm(&Yb, D, 16, 3);
         CGp gp(&k, &sm, &Xb, CGp::FTC, 0, 0);
         gp.setLaplaceInference(true);
+        gp.setLaplaceSolver(200, 1e-13);
+        const double L0 = gp.logLikelihood();
         CLinearMean lm(1, D);
-        bool threw = false;
-        try { gp.setMean(lm); } catch(ndlexceptions::NotImplementedError&) { threw = true; }
-        check(threw, "block Laplace with a mean is refused");
+        CMatrix pm(1, lm.getNumParams());
+        const double init[6] = {0.4, -0.3, 0.2, 0.1, -0.2, 0.3};
+        for(unsigned int q = 0; q < pm.getCols(); q++) pm.setVal(init[q % 6], q);
+        lm.setParams(pm);
+        gp.setMean(lm);
+        const double L1 = gp.logLikelihood();
+        check(std::isfinite(L1) && fabs(L1 - L0) > 1e-8, "block Laplace with a mean changes the marginal");
+        CMatrix g(1, gp.getOptNumParams()), p0(1, gp.getOptNumParams());
+        gp.logLikelihoodGradient(g);
+        gp.getOptParams(p0);
+        double worst = 0.0;
+        for(unsigned int q = 0; q < p0.getCols(); q++)
+        {
+          const double h = 1e-5;
+          CMatrix pp(p0), pn(p0);
+          pp.setVal(p0.getVal(q) + h, q);
+          pn.setVal(p0.getVal(q) - h, q);
+          gp.setOptParams(pp);
+          const double Lp = gp.logLikelihood();
+          gp.setOptParams(pn);
+          const double Lm = gp.logLikelihood();
+          gp.setOptParams(p0);
+          const double fd = (Lp - Lm) / (2.0 * h);
+          worst = max(worst, fabs(fd - g.getVal(q)) / (1.0 + fabs(fd)));
+        }
+        cout << "  block Laplace mean max gradient error " << worst << endl;
+        check(worst < 5e-5, "block Laplace gradients (kernel and mean) match finite differences");
+        gp.logLikelihood();
+        CMatrix mu, var;
+        gp.laplaceLatentMeanVar(mu, var, Xb);
+        double dev = 0.0;
+        for(unsigned int i = 0; i < N; i++)
+          for(unsigned int c = 0; c < D; c++)
+            dev = max(dev, fabs(mu.getVal(i, c) - gp.laplaceMode().getVal(i, c)));
+        check(dev < 1e-4, "block Laplace prediction at training inputs reproduces the mode");
+        // Zero mean is bit-identical to no mean.
+        const double Lref = L0;
+        CMatrix z(1, lm.getNumParams());
+        z.zeros();
+        lm.setParams(z);
+        gp.clearMean();
+        gp.setMean(lm);
+        check(gp.logLikelihood() == Lref, "block Laplace zero mean is bit-identical to no mean");
       }
     }
   }

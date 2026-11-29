@@ -65,6 +65,10 @@ bool isMlp(const std::string& t)
 {
   return t == "mlp" || t == "MLP";
 }
+bool isRelu(const std::string& t)
+{
+  return t == "relu" || t == "ReLU" || t == "RELU";
+}
 bool isLin(const std::string& t)
 {
   return t == "lin" || t == "linear" || t == "Linear";
@@ -132,6 +136,15 @@ std::string addPartsLatent(CCmpndKern& kern, const CMatrix& Xmeta, const py::lis
       kern.setByPath("mlp.biasVariance", dictGet(d, "bias_variance", 1.0));
       kern.setByPath("mlp.variance", dictGet(d, "variance", 1.0));
       label << "mlp";
+    }
+    else if(isRelu(type))
+    {
+      CReluKern relu(Xmeta);
+      kern.addKern(&relu);
+      kern.setByPath("relu.weightVariance", dictGet(d, "weight_variance", 1.0));
+      kern.setByPath("relu.biasVariance", dictGet(d, "bias_variance", 1.0));
+      kern.setByPath("relu.variance", dictGet(d, "variance", 1.0));
+      label << "relu";
     }
     else if(isLin(type))
     {
@@ -233,6 +246,23 @@ std::string buildLatentKernel(CCmpndKern& kern,
     }
     return "mlp";
   }
+  if(isRelu(name))
+  {
+    CReluKern relu(Xmeta);
+    kern.addKern(&relu);
+    kern.setByPath("relu.weightVariance", 1.0);
+    kern.setByPath("relu.biasVariance", 1.0);
+    kern.setByPath("relu.variance", 1.0);
+    if(mapStyleDefault)
+    {
+      CBiasKern bias(Xmeta);
+      kern.addKern(&bias);
+      CWhiteKern white(Xmeta);
+      kern.addKern(&white);
+      return "relu+bias+white";
+    }
+    return "relu";
+  }
   if(isLin(name))
   {
     CLinKern lin(Xmeta);
@@ -240,7 +270,7 @@ std::string buildLatentKernel(CCmpndKern& kern,
     return "lin";
   }
   throw ndlexceptions::Error(
-      "GPLVM kernel must be 'rbf', 'rbfard', 'eq'/'ExpQuad', 'mlp', 'lin', "
+      "GPLVM kernel must be 'rbf', 'rbfard', 'eq'/'ExpQuad', 'mlp', 'relu', 'lin', "
       "or a parts list (got '" + name + "').");
 }
 

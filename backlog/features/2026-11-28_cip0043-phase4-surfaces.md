@@ -1,10 +1,10 @@
 ---
 id: "2026-11-28_cip0043-phase4-surfaces"
 title: "CIP-0043 Phase 4: SVI GP-LVM, CLIs, gpc.kern, docs"
-status: "Proposed"
+status: "Completed"
 priority: "Medium"
 created: "2026-11-28"
-last_updated: "2026-11-28"
+last_updated: "2026-11-29"
 category: "features"
 related_cips: ["0043", "0030", "0038"]
 owner: "Neil Lawrence"
@@ -25,10 +25,10 @@ Add ReLU to the SVI Bayesian GP-LVM kernel switch (`bgplvm.cpp`), with a typed r
 
 ## Acceptance Criteria
 
-- [ ] `testSviBayesGplvm` has a ReLU case; the collapsed path raises a typed error.
-- [ ] CLI help and parsing accept `relu` / `reluard`; a smoke run per CLI where one exists.
-- [ ] Python tests beside `python/tests/test_mlp_kernels.py` cover `ReLU`; parameter paths work.
-- [ ] `docs/deepgp.md`, `docs/numerics.md`, `README.md` and `python/README.md` list the kernel.
+- [x] `testSviBayesGplvm` has a ReLU case; the collapsed path raises a typed error.
+- [x] CLI help and parsing accept `relu` / `reluard`; a smoke run per CLI where one exists.
+- [x] Python tests beside `python/tests/test_mlp_kernels.py` cover `ReLU`; parameter paths work.
+- [x] `docs/deepgp.md`, `docs/numerics.md`, `README.md` and `python/README.md` list the kernel.
 
 ## Related
 
@@ -39,3 +39,14 @@ Add ReLU to the SVI Bayesian GP-LVM kernel switch (`bgplvm.cpp`), with a typed r
 ### 2026-11-28
 
 Task created, Proposed (blocked on Phase 3).
+
+### 2026-11-29
+
+Implemented and tested.
+
+- `bgplvm.cpp`: `relu` and `reluard` for `--inference svi` (`-i true` maps `relu` to `reluard`); the collapsed path refuses with the existing "need psi" message. `testSviBayesGplvm` adds relu points, relu weight-space and reluard weight-space (all FD gates, global relative error under 1e-7) and checks that `psi0/1/2` raise `NotImplementedError` naming the kernel and that a collapsed `CBayesGplvm` raises a typed error.
+- `gp`, `gplvm`, `ivm`, `ppa`: `-k relu` (and `reluard`, or `-i true`), with `-w` / `-b` accepted and help text updated. Smoke runs: `gp` (FTC, DTCVAR weight-space and Hermite), `gplvm` (relu, `-i true`), `ivm` (relu, `-i true`), `ppa`, `bgplvm` svi (relu, `-i true`); every run exited 0 and `display` shows `relu.*` (and `inputScale_*` for ARD). The collapsed `bgplvm` run exits with the "need psi" message.
+- Python: `gpc.kern.ReLU(d, ARD=...)`; `kernel='relu'` in `GPRegression`, `SparseGPRegression` (points, weight-space, Hermite), `GPLVM`; parts lists accept `relu`/`reluard`. `tests/test_relu_kernels.py` (10 tests) includes an independent numpy oracle and the 0.5 x arc-cosine order-1 pin. Full Python suite: 208 passed, 2 skipped.
+- Docs: `README.md`, `python/README.md`, `docs/numerics.md`, `python/docs/gpy_side_by_side.md`. `docs/deepgp.md` was updated in Phase 3 (timing rows still outstanding).
+- Found, not fixed (not ReLU-specific): passing a bare Python list of `gpc.kern` objects (for example `kernel=[gpc.kern.MLP(2), gpc.kern.White(2)]`) to `GPRegression` segfaults; the supported form is `a + b`.
+- `BayesianGPLVM(kernel='relu')` in Python builds and then raises `GpcError: psi0 not implemented for kernel type relu` at the first optimise, not at construction.

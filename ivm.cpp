@@ -330,7 +330,7 @@ void CClivm::learn() {
 	if(kernelTypes.size()==0)
 	  exitError("`Weight variance' parameter specification must come after kernel type is specified.");
 	if(kernelTypes[kernelTypes.size()-1]!="poly" 
-	   && kernelTypes[kernelTypes.size()-1]!="mlp")
+	   && kernelTypes[kernelTypes.size()-1]!="mlp" && kernelTypes[kernelTypes.size()-1]!="relu" && kernelTypes[kernelTypes.size()-1]!="reluard")
 	  exitError("`Weight variance' parameter only valid for polynomial and MLP kernel.");
 	weightVariances[weightVariances.size()-1]=getDoubleFromCurrentArgument(); 
       }
@@ -339,7 +339,7 @@ void CClivm::learn() {
 	if(kernelTypes.size()==0)
 	  exitError("`Bias variance' parameter specification must come after kernel type is specified.");
 	if(kernelTypes[kernelTypes.size()-1]!="poly" 
-	   && kernelTypes[kernelTypes.size()-1]!="mlp")
+	   && kernelTypes[kernelTypes.size()-1]!="mlp" && kernelTypes[kernelTypes.size()-1]!="relu" && kernelTypes[kernelTypes.size()-1]!="reluard")
 	  exitError("`Bias variance' parameter only valid for polynomial and MLP kernel.");
 	biasVariances[biasVariances.size()-1]=getDoubleFromCurrentArgument(); 
       }
@@ -592,11 +592,14 @@ void CClivm::learn() {
 	  if(missingData)	
 	kernels[i]->addPrior(prior, 1);// place L1 regulariser on variance for ncnm model.
     }
-    else if(kernelTypes[i] == "mlp") {
-      if(selectInputs[i])
-	kernels.push_back(new CMlpardKern(X));
+    else if(kernelTypes[i] == "mlp" || kernelTypes[i] == "relu" || kernelTypes[i] == "reluard") {
+      if(kernelTypes[i] == "relu" || kernelTypes[i] == "reluard")
+        kernels.push_back((selectInputs[i] || kernelTypes[i] == "reluard")
+                          ? (CKern*)new CReluardKern(X) : (CKern*)new CReluKern(X));
+      else if(selectInputs[i])
+        kernels.push_back(new CMlpardKern(X));
       else
-	kernels.push_back(new CMlpKern(X));
+        kernels.push_back(new CMlpKern(X));
       if(weightVariances[i]!=-1.0)
 	kernels[i]->setParam(weightVariances[i], 0); // set `weight variance' parameter as specified.
       if(biasVariances[i]!=-1.0)
@@ -1296,12 +1299,12 @@ void CClivm::helpInfo()
   }
   else if(command=="kern") {
     cout << endl << "Kernel options:" << endl;
-    helpArgument("-k, --kernel string", "Type of kernel function. CLI learn path: lin, poly, rbf, eq (GPy ExpQuad; prefer -P ExpQuad.lengthscale=…), exp, ratquad, mlp (default lin if none given). CIP-0027: auto-appends White as the IVM softener (probit σ² fixed); Bias is opt-in via -k bias. Additional stream/testKern types (CIP-000C): matern32, matern52, … plus white/ard variants.");
+    helpArgument("-k, --kernel string", "Type of kernel function. CLI learn path: lin, poly, rbf, eq (GPy ExpQuad; prefer -P ExpQuad.lengthscale=…), exp, ratquad, mlp, relu, reluard (default lin if none given). CIP-0027: auto-appends White as the IVM softener (probit σ² fixed); Bias is opt-in via -k bias. Additional stream/testKern types (CIP-000C): matern32, matern52, … plus white/ard variants.");
     helpArgument("-g, --gamma float", "Inverse width parameter in RBF, exponential and rational quadratic kernel.");
     helpArgument("-v, --variance float", "Variance parameter for kernel.");
-    helpArgument("-w, --weight float", "Weight parameter for polynomial and MLP kernel.");
+    helpArgument("-w, --weight float", "Weight parameter for polynomial, MLP and ReLU kernel.");
     helpArgument("-@, --alpha float", "Alpha parameter for the rational quadratic kernel.");
-    helpArgument("-b, --bias float", "Bias parameter for polynomial and MLP kernel.");
+    helpArgument("-b, --bias float", "Bias parameter for polynomial, MLP and ReLU kernel.");
     helpArgument("-d, --degree int", "Degree parameter for polynomial kernel.");
   }    
   else if(command=="test") {

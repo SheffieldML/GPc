@@ -27,6 +27,11 @@ bool isMlpKernelName(const std::string& kernel)
   return kernel == "mlp" || kernel == "MLP";
 }
 
+bool isReluKernelName(const std::string& kernel)
+{
+  return kernel == "relu" || kernel == "ReLU" || kernel == "RELU";
+}
+
 bool isArccosKernelName(const std::string& kernel)
 {
   return kernel == "arccos" || kernel == "arccosine" || kernel == "ArcCosine"
@@ -112,7 +117,8 @@ enum class SignalKind
   Rbf,
   Eq,
   Mlp,
-  ArcCos
+  ArcCos,
+  Relu
 };
 
 SignalKind parseSignalKind(const std::string& kernel)
@@ -125,9 +131,11 @@ SignalKind parseSignalKind(const std::string& kernel)
     return SignalKind::Mlp;
   if(isArccosKernelName(kernel))
     return SignalKind::ArcCos;
+  if(isReluKernelName(kernel))
+    return SignalKind::Relu;
   throw ndlexceptions::Error(
       "Unknown kernel '" + kernel
-      + "'. Use 'rbf', 'eq' / 'ExpQuad', 'mlp', or 'arccos' / 'arccosine'.");
+      + "'. Use 'rbf', 'eq' / 'ExpQuad', 'mlp', 'relu', or 'arccos' / 'arccosine'.");
 }
 
 std::string signalKindLabel(SignalKind kind)
@@ -140,6 +148,8 @@ std::string signalKindLabel(SignalKind kind)
     return "mlp";
   case SignalKind::ArcCos:
     return "arccos";
+  case SignalKind::Relu:
+    return "relu";
   case SignalKind::Rbf:
   default:
     return "rbf";
@@ -180,6 +190,15 @@ void addFtcStyleCompound(CCmpndKern& kern,
     kern.setByPath("mlp.variance", 1.0);
     break;
   }
+  case SignalKind::Relu:
+  {
+    CReluKern relu(X);
+    kern.addKern(&relu);
+    kern.setByPath("relu.weightVariance", 1.0);
+    kern.setByPath("relu.biasVariance", 1.0);
+    kern.setByPath("relu.variance", 1.0);
+    break;
+  }
   case SignalKind::ArcCos:
   {
     CArcCosineKern ac(X);
@@ -218,6 +237,16 @@ void addWeightSpaceCompound(CCmpndKern& kern,
     kern.setByPath("mlp.variance", 1.0);
     break;
   }
+  case SignalKind::Relu:
+  {
+    CReluKern relu(X);
+    kern.addKern(&relu);
+    addOptionalWhite(kern, X);
+    kern.setByPath("relu.weightVariance", 1.0);
+    kern.setByPath("relu.biasVariance", 1.0);
+    kern.setByPath("relu.variance", 1.0);
+    break;
+  }
   case SignalKind::ArcCos:
   {
     CArcCosineKern ac(X);
@@ -229,7 +258,7 @@ void addWeightSpaceCompound(CCmpndKern& kern,
   }
   default:
     throw ndlexceptions::Error(
-        "inducing='weightspace' requires kernel='mlp' or 'arccos' "
+        "inducing='weightspace' requires kernel='mlp', 'relu' or 'arccos' "
         "(CIP-0028; RBF/ExpQuad use point or whitenoise inducing).");
   }
 }
@@ -306,7 +335,7 @@ void applyAtomicParams(CKern& k, const py::dict& d)
     k.setByPath("variance", dictGet(d, "variance", 1.0));
     return;
   }
-  if(isMlpKernelName(type) || isType(type, {"mlpard"}))
+  if(isMlpKernelName(type) || isReluKernelName(type) || isType(type, {"mlpard", "reluard"}))
   {
     k.setByPath("weight_variance", dictGet(d, "weight_variance", 1.0));
     k.setByPath("bias_variance", dictGet(d, "bias_variance", 1.0));
@@ -416,7 +445,7 @@ makeAtomicKernFromPart(const CMatrix& X, const py::dict& d)
   const unsigned int inDim = partInputDim(d, X);
   const bool ard = dictGetBool(d, "ARD", false)
       || isType(type, {"rbfard", "linard", "polyard", "mlpard",
-                       "matern32ard", "matern52ard", "ratquadard"});
+                       "matern32ard", "matern52ard", "ratquadard", "reluard"});
   std::unique_ptr<CKern> k;
   std::string label;
 
@@ -487,6 +516,14 @@ makeAtomicKernFromPart(const CMatrix& X, const py::dict& d)
     else
       k = std::make_unique<CMlpKern>(inDim);
     label = ard ? "mlpard" : "mlp";
+  }
+  else if(isReluKernelName(type) || isType(type, {"reluard"}))
+  {
+    if(ard)
+      k = std::make_unique<CReluardKern>(inDim);
+    else
+      k = std::make_unique<CReluKern>(inDim);
+    label = ard ? "reluard" : "relu";
   }
   else if(isArccosKernelName(type))
   {
@@ -1398,11 +1435,11 @@ PySparseGPRegression::PySparseGPRegression(
     if(hermite)
       throw ndlexceptions::Error(
           "Custom gpc.kern compounds are not supported with inducing='hermite'; "
-          "use kernel='mlp'.");
+          "use kernel='mlp' or 'relu'.");
     if(weightSpace)
       throw ndlexceptions::Error(
           "Custom gpc.kern compounds are not supported with inducing='weightspace'; "
-          "use kernel='mlp' or 'arccos' string names.");
+          "use kernel='mlp', 'relu' or 'arccos' string names.");
     py::list parts = py::reinterpret_borrow<py::list>(kernel);
     kernelType = addPartsCompound(*kern, X, parts);
   }
@@ -1411,9 +1448,9 @@ PySparseGPRegression::PySparseGPRegression(
     const std::string kernelName = py::cast<std::string>(kernel);
     const SignalKind kind = parseSignalKind(kernelName);
     kernelType = signalKindLabel(kind);
-    if(hermite && kind != SignalKind::Mlp)
+    if(hermite && kind != SignalKind::Mlp && kind != SignalKind::Relu)
       throw ndlexceptions::Error(
-          "Hermite inducing (E2): inducing='hermite' requires kernel='mlp', got '" +
+          "Hermite inducing (E2): inducing='hermite' requires kernel='mlp' or 'relu', got '" +
           kernelName + "'.");
     if(weightSpace || hermite)
       addWeightSpaceCompound(*kern, X, kind, arccos_order);
@@ -1729,7 +1766,7 @@ void bind_gp(py::module_& m)
            py::arg("likelihood") = py::str("gaussian"),
            py::arg("inference") = "exact",
            "Construct FTC GP (Gaussian exact, or CIP-003A likelihood + Laplace).\n\n"
-           "kernel: string name ('rbf', 'eq'/'ExpQuad', 'mlp', 'arccos') builds the\n"
+           "kernel: string name ('rbf', 'eq'/'ExpQuad', 'mlp', 'relu', 'arccos') builds the\n"
            "CIP-0027 signal-only compound (noise is likelihood.variance), or a parts\n"
            "list from gpc.kern compounds.\n"
            "likelihood: 'gaussian' (default) or a CIP-003A family / gpc.likelihoods object.\n"

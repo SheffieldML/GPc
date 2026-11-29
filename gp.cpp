@@ -228,7 +228,7 @@ void CClgp::learn()
         if(kernelTypes.size()==0)
           exitError("`Weight variance' parameter specification must come after covariance function type is specified.");
         if(kernelTypes[kernelTypes.size()-1]!="poly" 
-           && kernelTypes[kernelTypes.size()-1]!="mlp")
+           && kernelTypes[kernelTypes.size()-1]!="mlp" && kernelTypes[kernelTypes.size()-1]!="relu" && kernelTypes[kernelTypes.size()-1]!="reluard")
           exitError("`Weight variance' parameter only valid for polynomial and MLP covariance function.");
         weightVariances[weightVariances.size()-1]=getDoubleFromCurrentArgument(); 
       }
@@ -237,7 +237,7 @@ void CClgp::learn()
         if(kernelTypes.size()==0)
           exitError("`Bias variance' parameter specification must come after covariance function type is specified.");
         if(kernelTypes[kernelTypes.size()-1]!="poly" 
-           && kernelTypes[kernelTypes.size()-1]!="mlp")
+           && kernelTypes[kernelTypes.size()-1]!="mlp" && kernelTypes[kernelTypes.size()-1]!="relu" && kernelTypes[kernelTypes.size()-1]!="reluard")
           exitError("`Bias variance' parameter only valid for polynomial and MLP covariance function.");
         biasVariances[biasVariances.size()-1]=getDoubleFromCurrentArgument(); 
       }
@@ -431,8 +431,11 @@ void CClgp::learn()
       if(variances[i]!=-1.0)
         kernels[i]->setByPath("variance", variances[i]);
     }
-    else if(kernelTypes[i] == "mlp") {
-      if(selectInputs[i])
+    else if(kernelTypes[i] == "mlp" || kernelTypes[i] == "relu" || kernelTypes[i] == "reluard") {
+      if(kernelTypes[i] == "relu" || kernelTypes[i] == "reluard")
+        kernels.push_back((selectInputs[i] || kernelTypes[i] == "reluard")
+                          ? (CKern*)new CReluardKern(*M) : (CKern*)new CReluKern(*M));
+      else if(selectInputs[i])
         kernels.push_back(new CMlpardKern(*M));
       else
         kernels.push_back(new CMlpKern(*M));
@@ -1434,14 +1437,14 @@ void CClgp::helpInfo()
   }
   else if(command=="kern") {
     cout << endl << "Covariance Function options:" << endl;
-    helpArgument("-k, --kernel string", "Covariance type (repeatable compound). Learn path: lin, poly, rbf, rbfard, eq/ExpQuad, exp, ratquad, ratquadard, matern32, matern52, matern32ard, matern52ard, stdperiodic, cosine, sinc, expquadcosine, brownian, ibrownian, mlp, arccos (CIP-0028/0038). Default: rbf only (CIP-0027: Bias/White opt-in via -k bias / -k white; FTC noise is likelihood.variance). Multi-output ICM/LCM + indexwhite: API demo (docs/tutorials/coregionalization_toy.md), not -k. Prefer -A dtcvar over FITC for sparse tutorials.");
+    helpArgument("-k, --kernel string", "Covariance type (repeatable compound). Learn path: lin, poly, rbf, rbfard, eq/ExpQuad, exp, ratquad, ratquadard, matern32, matern52, matern32ard, matern52ard, stdperiodic, cosine, sinc, expquadcosine, brownian, ibrownian, mlp, relu, reluard, arccos (CIP-0028/0038/0043). Default: rbf only (CIP-0027: Bias/White opt-in via -k bias / -k white; FTC noise is likelihood.variance). Multi-output ICM/LCM + indexwhite: API demo (docs/tutorials/coregionalization_toy.md), not -k. Prefer -A dtcvar over FITC for sparse tutorials.");
     helpArgument("--allow-white-and-noise", "CIP-0027 Phase C: allow trainable White and free likelihood.variance together on FTC. Default refuses dual free noise (legacy -k white fixes likelihood.variance).");
     helpArgument("--arccos-order int", "Arc-cosine order 0 (angular / infinite-MLP) or 1 (ReLU). Only with -k arccos. Default 0.");
     helpArgument("-g, --gamma float", "Lengthscale control: sets inverseWidth for RBF/EQ/exp, or lengthscale=1/sqrt(2γ) for ratquad/Matérn/stdperiodic/cosine (and ARD variants). Prefer -P …lengthscale=… when matching GPy.");
     helpArgument("-@, --alpha float", "Alpha / power parameter for rational quadratic (prefer -P RatQuad.power=…).");
     helpArgument("-v, --variance float", "Variance parameter for covariance function.");
-    helpArgument("-w, --weight float", "Weight parameter for polynomial and MLP covariance function.");
-    helpArgument("-b, --bias float", "Bias parameter for polynomial and MLP covariance function.");
+    helpArgument("-w, --weight float", "Weight parameter for polynomial, MLP and ReLU covariance function.");
+    helpArgument("-b, --bias float", "Bias parameter for polynomial, MLP and ReLU covariance function.");
     helpArgument("-d, --degree int", "Degree parameter for polynomial covariance function.");
     helpArgument("-P, --set path=value", "Also listed under learn: GPy-style path set after model construction (rbf.variance, Mat32.lengthscale, ExpQuad.lengthscale, beta, scale.j).");
   }    

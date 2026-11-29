@@ -2,6 +2,7 @@
    Fail-count + expect-throw drivers; no .mat fixtures. */
 #include <algorithm>
 #include <cmath>
+#include <ctime>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -3559,11 +3560,139 @@ int testLatentPredictive()
   return fail;
 }
 
+// CIP-0045 Phase 0: analytic row/column ∂K_uu/∂s_m for untied widths against
+// central FD of L(s) = Σ_ij G_ij K_uu(i,j)(s), and against the legacy 2M-assembly path.
+int testCip0045UntiedSDerivative()
+{
+  int fail = 0;
+  cout << "==== testCGp CIP-0045 Phase 0 untied dK_uu/ds analytic ====" << endl;
+  const unsigned int cases[][3] = {{4, 1, 12}, {6, 2, 20}, {12, 4, 60}, {24, 11, 60}, {48, 4, 100}};
+  for(unsigned int c = 0; c < 5; c++)
+  {
+    const unsigned int M = cases[c][0], d = cases[c][1], N = cases[c][2];
+    CMatrix X(N, d);
+    for(unsigned int n = 0; n < N; n++)
+      for(unsigned int j = 0; j < d; j++)
+        X.setVal(sin(0.9 * (double)(n + 1) * (double)(j + 2)), n, j);
+
+    CMatrix W(M, d + 2);
+    const double s0 = CInducingWeightSpace::makeRidgeInit(W, M, d);
+    CInducingWeightSpace ind(W, s0, true, true);
+    CMatrix sVec(M, 1);
+    for(unsigned int m = 0; m < M; m++)
+      sVec.setVal(0.25 + 0.6 * (double)(m + 1) / (double)(M + 1), m, 0);
+    ind.setWindowWidths(sVec);
+
+    CMatrix G(M, M);
+    for(unsigned int i = 0; i < M; i++)
+      for(unsigned int j = 0; j < M; j++)
+        G.setVal(sin(1.0 + 0.7 * (double)i + 1.3 * (double)j), i, j);
+    CMlpKern kern(X);
+    CMatrix gKp(1, kern.getNumParams());
+    CMatrix gZ(M, d + 2);
+    CMatrix gKuf(M, N);
+    gKuf.zeros();
+
+    CInducingWeightSpace::setUntiedSFiniteDifference(false);
+    gKp.zeros();
+    gZ.zeros();
+    ind.gradFromKuuKuf(gKp, gZ, 0, kern, X, G, gKuf, false, false);
+    CMatrix gAna(ind.windowWidthGrads());
+
+    CInducingWeightSpace::setUntiedSFiniteDifference(true);
+    gKp.zeros();
+    gZ.zeros();
+    ind.gradFromKuuKuf(gKp, gZ, 0, kern, X, G, gKuf, false, false);
+    CMatrix gLegacy(ind.windowWidthGrads());
+    CInducingWeightSpace::setUntiedSFiniteDifference(false);
+
+    // FD of L(s) = Σ G_ij K_ij(s) over each unit width.
+    double maxRelFd = 0.0, maxRelLegacy = 0.0;
+    for(unsigned int m = 0; m < M; m++)
+    {
+      const double sm = sVec.getVal(m, 0);
+      const double h = 1e-6 * ((sm > 1.0) ? sm : 1.0);
+      CMatrix Kp(M, M), Km(M, M);
+      auto objective = [&](double sv, CMatrix& Kbuf) {
+        ind.setWindowWidthAt(m, sv);
+        ind.computeKuu(Kbuf, kern);
+        double L = 0.0;
+        for(unsigned int i = 0; i < M; i++)
+          for(unsigned int j = 0; j < M; j++)
+            L += G.getVal(i, j) * Kbuf.getVal(i, j);
+        return L;
+      };
+      const double Lp = objective(sm + h, Kp);
+      const double Lm = objective(sm - h, Km);
+      ind.setWindowWidthAt(m, sm);
+      const double fd = (Lp - Lm) / (2.0 * h);
+      const double rel = fabs(fd - gAna.getVal(m, 0)) / max(1.0, fabs(fd));
+      const double relL = fabs(gLegacy.getVal(m, 0) - gAna.getVal(m, 0)) / max(1.0, fabs(gLegacy.getVal(m, 0)));
+      maxRelFd = max(maxRelFd, rel);
+      maxRelLegacy = max(maxRelLegacy, relL);
+    }
+    cout << "  M=" << M << " d=" << d << " N=" << N << " max rel vs FD=" << maxRelFd
+         << " max rel vs legacy=" << maxRelLegacy << endl;
+    fail += failTrue(maxRelFd < 1e-6, "untied dK_uu/ds analytic matches FD");
+    fail += failTrue(maxRelLegacy < 1e-6, "untied dK_uu/ds analytic matches legacy assembly");
+  }
+
+  // Timing of the untied Kuu-side gradient, new path against legacy (informational).
+  for(unsigned int M = 24; M <= 96; M *= 2)
+  {
+    const unsigned int d = 4, N = 200;
+    CMatrix X(N, d);
+    for(unsigned int n = 0; n < N; n++)
+      for(unsigned int j = 0; j < d; j++)
+        X.setVal(sin(0.37 * (double)(n + 1) * (double)(j + 1)), n, j);
+    CMatrix W(M, d + 2);
+    const double s0 = CInducingWeightSpace::makeRidgeInit(W, M, d);
+    CInducingWeightSpace ind(W, s0, true, true);
+    CMatrix sVec(M, 1);
+    for(unsigned int m = 0; m < M; m++)
+      sVec.setVal(0.25 + 0.6 * (double)(m + 1) / (double)(M + 1), m, 0);
+    ind.setWindowWidths(sVec);
+    CMatrix G(M, M);
+    G.zeros();
+    for(unsigned int i = 0; i < M; i++)
+      G.setVal(1.0, i, i);
+    CMlpKern kern(X);
+    CMatrix gKp(1, kern.getNumParams());
+    CMatrix gZ(M, d + 2);
+    CMatrix gKuf(M, N);
+    gKuf.zeros();
+    const unsigned int reps = 3;
+    clock_t t0 = clock();
+    for(unsigned int r = 0; r < reps; r++)
+    {
+      CInducingWeightSpace::setUntiedSFiniteDifference(false);
+      gKp.zeros();
+      gZ.zeros();
+      ind.gradFromKuuKuf(gKp, gZ, 0, kern, X, G, gKuf, false, false);
+    }
+    const double tNew = (double)(clock() - t0) / CLOCKS_PER_SEC / reps;
+    t0 = clock();
+    for(unsigned int r = 0; r < reps; r++)
+    {
+      CInducingWeightSpace::setUntiedSFiniteDifference(true);
+      gKp.zeros();
+      gZ.zeros();
+      ind.gradFromKuuKuf(gKp, gZ, 0, kern, X, G, gKuf, false, false);
+    }
+    const double tLegacy = (double)(clock() - t0) / CLOCKS_PER_SEC / reps;
+    CInducingWeightSpace::setUntiedSFiniteDifference(false);
+    cout << "  timing M=" << M << " d=" << d << " N=" << N << ": analytic " << tNew
+         << " s, legacy " << tLegacy << " s per gradFromKuuKuf" << endl;
+  }
+  return fail;
+}
+
 int main()
 {
   int fail = 0;
   try
   {
+    fail += testCip0045UntiedSDerivative();
     fail += testPrediction();
     fail += testLatentPredictive();
     fail += testScaleLearning();

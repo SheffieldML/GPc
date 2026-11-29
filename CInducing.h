@@ -282,7 +282,14 @@ class CInducingWeightSpace : public CInducing
   static double windowWidthMax() { return 1.0; }
   static void validateWindowWidth(double sIn);
 
+  // CIP-0045 Phase 0: untied ∂K_uu/∂s uses an exact row/column derivative by default.
+  // The legacy 2M full-assembly central difference is kept as a reference for one release.
+  static void setUntiedSFiniteDifference(bool on);
+  static bool untiedSFiniteDifference();
+
  private:
+  // gS_m = Σ_ij gKuu(i,j) ∂K_uu(i,j)/∂s_m (untied widths), M×1.
+  void kuuUntiedSGradient(CMatrix& gS, const CMatrix& gKuu) const;
   void fillKuu(CMatrix& Kuu) const;
   void fillKuuIsotropic(CMatrix& Kuu) const;
   void fillKuuRidge(CMatrix& Kuu) const;

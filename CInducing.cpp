@@ -895,6 +895,139 @@ void CInducingWeightSpace::ridgeFactors(CMatrix& V, CMatrix& aOut) const
   }
 }
 
+// ---- CIP-0045 Phase 0: exact untied-width derivative of the ridge pair formula ----
+//
+// K_uu[i,j] of the ridge window family depends only on (s_i, s_j, unit directions,
+// offsets). Under untied widths therefore ∂K_uu/∂s_m is nonzero only in row and
+// column m, so one forward-mode pass per (m, j) gives the whole derivative. The
+// value path fillKuuRidge and this template must stay the same formula; the test
+// testCip0045UntiedSDerivative checks both against each other and against FD.
+
+namespace {
+
+struct Dual
+{
+  double v, d;
+  Dual(double vIn = 0.0, double dIn = 0.0) : v(vIn), d(dIn) {}
+};
+
+inline Dual operator+(const Dual& a, const Dual& b) { return Dual(a.v + b.v, a.d + b.d); }
+inline Dual operator-(const Dual& a, const Dual& b) { return Dual(a.v - b.v, a.d - b.d); }
+inline Dual operator-(const Dual& a) { return Dual(-a.v, -a.d); }
+inline Dual operator*(const Dual& a, const Dual& b) { return Dual(a.v * b.v, a.d * b.v + a.v * b.d); }
+inline Dual operator/(const Dual& a, const Dual& b)
+{
+  const double q = a.v / b.v;
+  return Dual(q, (a.d - q * b.d) / b.v);
+}
+
+inline double dlog(double a) { return log(a); }
+inline Dual dlog(const Dual& a) { return Dual(log(a.v), a.d / a.v); }
+inline double dexp(double a) { return exp(a); }
+inline Dual dexp(const Dual& a)
+{
+  const double e = exp(a.v);
+  return Dual(e, e * a.d);
+}
+
+// log K_uu[i,j] for two ridge units; same expression as fillKuuRidge with
+// T = double (value) or T = Dual (value and ∂/∂ si, sj).
+template <class T>
+T ridgePairLogK(const T& si, const T& sj, double c, double am, double an, unsigned int Dp)
+{
+  const T s2i = si * si;
+  const T s2j = sj * sj;
+  const T alphai = 1.0 / s2i - 0.5;
+  const T alphaj = 1.0 / s2j - 0.5;
+  const T detI = (1.0 + alphai) * (1.0 + alphaj) - alphai * alphaj * c * c;
+  const T minv11 = (1.0 + alphaj) / detI;
+  const T minv12 = -alphai * c / detI;
+  const T minv21 = -alphaj * c / detI;
+  const T minv22 = (1.0 + alphai) / detI;
+  const T H11 = minv11 + c * minv21;
+  const T H12 = minv12 + c * minv22;
+  const T H21 = c * minv11 + minv21;
+  const T H22 = c * minv12 + minv22;
+  const T bm = am / s2i;
+  const T bn = an / s2j;
+  const T quad = H11 * bm * bm + H22 * bn * bn + (H12 + H21) * bm * bn;
+  const T lognorm = -0.25 * dlog(M_PI * s2i) - 0.25 * dlog(M_PI * s2j)
+                    - 0.5 * (double)(Dp - 1) * dlog(2.0 * M_PI);
+  return lognorm + 0.5 * (double)Dp * dlog(2.0 * M_PI) - 0.5 * dlog(detI) + 0.5 * quad
+         - am * am / (2.0 * s2i) - an * an / (2.0 * s2j);
+}
+
+}  // namespace
+
+namespace {
+// CIP-0045 Phase 0 debug switch: when true, untied ∂K_uu/∂s uses the legacy
+// 2M full-assembly central difference. Reference only; default is the analytic path.
+bool gUntiedSFiniteDiff = false;
+}
+
+void CInducingWeightSpace::setUntiedSFiniteDifference(bool on)
+{
+  gUntiedSFiniteDiff = on;
+}
+
+bool CInducingWeightSpace::untiedSFiniteDifference()
+{
+  return gUntiedSFiniteDiff;
+}
+
+// gS_m = Σ_{ij} gKuu(i,j) ∂K_uu(i,j)/∂s_m, computed row- and column-wise.
+void CInducingWeightSpace::kuuUntiedSGradient(CMatrix& gS, const CMatrix& gKuu) const
+{
+  const unsigned int M = numInducing();
+  const unsigned int Dp = weightDim();
+  BOUNDCHECK(sVec.getRows() == M);
+  BOUNDCHECK(gKuu.getRows() == M && gKuu.getCols() == M);
+  ridgeFactors(Vtmp, atmp);
+
+  // Clamped direction Gram, identical to fillKuuRidge.
+  CMatrix C(M, M);
+  for(unsigned int i = 0; i < M; i++)
+    for(unsigned int j = i; j < M; j++)
+    {
+      double c = 0.0;
+      for(unsigned int k = 0; k < Dp; k++)
+        c += Vtmp.getVal(i, k) * Vtmp.getVal(j, k);
+      if(c > 1.0) c = 1.0;
+      if(c < -1.0) c = -1.0;
+      C.setVal(c, i, j);
+      C.setVal(c, j, i);
+    }
+
+  gS.resize(M, 1);
+  gS.zeros();
+  for(unsigned int m = 0; m < M; m++)
+  {
+    const double sm = sVec.getVal(m, 0);
+    const double am = atmp.getVal(m, 0);
+    double acc = 0.0;
+    for(unsigned int j = 0; j < M; j++)
+    {
+      if(j == m)
+      {
+        // Diagonal: K(m,m) depends on s_m through both arguments.
+        const Dual sd(sm, 1.0);
+        const Dual K = dexp(ridgePairLogK<Dual>(sd, sd, C.getVal(m, m), am, am, Dp));
+        acc += gKuu.getVal(m, m) * K.d;
+      }
+      else
+      {
+        // K(m,j) and K(j,m) are equal; both entries of gKuu contribute.
+        const double sj = sVec.getVal(j, 0);
+        const double aj = atmp.getVal(j, 0);
+        const Dual K = dexp(ridgePairLogK<Dual>(Dual(sm, 1.0), Dual(sj, 0.0),
+                                                C.getVal(m, j), am, aj, Dp));
+        acc += (gKuu.getVal(m, j) + gKuu.getVal(j, m)) * K.d;
+      }
+    }
+    gS.setVal(acc, m, 0);
+  }
+}
+
 void CInducingWeightSpace::fillKuuIsotropic(CMatrix& Kuu) const
 {
   const unsigned int M = numInducing();
@@ -1378,11 +1511,34 @@ void CInducingWeightSpace::gradFromKuuKuf(CMatrix& gKernParams, CMatrix& gZ, CMa
     }
     else
     {
-      // CIP-0032: one FD / analytic grad per s_m.
+      // CIP-0032 / CIP-0045 Phase 0: per-unit ∂L/∂s_m from ∂K_uu/∂s_m and K_fu grads.
       BOUNDCHECK(ridge);
       ridgeFactors(Vtmp, atmp);
       const unsigned int Dp = weightDim();
-      CMatrix Kup(M, M), Kum(M, M);
+      CMatrix gSkuu(M, 1);
+      if(!gUntiedSFiniteDiff)
+        kuuUntiedSGradient(gSkuu, gKuu);
+      else
+      {
+        // Legacy reference: central difference on full fillKuu, 2M assemblies.
+        CMatrix Kup(M, M), Kum(M, M);
+        for(unsigned int m = 0; m < M; m++)
+        {
+          const double sm = sVec.getVal(m, 0);
+          const double eps = 1e-7 * ((sm > 1.0) ? sm : 1.0);
+          const_cast<CInducingWeightSpace*>(this)->sVec.setVal(sm + eps, m, 0);
+          fillKuu(Kup);
+          const_cast<CInducingWeightSpace*>(this)->sVec.setVal(sm - eps, m, 0);
+          fillKuu(Kum);
+          const_cast<CInducingWeightSpace*>(this)->sVec.setVal(sm, m, 0);
+          double gSkuuM = 0.0;
+          for(unsigned int i = 0; i < M; i++)
+            for(unsigned int j = 0; j < M; j++)
+              gSkuuM += gKuu.getVal(i, j) * (Kup.getVal(i, j) - Kum.getVal(i, j)) / (2.0 * eps);
+          gSkuu.setVal(gSkuuM, m, 0);
+        }
+      }
+
       CMatrix Vm(1, Dp);
       CMatrix am(1, 1);
       CMatrix gKm(N, 1);
@@ -1390,17 +1546,6 @@ void CInducingWeightSpace::gradFromKuuKuf(CMatrix& gKernParams, CMatrix& gZ, CMa
       for(unsigned int m = 0; m < M; m++)
       {
         const double sm = sVec.getVal(m, 0);
-        const double eps = 1e-7 * ((sm > 1.0) ? sm : 1.0);
-        const_cast<CInducingWeightSpace*>(this)->sVec.setVal(sm + eps, m, 0);
-        fillKuu(Kup);
-        const_cast<CInducingWeightSpace*>(this)->sVec.setVal(sm - eps, m, 0);
-        fillKuu(Kum);
-        const_cast<CInducingWeightSpace*>(this)->sVec.setVal(sm, m, 0);
-        double gSkuu = 0.0;
-        for(unsigned int i = 0; i < M; i++)
-          for(unsigned int j = 0; j < M; j++)
-            gSkuu += gKuu.getVal(i, j) * (Kup.getVal(i, j) - Kum.getVal(i, j)) / (2.0 * eps);
-
         for(unsigned int k = 0; k < Dp; k++)
           Vm.setVal(Vtmp.getVal(m, k), 0, k);
         am.setVal(atmp.getVal(m, 0), 0, 0);
@@ -1408,7 +1553,7 @@ void CInducingWeightSpace::gradFromKuuKuf(CMatrix& gKernParams, CMatrix& gZ, CMa
           gKm.setVal(gKfu.getVal(n, m), n, 0);
         gSkuf.zeros();
         kern.wsRidgeGradS(gSkuf, X, Vm, am, sm, gKm);
-        gSvec.setVal(gSkuu + gSkuf.getVal(0), m, 0);
+        gSvec.setVal(gSkuu.getVal(m, 0) + gSkuf.getVal(0), m, 0);
       }
       gScache = 0.0;
       for(unsigned int m = 0; m < M; m++)

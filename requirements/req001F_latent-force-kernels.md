@@ -1,6 +1,6 @@
 ---
 id: "001F"
-title: "Users can model dynamical outputs driven by latent forces, with first- and second-order ODE covariance functions matching GPy's EQ_ODE1 and EQ_ODE2"
+title: "Users can model dynamical outputs driven by latent forces, with first- and second-order ODE covariance functions (SIM and LFM)"
 status: "Proposed"
 priority: "Medium"
 created: "2026-11-29"
@@ -10,7 +10,7 @@ stakeholders: ["maintainers", "modellers", "GPy users", "GPmat users"]
 tags: ["latent-force", "ode", "lfm", "sim", "multioutput", "covariance", "gpy", "gpmat"]
 ---
 
-# REQ-001F: Users can model dynamical outputs driven by latent forces, with first- and second-order ODE covariance functions matching GPy's EQ_ODE1 and EQ_ODE2
+# REQ-001F: Users can model dynamical outputs driven by latent forces, with first- and second-order ODE covariance functions (SIM and LFM)
 
 ## Description
 
@@ -23,7 +23,7 @@ Users can model several observed outputs that are the responses of linear ODE sy
 ## Acceptance Criteria
 
 - [ ] First-order (SIM) and second-order (LFM) latent force covariance functions are available as kernels that compose with the existing multi-output index: observed outputs are indexed \(0,\dots,D-1\) and latent forces \(D,\dots,D+Q-1\)
-- [ ] Each kernel reproduces GPy's `EQ_ODE1` and `EQ_ODE2` (and GPmat's `sim` and `lfm`) covariance matrices \(K_{ff}\), \(K_{fu}\) and \(K_{uu}\) on shared fixtures within `ndlutil::MATCHTOL`, including the delay term for first-order outputs
+- [ ] Each kernel reproduces the model definition's covariance matrices \(K_{ff}\), \(K_{fu}\) and \(K_{uu}\) on shared fixtures within `ndlutil::MATCHTOL`, including the delay term for first-order outputs; where GPy's `EQ_ODE2` is correct (underdamped and overdamped regimes), it agrees too
 - [ ] The second-order kernel covers the underdamped, critically damped and overdamped regimes, and is continuous across the boundary \(C_d^2 = 4B_d\)
 - [ ] Every hyperparameter gradient (decay, sensitivity, delay, damping, stiffness, force scale, and latent-force lengthscale) passes a finite-difference check (`checkGradients`)
 - [ ] Parameters can be fixed and constrained, reachable by GPy-style paths (REQ-0008), and survive a `.model` stream round-trip; models written before this change load unchanged
@@ -45,3 +45,6 @@ HOW is [CIP-0048](../cip/cip0048.md). The dense (FTC) path is required first; sp
 
 ### 2026-11-29
 Requirement drafted with status Proposed, alongside [CIP-0048](../cip/cip0048.md). It lifts the ODE/LFM non-goal recorded in REQ-0005 and REQ-0006.
+
+### 2026-11-29
+Phase 0 of CIP-0048 found that GPy's `EQ_ODE1` covariance is wrong for many entries (a sign error in its `lnDifErf` helper) and that GPy's `EQ_ODE2` is NaN at critical damping, and that GPy's `EQ_ODE1` has no delay term. The acceptance criteria now use the model definition as the reference. Acceptance criteria are unchanged in intent.

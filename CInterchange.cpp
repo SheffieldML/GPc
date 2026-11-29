@@ -449,6 +449,156 @@ unique_ptr<CInterchange> CInterchange::fromFile(const string& path)
   return fromJson(CJson::parseFile(path));
 }
 
+// CIP-0042 Phase 6: mean functions on the wire. A "mean" node is a legacy bias
+// ({"type": "mean.constant", "value": c}) unless it names its dimensions
+// ("input_dim"), in which case it is a function mean:
+//   mean.constant   {input_dim, output_dim, value: number | [per output]}
+//   mean.linear     {input_dim, output_dim, weights: [[...]] (input_dim rows)}
+//   mean.identity   {input_dim}
+//   mean.additive   {parts: [a, b, ...]}   same shapes, summed
+//   mean.compound   {parts: [a, b, ...]}   a first, then b, ...
+namespace {
+
+bool isFunctionMean(const CJson& mn)
+{
+  const string type = mn.has("type") ? mn.at("type").asString() : string();
+  return type != "mean.constant" || mn.has("input_dim") || mn.has("output_dim");
+}
+
+unsigned int dimAt(const CJson& node, const string& key, const string& where)
+{
+  const double v = numberAt(need(node, key, where), where + "." + key);
+  if(v < 1.0 || v != std::floor(v))
+    fail(where + "." + key, "must be a positive integer");
+  return static_cast<unsigned int>(v);
+}
+
+unique_ptr<CMean> meanFromWire(const CJson& node, const string& where)
+{
+  const string type = need(node, "type", where).asString();
+  if(type == "mean.constant")
+  {
+    const unsigned int q = dimAt(node, "input_dim", where), D = dimAt(node, "output_dim", where);
+    CMatrix vals(1, D);
+    const CJson& v = need(node, "value", where);
+    if(v.isArray())
+    {
+      if(v.size() != D)
+        fail(where + ".value", "has " + to_string(v.size()) + " entries but output_dim is " + to_string(D));
+      for(unsigned int d = 0; d < D; ++d)
+        vals.setVal(numberAt(v.at(d), where + ".value"), 0, d);
+    }
+    else
+      for(unsigned int d = 0; d < D; ++d)
+        vals.setVal(numberAt(v, where + ".value"), 0, d);
+    return unique_ptr<CMean>(new CConstantMean(q, vals));
+  }
+  if(type == "mean.linear")
+  {
+    const unsigned int q = dimAt(node, "input_dim", where), D = dimAt(node, "output_dim", where);
+    const CJson& w = need(node, "weights", where);
+    if(!w.isArray() || w.size() != q)
+      fail(where + ".weights", "must have input_dim = " + to_string(q) + " rows");
+    CMatrix A(q, D);
+    for(unsigned int i = 0; i < q; ++i)
+    {
+      if(!w.at(i).isArray() || w.at(i).size() != D)
+        fail(where + ".weights", "row " + to_string(i) + " must have output_dim = " + to_string(D) + " entries");
+      for(unsigned int d = 0; d < D; ++d)
+        A.setVal(numberAt(w.at(i).at(d), where + ".weights"), i, d);
+    }
+    return unique_ptr<CMean>(new CLinearMean(A));
+  }
+  if(type == "mean.identity")
+    return unique_ptr<CMean>(new CIdentityMean(dimAt(node, "input_dim", where)));
+  if(type == "mean.additive" || type == "mean.compound")
+  {
+    const CJson& parts = need(node, "parts", where);
+    if(!parts.isArray() || parts.size() < 2)
+      fail(where + ".parts", "needs at least two parts");
+    const bool add = (type == "mean.additive");
+    unique_ptr<CMean> acc = meanFromWire(parts.at(0), where + ".parts[0]");
+    for(size_t i = 1; i < parts.size(); ++i)
+    {
+      unique_ptr<CMean> next = meanFromWire(parts.at(i), where + ".parts[" + to_string(i) + "]");
+      if(add && (acc->getInputDim() != next->getInputDim() || acc->getOutputDim() != next->getOutputDim()))
+        fail(where + ".parts[" + to_string(i) + "]", "maps " + to_string(next->getInputDim()) + " -> "
+             + to_string(next->getOutputDim()) + " but the sum so far maps " + to_string(acc->getInputDim())
+             + " -> " + to_string(acc->getOutputDim()));
+      if(!add && acc->getOutputDim() != next->getInputDim())
+        fail(where + ".parts[" + to_string(i) + "]", "input_dim " + to_string(next->getInputDim())
+             + " does not match the previous output_dim " + to_string(acc->getOutputDim()));
+      acc.reset(add ? static_cast<CMean*>(new CAdditiveMean(*acc, *next))
+                    : static_cast<CMean*>(new CCompoundMean(*acc, *next)));
+    }
+    return acc;
+  }
+  fail(where + ".type", "'" + type + "' is not a supported mean function");
+  return unique_ptr<CMean>();
+}
+
+CJson meanToWire(const CMean& mean, const string& where)
+{
+  CJson node = CJson::makeObject();
+  if(const CConstantMean* c = dynamic_cast<const CConstantMean*>(&mean))
+  {
+    node.set("type", CJson::makeString("mean.constant"));
+    node.set("input_dim", CJson::makeNumber(c->getInputDim()));
+    node.set("output_dim", CJson::makeNumber(c->getOutputDim()));
+    if(c->getOutputDim() == 1)
+      node.set("value", CJson::makeNumber(c->getParam(0)));
+    else
+    {
+      CJson v = CJson::makeArray();
+      for(unsigned int d = 0; d < c->getOutputDim(); ++d)
+        v.push(CJson::makeNumber(c->getParam(d)));
+      node.set("value", v);
+    }
+  }
+  else if(const CLinearMean* l = dynamic_cast<const CLinearMean*>(&mean))
+  {
+    node.set("type", CJson::makeString("mean.linear"));
+    node.set("input_dim", CJson::makeNumber(l->getInputDim()));
+    node.set("output_dim", CJson::makeNumber(l->getOutputDim()));
+    CJson rows = CJson::makeArray();
+    for(unsigned int i = 0; i < l->getInputDim(); ++i)
+    {
+      CJson row = CJson::makeArray();
+      for(unsigned int d = 0; d < l->getOutputDim(); ++d)
+        row.push(CJson::makeNumber(l->weights().getVal(i, d)));
+      rows.push(row);
+    }
+    node.set("weights", rows);
+  }
+  else if(dynamic_cast<const CIdentityMean*>(&mean))
+  {
+    node.set("type", CJson::makeString("mean.identity"));
+    node.set("input_dim", CJson::makeNumber(mean.getInputDim()));
+  }
+  else if(const CAdditiveMean* a = dynamic_cast<const CAdditiveMean*>(&mean))
+  {
+    node.set("type", CJson::makeString("mean.additive"));
+    CJson parts = CJson::makeArray();
+    parts.push(meanToWire(a->first(), where + ".parts[0]"));
+    parts.push(meanToWire(a->second(), where + ".parts[1]"));
+    node.set("parts", parts);
+  }
+  else if(const CCompoundMean* c = dynamic_cast<const CCompoundMean*>(&mean))
+  {
+    node.set("type", CJson::makeString("mean.compound"));
+    CJson parts = CJson::makeArray();
+    parts.push(meanToWire(c->first(), where + ".parts[0]"));
+    parts.push(meanToWire(c->second(), where + ".parts[1]"));
+    node.set("parts", parts);
+  }
+  else
+    fail("export", where + ": mean function '" + mean.getType()
+         + "' has no representation in schema 0.1 (supported: constant, linear, identity, additive, compound)");
+  return node;
+}
+
+}  // namespace
+
 unique_ptr<CInterchange> CInterchange::fromJson(const CJson& docIn)
 {
   if(!docIn.isObject())
@@ -615,12 +765,20 @@ unique_ptr<CInterchange> CInterchange::fromJson(const CJson& docIn)
   double bias = 0.0, scale = 1.0;
   if(doc.has("mean") && doc.has("normalizer"))
     fail("document", "'mean' and 'normalizer' cannot both be present in schema 0.1");
+  unique_ptr<CMean> meanFn;
   if(doc.has("mean"))
   {
     const CJson& mn = doc.at("mean");
-    if(need(mn, "type", "mean").asString() != "mean.constant")
-      fail("mean.type", "only mean.constant is supported");
-    bias = numberAt(need(mn, "value", "mean"), "mean.value");
+    if(isFunctionMean(mn))
+    {
+      meanFn = meanFromWire(mn, "mean");
+      if(meanFn->getInputDim() != inputDim || meanFn->getOutputDim() != m->Y.getCols())
+        fail("mean", "maps " + to_string(meanFn->getInputDim()) + " -> " + to_string(meanFn->getOutputDim())
+             + " but the data have input_dim " + to_string(inputDim) + " and output_dim "
+             + to_string(m->Y.getCols()));
+    }
+    else
+      bias = numberAt(need(mn, "value", "mean"), "mean.value");
   }
   if(doc.has("normalizer"))
   {
@@ -674,6 +832,8 @@ unique_ptr<CInterchange> CInterchange::fromJson(const CJson& docIn)
   }
   m->pgp->setBiasVal(bias, 0);
   m->pgp->setScaleVal(scale, 0);
+  if(meanFn)
+    m->pgp->setMean(*meanFn);
   return m;
 }
 
@@ -788,6 +948,8 @@ CJson CInterchange::toJson() const
   out.erase("x-reference");
   size_t leafIndex = 0;
   writeKernelParams(out.at("kernel"), leafIndex);
+  if(pgp->hasMean())
+    out.set("mean", meanToWire(*pgp->getMean(), "mean"));
   if(laplace)
   {
     // no likelihood parameters on the wire
@@ -1065,7 +1227,14 @@ CJson CInterchange::exportModel(const CGp& model)
   data.set("Y", matrixToJson(*model.py));
   doc.set("data", data);
   double jacobian = 0.0;
-  if(outBias != 0.0 || outScale != 1.0)
+  if(model.hasMean())
+  {
+    if(outBias != 0.0 || outScale != 1.0)
+      fail("export", "a mean function together with a bias or scale cannot be written: "
+           "'mean' and 'normalizer' are exclusive in schema 0.1");
+    doc.set("mean", meanToWire(*model.getMean(), "mean"));
+  }
+  else if(outBias != 0.0 || outScale != 1.0)
   {
     CJson nz = CJson::makeObject();
     nz.set("type", CJson::makeString(outScale == 1.0 ? "normalizer.center" : "normalizer.standardize"));

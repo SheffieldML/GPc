@@ -360,6 +360,8 @@ class CAdditiveMean : public CMean
   {
     check();
   }
+  const CMean& first() const { return *m1; }
+  const CMean& second() const { return *m2; }
   CAdditiveMean(const CAdditiveMean& o)
     : CMean(o), m1(o.m1 ? o.m1->clone() : 0), m2(o.m2 ? o.m2->clone() : 0) {}
   CAdditiveMean& operator=(const CAdditiveMean& o)
@@ -456,6 +458,8 @@ class CCompoundMean : public CMean
   {
     check();
   }
+  const CMean& first() const { return *m1; }
+  const CMean& second() const { return *m2; }
   CCompoundMean(const CCompoundMean& o)
     : CMean(o), m1(o.m1 ? o.m1->clone() : 0), m2(o.m2 ? o.m2->clone() : 0) {}
   CCompoundMean& operator=(const CCompoundMean& o)

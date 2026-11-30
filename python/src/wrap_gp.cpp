@@ -392,6 +392,17 @@ void applyAtomicParams(CKern& k, const py::dict& d)
     sk->setC(dictGet(d, "c", 1.0));
     return;
   }
+  if(isType(type, {"gridrbf", "GridRBF", "gridRBF"}))
+  {
+    CGridRbfKern* gk = dynamic_cast<CGridRbfKern*>(&k);
+    if(!gk)
+      throw ndlexceptions::Error("applyAtomicParams: expected a GridRBF kernel");
+    gk->setVariance(dictGet(d, "variance", 1.0));
+    std::vector<double> ls;
+    if(dictGetDoubleList(d, "lengthscales", ls))
+      gk->setLengthscales(ls);
+    return;
+  }
   if(isType(type, {"trunclinear", "TruncLinear"}))
   {
     // variances and delta: one entry per input dimension when ARD, otherwise one shared entry.
@@ -607,6 +618,12 @@ makeAtomicKernFromPart(const CMatrix& X, const py::dict& d)
     // CSplineKern itself requires inputDim == 1 (GPy's Spline formula is one-dimensional).
     k = std::make_unique<CSplineKern>(inDim);
     label = "spline";
+  }
+  else if(isType(type, {"gridrbf", "GridRBF", "gridRBF"}))
+  {
+    const unsigned int origDims = dictGetUInt(d, "originalDimensions", 1);
+    k = std::make_unique<CGridRbfKern>(inDim, origDims, ard);
+    label = "gridrbf";
   }
   else if(isType(type, {"trunclinear", "TruncLinear"}))
   {
@@ -971,6 +988,33 @@ buildKernFromPart(const CMatrix& X, const py::dict& d)
     const bool odd = dictGetBool(d, "odd", false);
     auto k = std::make_unique<CSymmetricKern>(std::move(base), T, odd);
     return {std::move(k), "symmetric"};
+  }
+  if(isType(type, {"split", "SplitKern", "detime", "DEtime", "DiffGenomeKern"}))
+  {
+    if(!d.contains("base_parts") || !d.contains("Xp"))
+      throw ndlexceptions::Error("SplitKern/DEtime part dict missing 'base_parts' or 'Xp'");
+    py::list bp = py::reinterpret_borrow<py::list>(d["base_parts"]);
+    if(bp.size() < 1)
+      throw ndlexceptions::Error("SplitKern/DEtime 'base_parts' must be non-empty");
+    const int indexDim = d.contains("index_dim") ? py::cast<int>(d["index_dim"]) : -1;
+    std::vector<double> xpVec = dictRequireDoubleList(d, "Xp");
+    CMatrix Xp(1, static_cast<unsigned int>(xpVec.size()));
+    for(unsigned int c = 0; c < xpVec.size(); ++c)
+      Xp.setVal(xpVec[c], 0, c);
+    // Build base kernel with a dummy 1-row matrix of width Xp.getCols()
+    std::unique_ptr<CKern> base;
+    if(bp.size() == 1)
+      base = buildKernFromPart(Xp, py::reinterpret_borrow<py::dict>(bp[0])).first;
+    else
+      base = makeCmpndFromParts(Xp, bp, "cmpnd").first;
+    if(isType(type, {"detime", "DEtime", "DiffGenomeKern"}))
+    {
+      const unsigned int idxP = dictGetUInt(d, "idx_p", 0);
+      auto k = std::make_unique<CDeTimeKern>(std::move(base), idxP, Xp, indexDim);
+      return {std::move(k), "detime"};
+    }
+    auto k = std::make_unique<CSplitKern>(std::move(base), Xp, indexDim);
+    return {std::move(k), "split"};
   }
   return makeAtomicKernFromPart(X, d);
 }

@@ -1313,6 +1313,136 @@ class Symmetric(Kern):
         return f"Symmetric({self.base_kernel!r}, symmetry_type={self.symmetry_type!r})"
 
 
+class GridRBF(Kern):
+    """Grid-structured RBF kernel (GPy ``GridRBF``).
+
+    ``K(x, x') = variance**(1 / originalDimensions) * exp(-0.5 * sum_q ((x_q - x'_q)/l_q)**2)``.
+    Parameter order is ``variance`` then ``lengthscales`` (1 when ``ARD=False``,
+    ``input_dim`` when ``ARD=True``).
+    """
+
+    def __init__(
+        self,
+        input_dim: int,
+        variance: float = 1.0,
+        lengthscale: Any = 1.0,
+        *,
+        ARD: bool = False,
+        active_dims: Sequence[int] | None = None,
+        originalDimensions: int = 1,
+    ) -> None:
+        if int(input_dim) < 1:
+            raise ValueError("input_dim must be >= 1")
+        if int(originalDimensions) < 1:
+            raise ValueError("originalDimensions must be >= 1")
+        self.input_dim = int(input_dim)
+        self.variance = float(variance)
+        self.ARD = bool(ARD)
+        self.originalDimensions = int(originalDimensions)
+        n = self.input_dim if self.ARD else 1
+        ls_val = 1.0 if lengthscale is None else lengthscale
+        self.lengthscales = _per_dimension(ls_val, n, "lengthscale")
+        self.active_dims = (
+            [int(d) for d in active_dims] if active_dims is not None else None
+        )
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part: dict[str, Any] = {
+            "type": "gridrbf",
+            "input_dim": self.input_dim,
+            "originalDimensions": self.originalDimensions,
+            "ARD": self.ARD,
+            "variance": self.variance,
+            "lengthscales": list(self.lengthscales),
+        }
+        if self.active_dims is not None:
+            part["active_dims"] = list(self.active_dims)
+        return [part]
+
+    def __repr__(self) -> str:
+        return (
+            f"GridRBF({self.input_dim}, variance={self.variance!r}, "
+            f"originalDimensions={self.originalDimensions}, ARD={self.ARD})"
+        )
+
+
+class SplitKern(Kern):
+    """Branching / split-time covariance (GPy ``SplitKern``).
+
+    Inputs have an extra discrete branch column at ``index_dim`` (default ``-1``, values 0 or 1).
+    Same-branch pairs use ``kernel(x, x')``; cross-branch pairs use
+    ``kernel(x, Xp) * kernel(Xp, x') / kernel(Xp, Xp)``.
+    """
+
+    def __init__(
+        self,
+        kernel: Kern,
+        Xp: Any,
+        index_dim: int = -1,
+    ) -> None:
+        if not isinstance(kernel, Kern):
+            raise TypeError("kernel must be a gpc.kern.Kern instance")
+        xp = np.asarray(Xp, dtype=float).ravel()
+        if xp.size != int(kernel.input_dim):
+            raise ValueError(f"Xp must have {kernel.input_dim} entries, got {xp.size}")
+        self.kernel = kernel
+        self.Xp = [float(v) for v in xp]
+        self.index_dim = int(index_dim)
+        self.input_dim = int(kernel.input_dim) + 1
+        self.active_dims = None
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "type": "split",
+                "input_dim": self.input_dim,
+                "base_parts": self.kernel.to_parts(),
+                "Xp": list(self.Xp),
+                "index_dim": self.index_dim,
+            }
+        ]
+
+    def __repr__(self) -> str:
+        return f"SplitKern({self.kernel!r}, Xp={self.Xp!r}, index_dim={self.index_dim})"
+
+
+class DEtime(Kern):
+    """Differential-expression / branching-time covariance (GPy ``DEtime`` / ``DiffGenomeKern``).
+
+    Wraps ``SplitKern`` and ties the first ``idx_p`` points of branch 1 to the first
+    ``idx_p`` points of branch 0 in the self-covariance matrix.
+    """
+
+    def __init__(
+        self,
+        kernel: Kern,
+        idx_p: int,
+        Xp: Any,
+        index_dim: int = -1,
+    ) -> None:
+        if int(idx_p) < 0:
+            raise ValueError("idx_p must be >= 0")
+        self._split = SplitKern(kernel, Xp, index_dim=index_dim)
+        self.kernel = kernel
+        self.idx_p = int(idx_p)
+        self.Xp = self._split.Xp
+        self.index_dim = self._split.index_dim
+        self.input_dim = self._split.input_dim
+        self.active_dims = None
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part = self._split.to_parts()[0]
+        part["type"] = "detime"
+        part["idx_p"] = self.idx_p
+        return [part]
+
+    def __repr__(self) -> str:
+        return f"DEtime({self.kernel!r}, idx_p={self.idx_p}, Xp={self.Xp!r}, index_dim={self.index_dim})"
+
+
+DiffGenomeKern = DEtime
+
+
 class Coregionalize(Kern):
     """Output coregionalization B = W W^T + diag(kappa) (GPy ``Coregionalize``).
 
@@ -1881,6 +2011,10 @@ __all__ = [
     "ChangePointBasisFuncKernel",
     "LogisticBasisFuncKernel",
     "Symmetric",
+    "GridRBF",
+    "SplitKern",
+    "DEtime",
+    "DiffGenomeKern",
     "Cosine",
     "Brownian",
     "WienerVelocity",

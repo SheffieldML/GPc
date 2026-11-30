@@ -2997,6 +2997,157 @@ class CSymmetricKern: public CKern {
   double symmetrySign;
 };
 
+// CIP-004A Phase 4b: GridRBF kernel (GPy grid_kerns.py).
+// K(x, x') = variance^(1 / originalDimensions) * exp(-0.5 * sum_q ((x_q - x'_q) / l_q)^2).
+// Parameters: variance (positive), then lengthscales (1 when !ARD, inputDim when ARD).
+class CGridRbfKern: public CKern {
+ public:
+  using CKern::compute;
+  CGridRbfKern();
+  CGridRbfKern(unsigned int inDim, unsigned int origDims=1, bool ARD=false);
+  CGridRbfKern(const CGridRbfKern&);
+  ~CGridRbfKern();
+  CGridRbfKern* clone() const
+  {
+    return new CGridRbfKern(*this);
+  }
+  unsigned int getOriginalDimensions() const { return originalDimensions; }
+  bool isARD() const { return ard; }
+  const vector<double>& getLengthscales() const { return lengthscales; }
+  void setLengthscales(const vector<double>& newLs);
+  double getVariance() const { return variance; }
+  void setVariance(double val) { variance = val; }
+  void setInitParam();
+  double diagComputeElement(const CMatrix& X, unsigned int index) const;
+  void setParam(double val, unsigned int paramNo);
+  double getParam(unsigned int paramNo) const;
+  void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
+  void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  double getWhite() const { return 0.0; }
+  double computeElement(const CMatrix& X1, unsigned int index1,
+                        const CMatrix& X2, unsigned int index2) const;
+  void compute(CMatrix& K, const CMatrix& X) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise=true) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise=true) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const;
+  void writeParamsToStream(ostream& out) const;
+  void readParamsFromStream(istream& in);
+
+ private:
+  void _init();
+  void _initParams();
+  unsigned int _nLs() const { return ard ? getInputDim() : 1; }
+  double _ls(unsigned int q) const { return lengthscales[ard ? q : 0]; }
+  double _amp() const { return std::pow(variance, 1.0 / static_cast<double>(originalDimensions)); }
+  unsigned int originalDimensions;
+  bool ard;
+  double variance;
+  vector<double> lengthscales;
+};
+
+// CIP-004A Phase 4c: SplitKern (GPy splitKern.py).
+// Branching covariance over two branches indicated by column indexDim (0 or 1):
+//   same branch:  k(x_base, x'_base)
+//   cross branch: k(x_base, Xp) * k(Xp, x'_base) / k(Xp, Xp).
+class CSplitKern: public CKern {
+ public:
+  using CKern::compute;
+  CSplitKern();
+  CSplitKern(const CKern& base, const CMatrix& splitPoint, int idxDim=-1);
+  CSplitKern(std::unique_ptr<CKern> base, const CMatrix& splitPoint, int idxDim=-1);
+  CSplitKern(const CSplitKern&);
+  CSplitKern& operator=(const CSplitKern&);
+  ~CSplitKern();
+  CSplitKern* clone() const
+  {
+    return new CSplitKern(*this);
+  }
+  const CKern* getBaseKern() const { return baseKern.get(); }
+  CKern* getBaseKern() { return baseKern.get(); }
+  const CMatrix& getXp() const { return Xp; }
+  int getIndexDim() const { return indexDim; }
+  double getVariance() const;
+  void setVariance(double val);
+  void setInitParam();
+  double diagComputeElement(const CMatrix& X, unsigned int index) const;
+  void setParam(double val, unsigned int paramNo);
+  double getParam(unsigned int paramNo) const;
+  void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
+  void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  double getWhite() const { return baseKern ? baseKern->getWhite() : 0.0; }
+  double computeElement(const CMatrix& X1, unsigned int index1,
+                        const CMatrix& X2, unsigned int index2) const;
+  void compute(CMatrix& K, const CMatrix& X) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise=true) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise=true) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const;
+  void writeParamsToStream(ostream& out) const;
+  void readParamsFromStream(istream& in);
+
+ private:
+  void _init();
+  void _syncFromBase();
+  unsigned int _resolveCol(const CMatrix& X) const;
+  CMatrix _stripIndex(const CMatrix& X, unsigned int col) const;
+  std::unique_ptr<CKern> baseKern;
+  CMatrix Xp;
+  int indexDim;
+};
+
+// CIP-004A Phase 4d: DEtime / DiffGenomeKern (GPy splitKern.py).
+// Wraps CSplitKern and ties the first idx_p points of branch 1 to the first idx_p points of branch 0.
+class CDeTimeKern: public CKern {
+ public:
+  using CKern::compute;
+  CDeTimeKern();
+  CDeTimeKern(const CKern& base, unsigned int idxP, const CMatrix& splitPoint, int idxDim=-1);
+  CDeTimeKern(std::unique_ptr<CKern> base, unsigned int idxP, const CMatrix& splitPoint, int idxDim=-1);
+  CDeTimeKern(const CDeTimeKern&);
+  ~CDeTimeKern();
+  CDeTimeKern* clone() const
+  {
+    return new CDeTimeKern(*this);
+  }
+  const CSplitKern& getSplitKern() const { return splitKern; }
+  unsigned int getIdxP() const { return idxP; }
+  int getIndexDim() const { return splitKern.getIndexDim(); }
+  double getVariance() const { return splitKern.getVariance(); }
+  void setVariance(double val) { splitKern.setVariance(val); }
+  void setInitParam();
+  double diagComputeElement(const CMatrix& X, unsigned int index) const;
+  void setParam(double val, unsigned int paramNo);
+  double getParam(unsigned int paramNo) const;
+  void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
+  void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  double getWhite() const { return splitKern.getWhite(); }
+  double computeElement(const CMatrix& X1, unsigned int index1,
+                        const CMatrix& X2, unsigned int index2) const;
+  void compute(CMatrix& K, const CMatrix& X) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise=true) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise=true) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const;
+  void writeParamsToStream(ostream& out) const;
+  void readParamsFromStream(istream& in);
+
+ private:
+  void _init();
+  void _syncFromSplit();
+  bool _findBranch1Start(const CMatrix& X, unsigned int& idxStart) const;
+  static CMatrix _sliceRows(const CMatrix& X, unsigned int r0, unsigned int r1);
+  static CMatrix _sliceSub(const CMatrix& M, unsigned int r0, unsigned int r1, unsigned int c0, unsigned int c1);
+  CSplitKern splitKern;
+  unsigned int idxP;
+};
+
 // CIP-004A Phase 2: GPy spectral periodic kernels (GPy periodic.py).
 // K(x,x') = F(x) G^{-1} F(x')^T with the truncated Fourier basis
 // F_k(x) = cos(omega_k x + phi_k), omega_k = 2 pi (floor(k/2)+1) / period,

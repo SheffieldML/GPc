@@ -53,3 +53,11 @@ Task created from accepted CIP-004A.
 - C++ `testGpyPhase3Kern`: values against an independent evaluation, FD parameter gradients (cross and self) at rank 1 and 2, FD input gradients, active dimensions, stream and copy round-trip, guards. Passes.
 - Python: `gpc.kern.LinearFull(input_dim, rank=1, *, W=None, kappa=None, active_dims=None)`. `tests/test_cip004a_phase3_gpy_parity.py` matches GPy `v1.16.0rc2` `K`, `K(X, X2)`, `Kdiag` (rtol 1e-12) and the W and kappa gradients of `update_gradients_full` (rtol 1e-10) for three (d, rank) pairs; finite-difference and active-dims tests included. Full Python suite: 260 passed, 1 skipped.
 - Not yet done: Spline (3b), TruncLinear and TruncLinear_inf (3c), the BasisFuncKernel family (3d).
+
+### 2026-11-30 (Phase 3b: Spline, branch `cip004A-phase3b-spline`)
+
+- `CSplineKern` (`spline`; `Spline` in `gpyComponentName`, `typesCompatible`, `readKernFromStream`) implements GPy's one-dimensional \(K = v^2 [1 + (1+c) u u'/16 + (c/3)(|x-x'|^3 - (u^3 + u'^3))/4096]\) with \(u = x + 8\). Parameters are `variance` (\(v\), positive transform, GPy's variance) then `c` (unconstrained). `getVariance` returns \(v^2\), the amplitude on K as `CGplvm` uses it. `setVariance(s)` sets \(v = \sqrt{s}\).
+- `inputDim` must be 1 (GPy's formula is one-dimensional). `getGradX` and `getDiagGradX` are provided (GPy raises NotImplementedError there).
+- C++ `testGpyPhase3Kern`: hand value at (0,0), the \(c = 0\) closed form, independent scalar evaluation, FD parameter gradients (cross and self) including negative \(c\) on a wide input range, FD input gradients, active dimensions, stream and copy round-trip, guards. Passes.
+- Python: `gpc.kern.Spline(input_dim=1, variance=1.0, c=1.0, *, active_dims=None)`. The parity tests match GPy `v1.16.0rc2` `K`, `K(X, X2)`, `Kdiag`, and the `variance` and `c` gradients of `update_gradients_full` against GPy at rtol 1e-10 and 1e-12. Finite-difference and active-dims tests are included. Full Python suite: 301 passed, 1 skipped.
+- Not yet done: TruncLinear and TruncLinear_inf (3c), the BasisFuncKernel family (3d).

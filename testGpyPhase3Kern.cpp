@@ -1,8 +1,9 @@
-// CIP-004A Phase 3 (sub-phase 3a): unit tests for LinearFull.
+// CIP-004A Phase 3 (sub-phases 3a and 3b): unit tests for LinearFull and Spline.
 //
-// LinearFull (GPy linear.py) has K(X, X2) = X (W W^T + diag(kappa)) X2^T. These tests check
-// the reference values against an independent evaluation of that formula, the parameter
-// gradients (cross and self covariance) and the input gradients against central finite
+// LinearFull (GPy linear.py) has K(X, X2) = X (W W^T + diag(kappa)) X2^T. Spline (GPy spline.py)
+// is the one-dimensional linear spline with K = v^2 (1 + (1+c) u u'/16 + (c/3)(|d|^3 - (u^3 + u'^3))/4096).
+// These tests check the reference values against independent evaluations of those formulas, the
+// parameter gradients (cross and self covariance) and the input gradients against central finite
 // differences, the stream round-trip, and the guards.
 
 #include <algorithm>
@@ -367,6 +368,162 @@ static void testGuards()
   checkTrue("linfull setKappa wrong shape throws", threw);
 }
 
+// CIP-004A Phase 3b: Spline (GPy spline.py). K = v^2 f with u = x + 8, w = x' + 8, d = x - x',
+// f = 1 + (1 + c) u w / 16 + (c/3)(|d|^3 - (u^3 + w^3)) / 4096. Inputs are one-dimensional.
+static void testSplineValues()
+{
+  // Hand value at x = x' = 0 with v = c = 1: f = 1 + 2 * 64 / 16 - (1/3)(1024 / 4096) = 107/12.
+  {
+    CSplineKern kh(1);
+    CMatrix Z(1, 1);
+    Z.setVal(0.0, 0, 0);
+    checkNear("spline hand value at (0,0)", kh.computeElement(Z, 0, Z, 0), 107.0 / 12.0, 1e-14);
+  }
+  // With c = 0 the cubic terms vanish and K = v^2 (1 + u w / 16) with u = x + 8.
+  CMatrix X(4, 1);
+  X.setVal(-2.0, 0, 0); X.setVal(-0.5, 1, 0); X.setVal(1.3, 2, 0); X.setVal(3.0, 3, 0);
+  CSplineKern kc0(1);
+  kc0.setParam(2.0, 0);   // v = 2
+  kc0.setParam(0.0, 1);   // c = 0
+  CMatrix K0(4, 4);
+  kc0.compute(K0, X);
+  for(unsigned int i = 0; i < 4; i++)
+    for(unsigned int j = 0; j < 4; j++)
+    {
+      const double u = X.getVal(i, 0) + 8.0, w = X.getVal(j, 0) + 8.0;
+      checkNear("spline c=0 closed form (" + to_string(i) + "," + to_string(j) + ")",
+                K0.getVal(i, j), 4.0 * (1.0 + u * w / 16.0), 1e-12);
+    }
+
+  // Value path, symmetry and row-wise computation against the scalar element.
+  CSplineKern k(1);
+  k.setParam(1.7, 0);   // v
+  k.setParam(-0.6, 1);  // c, unconstrained
+  const CMatrix Xa = inputs(7, 1, 0.4), X2a = inputs(5, 1, 1.2);
+  CMatrix K(7, 5);
+  k.compute(K, Xa, X2a);
+  // Independent scalar evaluation of the GPy formula with v = 1.7 and c = -0.6.
+  const double v = 1.7, c = -0.6;
+  for(unsigned int i = 0; i < 7; i++)
+    for(unsigned int l = 0; l < 5; l++)
+    {
+      const double a = Xa.getVal(i, 0), b = X2a.getVal(l, 0);
+      const double u = a + 8.0, w = b + 8.0, dist = std::fabs(a - b);
+      const double f = 1.0 + (1.0 + c) * u * w / 16.0
+                       + (c / 3.0) * (dist * dist * dist - (u * u * u + w * w * w)) / 4096.0;
+      checkNear("spline K element (" + to_string(i) + "," + to_string(l) + ")", K.getVal(i, l), v * v * f, 1e-12);
+    }
+  CMatrix Kself(7, 7);
+  k.compute(Kself, Xa);
+  for(unsigned int i = 0; i < 7; i++)
+  {
+    checkNear("spline diagComputeElement " + to_string(i), k.diagComputeElement(Xa, i), Kself.getVal(i, i), 1e-12);
+    for(unsigned int l = 0; l < 7; l++)
+      checkNear("spline symmetry (" + to_string(i) + "," + to_string(l) + ")", Kself.getVal(i, l), Kself.getVal(l, i), 1e-12);
+  }
+  for(unsigned int row = 0; row < 5; row++)
+  {
+    CMatrix col(7, 1);
+    k.compute(col, Xa, X2a, row);
+    for(unsigned int i = 0; i < 7; i++)
+      checkNear("spline row compute (" + to_string(i) + "," + to_string(row) + ")", col.getVal(i, 0), K.getVal(i, row), 1e-12);
+  }
+
+  // Variance: getVariance is the amplitude v^2 on K; setVariance(s) sets v = sqrt(s); parameter 0 is v.
+  checkNear("spline getVariance is v^2", k.getVariance(), 1.7 * 1.7, 1e-12);
+  k.setVariance(4.0);
+  checkNear("spline setVariance(4) sets v = 2", k.getParam(0), 2.0, 1e-12);
+  checkNear("spline getVariance after setVariance", k.getVariance(), 4.0, 1e-12);
+  bool threw = false;
+  try { k.setVariance(-1.0); } catch(...) { threw = true; }
+  checkTrue("spline negative variance throws", threw);
+  checkTrue("spline numParams and names", k.getNumParams() == 2 && k.getParamName(0) == "variance" && k.getParamName(1) == "c");
+}
+
+static void testSplineGradients()
+{
+  {
+    CSplineKern k(1);
+    k.setParam(1.3, 0);
+    k.setParam(0.7, 1);
+    const CMatrix X = inputs(6, 1, 0.3), X2 = inputs(4, 1, 1.7);
+    fdCheckParams("spline cross", k, X, X2);
+    fdCheckParamsSelf("spline", k, X);
+    fdCheckInputGrads("spline", k, X, X2);
+  }
+  {
+    // Negative c and a wider input range (beyond [-8, 8] the formula is still defined).
+    CSplineKern k(1);
+    k.setParam(0.8, 0);
+    k.setParam(-1.4, 1);
+    CMatrix X(5, 1), X2(3, 1);
+    const double xs[5] = {-6.0, -2.5, 0.0, 2.2, 7.5}, zs[3] = {-7.0, 1.0, 4.5};
+    for(unsigned int i = 0; i < 5; i++) X.setVal(xs[i], i, 0);
+    for(unsigned int i = 0; i < 3; i++) X2.setVal(zs[i], i, 0);
+    fdCheckParams("spline negative c wide range", k, X, X2);
+    fdCheckParamsSelf("spline negative c wide range", k, X);
+    fdCheckInputGrads("spline negative c wide range", k, X, X2);
+  }
+}
+
+// Active dimension: the kernel acts on column 2 of 3-column inputs.
+static void testSplineActiveDims()
+{
+  CSplineKern k(1);
+  k.setActiveDims({2});
+  k.setParam(1.1, 0);
+  k.setParam(0.5, 1);
+  const CMatrix X = inputs(6, 3, 0.8), X2 = inputs(4, 3, 1.9);
+  CMatrix X1s(6, 1), X2s(4, 1);
+  for(unsigned int i = 0; i < 6; i++) X1s.setVal(X.getVal(i, 2), i, 0);
+  for(unsigned int i = 0; i < 4; i++) X2s.setVal(X2.getVal(i, 2), i, 0);
+  CSplineKern ref(1);
+  ref.setParam(1.1, 0);
+  ref.setParam(0.5, 1);
+  CMatrix K(6, 4), Kref(6, 4);
+  k.compute(K, X, X2);
+  ref.compute(Kref, X1s, X2s);
+  checkNear("spline active K vs sliced reference", maxAbsDiff(K, Kref), 0.0, 1e-12);
+  fdCheckParams("spline active cross", k, X, X2);
+  fdCheckInputGrads("spline active", k, X, X2);
+}
+
+static void testSplineStreamAndCopy()
+{
+  CSplineKern k(1);
+  k.setParam(1.25, 0);
+  k.setParam(-0.9, 1);
+  const CMatrix X = inputs(6, 1, 0.6);
+  CMatrix K(6, 6);
+  k.compute(K, X);
+
+  stringstream ss;
+  writeKernToStream(k, ss);
+  unique_ptr<CKern> k2(readKernFromStream(ss));
+  checkTrue("spline stream type", k2->getType() == "spline");
+  checkTrue("spline stream is Spline", dynamic_cast<CSplineKern*>(k2.get()) != nullptr);
+  checkTrue("spline stream numParams", k2->getNumParams() == 2);
+  for(unsigned int p = 0; p < 2; p++)
+    checkNear("spline stream param " + to_string(p), k2->getParam(p), k.getParam(p), 1e-14);
+  CMatrix K2(6, 6);
+  k2->compute(K2, X);
+  checkNear("spline stream round-trip K", maxAbsDiff(K, K2), 0.0, 1e-12);
+
+  CSplineKern kc(k);
+  CMatrix Kc(6, 6);
+  kc.compute(Kc, X);
+  for(unsigned int p = 0; p < 2; p++)
+    checkNear("spline copy param " + to_string(p), kc.getParam(p), k.getParam(p), 1e-14);
+  checkNear("spline copy K", maxAbsDiff(K, Kc), 0.0, 1e-12);
+}
+
+static void testSplineGuards()
+{
+  bool threw = false;
+  try { CSplineKern k(2); } catch(...) { threw = true; }
+  checkTrue("spline inputDim 2 throws", threw);
+}
+
 int main()
 {
   testValues();
@@ -375,6 +532,11 @@ int main()
   testActiveDims();
   testStreamAndCopy();
   testGuards();
+  testSplineValues();
+  testSplineGradients();
+  testSplineActiveDims();
+  testSplineStreamAndCopy();
+  testSplineGuards();
 
   if(nFail > 0)
   {

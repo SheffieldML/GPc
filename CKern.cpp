@@ -128,6 +128,8 @@ bool typesCompatible(const string& type, const string& name)
     return true;
   if(type=="periodicmatern52" && (name=="PeriodicMatern52" || name=="periodic_matern52"))
     return true;
+  if(type=="spline" && (name=="Spline" || name=="spline"))
+    return true;
   if(type=="linfull" && (name=="LinearFull" || name=="linear_full"))
     return true;
   return false;
@@ -155,6 +157,7 @@ string CKern::gpyComponentName() const
   if(t=="periodicmatern32") return "PeriodicMatern32";
   if(t=="periodicmatern52") return "PeriodicMatern52";
   if(t=="linfull") return "LinearFull";
+  if(t=="spline") return "Spline";
   if(t=="sim") return "eq_ode1";
   if(t=="lfm") return "eq_ode2";
   if(t=="rbfard") return "rbf";
@@ -11130,6 +11133,239 @@ void CLinearFullKern::readParamsFromStream(istream& in)
   readPriorsFromStream(in, numPriors);
 }
 
+// ---------------------------------------------------------------------------
+// CIP-004A Phase 3b: Spline (GPy spline.py). K = v^2 f(x, x') with u = x + 8, w = x' + 8, d = x - x',
+//   f = 1 + (1 + c) u w / 16 + (c/3) (|d|^3 - (u^3 + w^3)) / 4096.
+// Derivatives (K = v^2 f):
+//   dK/dv = 2 v f,   dK/dc = v^2 [u w / 16 + (|d|^3 - (u^3 + w^3)) / (3 * 4096)],
+//   dK/dx = v^2 [(1 + c) w / 16 + c d |d| / 4096 - c u^2 / 4096] (first argument),
+//   d K(x, x) / dx = 2 v^2 [(1 + c) u / 16 - c u^2 / 4096].
+// ---------------------------------------------------------------------------
+CSplineKern::CSplineKern() : CKern(), v(1.0), c(1.0)
+{
+  _init();
+  setInputDim(1);
+}
+CSplineKern::CSplineKern(unsigned int inDim) : CKern(), v(1.0), c(1.0)
+{
+  if(inDim!=1)
+    throw ndlexceptions::Error("Spline requires inputDim == 1 (GPy's Spline formula is one-dimensional).");
+  _init();
+  setInputDim(1);
+}
+CSplineKern::CSplineKern(const CSplineKern& kern)
+  : CKern(kern), v(kern.v), c(kern.c)
+{
+  _init();
+  setInputDim(kern.getInputDim());  // resets v and c via setInitParam ...
+  activeDims = kern.activeDims;
+  v = kern.v;                       // ... so restore them
+  c = kern.c;
+}
+CSplineKern::~CSplineKern()
+{
+}
+void CSplineKern::_init()
+{
+  setType("spline");
+  setName("Spline");
+  setStationary(false);
+}
+void CSplineKern::_initParams()
+{
+  if(getInputDim()!=1)
+    throw ndlexceptions::Error("Spline requires inputDim == 1.");
+  nParams = 2;
+  paramNames.clear();
+  clearTransforms();
+  setParamName("variance", 0);
+  addTransform(CTransform::defaultPositive(), 0);
+  setParamName("c", 1);
+}
+void CSplineKern::setInitParam()
+{
+  _initParams();
+  v = 1.0;
+  c = 1.0;
+}
+void CSplineKern::setScale(double newV)
+{
+  v = newV;
+}
+double CSplineKern::getVariance() const
+{
+  return v*v;
+}
+void CSplineKern::setVariance(double val)
+{
+  if(val<0.0)
+    throw ndlexceptions::Error("Spline variance must be non-negative.");
+  v = std::sqrt(val);
+}
+void CSplineKern::setParam(double val, unsigned int paramNo)
+{
+  BOUNDCHECK(paramNo<nParams);
+  if(paramNo==0)
+    v = val;
+  else
+    c = val;
+}
+double CSplineKern::getParam(unsigned int paramNo) const
+{
+  BOUNDCHECK(paramNo<nParams);
+  return (paramNo==0) ? v : c;
+}
+double CSplineKern::_x(const CMatrix& X, unsigned int row) const
+{
+  if(activeDims[0] >= X.getCols())
+    throw ndlexceptions::Error("Spline: active dimension exceeds the number of input columns.");
+  return X.getVal(row, activeDims[0]);
+}
+double CSplineKern::_f(double a, double b) const
+{
+  const double u = a + 8.0, w = b + 8.0, dist = std::fabs(a - b);
+  const double cubic = (dist*dist*dist - (u*u*u + w*w*w))/4096.0;
+  return 1.0 + (1.0 + c)*u*w/16.0 + c*cubic/3.0;
+}
+double CSplineKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                   const CMatrix& X2, unsigned int index2) const
+{
+  return v*v*_f(_x(X1, index1), _x(X2, index2));
+}
+double CSplineKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  return computeElement(X, index, X, index);
+}
+void CSplineKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==X2.getRows());
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int k=0; k<X2.getRows(); k++)
+      K.setVal(computeElement(X, i, X2, k), i, k);
+}
+void CSplineKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  MATRIXPROPERTIES(K.isSquare());
+  compute(K, X, X);
+  K.setSymmetric(true);
+}
+void CSplineKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  // K(i, 0) = k(X[i], X2[row]).
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==1);
+  BOUNDCHECK(row<X2.getRows());
+  for(unsigned int i=0; i<X.getRows(); i++)
+    K.setVal(computeElement(X, i, X2, row), i, 0);
+}
+void CSplineKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  // d K(X[row], X2[k]) / d X[row], scattered to the active column.
+  BOUNDCHECK(row<X.getRows());
+  DIMENSIONMATCH(gX.getRows()==X2.getRows());
+  DIMENSIONMATCH(gX.getCols()==X2.getCols());
+  if(!addG)
+    for(unsigned int k=0; k<gX.getRows(); k++)
+      for(unsigned int col=0; col<gX.getCols(); col++)
+        gX.setVal(0.0, k, col);
+  const double a = _x(X, row);
+  const double u = a + 8.0;
+  for(unsigned int k=0; k<X2.getRows(); k++)
+  {
+    const double b = _x(X2, k);
+    const double w = b + 8.0, dist = a - b;
+    const double val = v*v*((1.0 + c)*w/16.0 + c*dist*std::fabs(dist)/4096.0 - c*u*u/4096.0);
+    gX.addVal(val, k, activeDims[0]);
+  }
+}
+void CSplineKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  // d K(x_i, x_i) / d x_i = 2 v^2 [(1 + c) u / 16 - c u^2 / 4096], scattered to the active column.
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  if(!addG)
+    for(unsigned int i=0; i<gX.getRows(); i++)
+      for(unsigned int col=0; col<gX.getCols(); col++)
+        gX.setVal(0.0, i, col);
+  for(unsigned int i=0; i<X.getRows(); i++)
+  {
+    const double u = _x(X, i) + 8.0;
+    const double val = 2.0*v*v*((1.0 + c)*u/16.0 - c*u*u/4096.0);
+    gX.addVal(val, i, activeDims[0]);
+  }
+}
+vector<double> CSplineKern::_gradVector(const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  const unsigned int n = X.getRows(), mm = X2.getRows();
+  DIMENSIONMATCH(cvGrd.getRows()==n);
+  DIMENSIONMATCH(cvGrd.getCols()==mm);
+  double gv = 0.0, gc = 0.0;
+  for(unsigned int i=0; i<n; i++)
+    for(unsigned int k=0; k<mm; k++)
+    {
+      const double cv = cvGrd.getVal(i, k);
+      const double a = _x(X, i), b = _x(X2, k);
+      const double u = a + 8.0, w = b + 8.0, dist = std::fabs(a - b);
+      const double cubic = (dist*dist*dist - (u*u*u + w*w*w))/4096.0;
+      gv += cv*2.0*v*_f(a, b);
+      gc += cv*v*v*(u*w/16.0 + cubic/3.0);
+    }
+  return vector<double>{gv, gc};
+}
+double CSplineKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  return _gradVector(X, X2, cvGrd)[index];
+}
+double CSplineKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  DIMENSIONMATCH(X.rowsMatch(cvGrd));
+  return _gradVector(X, X, cvGrd)[index];
+}
+void CSplineKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows()==1);
+  DIMENSIONMATCH(g.getCols()==nParams);
+  const vector<double> gv = _gradVector(X, X2, cvGrd);
+  for(unsigned int i=0; i<nParams; i++)
+    g.setVal(gv[i], i);
+  if(regularise)
+    addPriorGrad(g);
+}
+void CSplineKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  getGradParams(g, X, X, cvGrd, regularise);
+}
+void CSplineKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "numParams", getNumParams());
+  CMatrix par(1, getNumParams());
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CSplineKern::readParamsFromStream(istream& in)
+{
+  const unsigned int d = readIntFromStream(in, "inputDim");
+  if(d!=1)
+    throw ndlexceptions::StreamFormatError("inputDim", "Spline requires inputDim == 1.");
+  setInputDim(d);
+  unsigned int nPars = readIntFromStream(in, "numParams");
+  if(nPars!=getNumParams())
+    throw ndlexceptions::StreamFormatError("numParams", "Listed number of parameters does not match computed number of parameters.");
+  CMatrix par(1, nPars);
+  par.fromStream(in);
+  setParams(par);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
 // CIP-004A Phase 2: GPy spectral periodic kernels (GPy periodic.py).
 // Value path (K, Kdiag), analytic parameter gradients (port of GPy's update_gradients_full) and
 // input gradients (an addition over GPy). Checked by finite differences in testGpyPhase2Kern and
@@ -12125,6 +12361,8 @@ CKern* readKernFromStream(istream& in)
     pkern = new CPeriodicMatern52Kern();
   else if(type=="linfull")
     pkern = new CLinearFullKern();
+  else if(type=="spline")
+    pkern = new CSplineKern();
   else
     throw ndlexceptions::StreamFormatError("type", "Unknown kernel type " + type);
   pkern->readParamsFromStream(in);  

@@ -1,7 +1,7 @@
 """CIP-004A Phase 3: GPy 1.16rc2 parity for the linear-basis kernels.
 
-Phase 3a covers LinearFull (GPy linear.py). Later sub-phases (Spline, TruncLinear,
-BasisFuncKernel family) extend this module.
+Phase 3a covers LinearFull (GPy linear.py) and Phase 3b covers Spline (GPy spline.py).
+Later sub-phases (TruncLinear, BasisFuncKernel family) extend this module.
 
 GPy-comparison tests skip when GPy is not importable. Descriptor and validation tests
 always run. Parameter order for LinearFull is W (row-major, input_dim x rank) followed by
@@ -165,3 +165,122 @@ def test_linear_full_validation():
 def test_linear_full_exported():
     assert "LinearFull" in gpc.kern.__all__
     assert hasattr(gpc.kern, "LinearFull")
+
+
+# ---------------------------------------------------------------- Spline (Phase 3b)
+
+
+def _spline_K(variance, c, X, X2):
+    """Reference K = v^2 (1 + (1+c) u u'/16 + (c/3)(|x-x'|^3 - (u^3 + u'^3))/4096) in NumPy."""
+    X2 = X if X2 is None else X2
+    x = np.asarray(X, dtype=float)[:, 0][:, None]
+    x2 = np.asarray(X2, dtype=float)[:, 0][None, :]
+    u = x + 8.0
+    w = x2 + 8.0
+    dist = np.abs(x - x2)
+    return variance**2 * (
+        1.0
+        + (1.0 + c) * u * w / 16.0
+        + (c / 3.0) * (dist**3 - (u**3 + w**3)) / 4096.0
+    )
+
+
+def _spline_grads_from_gpy(ref):
+    """Gradients in gpc order: variance (v), then c."""
+    return np.concatenate([
+        np.asarray(ref.variance.gradient, dtype=float).ravel(),
+        np.asarray(ref.c.gradient, dtype=float).ravel(),
+    ])
+
+
+def test_spline_matches_gpy_values():
+    GPy = _gpy()
+    X = _inputs(7, 1, 61) * 4.0  # spread over roughly [-8, 8] so both regimes of |x - x'| appear
+    X2 = _inputs(5, 1, 62) * 4.0
+    ref = GPy.kern.Spline(1, variance=1.7, c=-0.6)
+    got = gpc.kern.Spline(1, variance=1.7, c=-0.6)
+    np.testing.assert_allclose(np.asarray(got.K(X)), ref.K(X), rtol=1e-12, atol=1e-12)
+    np.testing.assert_allclose(np.asarray(got.K(X, X2)), ref.K(X, X2), rtol=1e-12, atol=1e-12)
+    np.testing.assert_allclose(np.diag(np.asarray(got.K(X))), ref.Kdiag(X), rtol=1e-12, atol=1e-12)
+
+
+def test_spline_defaults_match_gpy():
+    GPy = _gpy()
+    X = _inputs(6, 1, 63) * 3.0
+    ref = GPy.kern.Spline(1)
+    got = gpc.kern.Spline(1)
+    np.testing.assert_allclose(np.asarray(got.K(X)), ref.K(X), rtol=1e-12, atol=1e-12)
+    np.testing.assert_allclose(np.diag(np.asarray(got.K(X))), ref.Kdiag(X), rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.parametrize("variance,c", [(1.0, 1.0), (0.8, -1.4), (2.3, 0.35)])
+def test_spline_gradients_match_gpy(variance, c):
+    """variance (v) and c gradients of sum(cov * K) against GPy's update_gradients_full."""
+    GPy = _gpy()
+    X = _inputs(6, 1, 64) * 4.0
+    X2 = _inputs(4, 1, 65) * 4.0
+    rng = np.random.default_rng(int(1000 * abs(c)) + 7)
+    ref = GPy.kern.Spline(1, variance=variance, c=c)
+    got = gpc.kern.Spline(1, variance=variance, c=c)
+
+    cov = rng.standard_normal((X.shape[0], X2.shape[0]))
+    ref.update_gradients_full(cov, X, X2)
+    got_grad = np.asarray(got._grad_params(X, cov, X2)).ravel()
+    np.testing.assert_allclose(got_grad, _spline_grads_from_gpy(ref), rtol=1e-10, atol=1e-12)
+
+    cov_self = rng.standard_normal((X.shape[0], X.shape[0]))
+    ref.update_gradients_full(cov_self, X)
+    got_grad = np.asarray(got._grad_params(X, cov_self)).ravel()
+    np.testing.assert_allclose(got_grad, _spline_grads_from_gpy(ref), rtol=1e-10, atol=1e-12)
+
+
+def test_spline_gradients_match_finite_differences():
+    """Independent check: gpc's gradients agree with central differences of the NumPy reference."""
+    variance, c = 1.2, -0.7
+    X = _inputs(5, 1, 66) * 4.0
+    X2 = _inputs(4, 1, 67) * 4.0
+    rng = np.random.default_rng(68)
+    cov = rng.standard_normal((X.shape[0], X2.shape[0]))
+    got = gpc.kern.Spline(1, variance=variance, c=c)
+    analytic = np.asarray(got._grad_params(X, cov, X2)).ravel()
+    eps = 1e-6
+    fd = np.array([
+        np.sum(cov * (_spline_K(variance + eps, c, X, X2) - _spline_K(variance - eps, c, X, X2))) / (2 * eps),
+        np.sum(cov * (_spline_K(variance, c + eps, X, X2) - _spline_K(variance, c - eps, X, X2))) / (2 * eps),
+    ])
+    np.testing.assert_allclose(analytic, fd, rtol=1e-6, atol=1e-8)
+
+
+def test_spline_matches_numpy_reference():
+    X = _inputs(5, 1, 69) * 5.0
+    got = gpc.kern.Spline(1, variance=0.9, c=0.4)
+    np.testing.assert_allclose(np.asarray(got.K(X)), _spline_K(0.9, 0.4, X, None), rtol=1e-12, atol=1e-12)
+
+
+def test_spline_active_dims_select_column():
+    rng = np.random.default_rng(70)
+    X = rng.standard_normal((6, 3)) * 3.0
+    got = gpc.kern.Spline(1, variance=1.1, c=0.5, active_dims=[2])
+    expected = _spline_K(1.1, 0.5, X[:, [2]], None)
+    np.testing.assert_allclose(np.asarray(got.K(X)), expected, rtol=1e-12, atol=1e-12)
+
+
+def test_spline_descriptor_to_parts():
+    k = gpc.kern.Spline(1, variance=2.0, c=-0.5, active_dims=[0])
+    parts = k.to_parts()
+    assert len(parts) == 1
+    assert parts[0]["type"] == "spline"
+    assert parts[0]["input_dim"] == 1
+    assert parts[0]["variance"] == 2.0
+    assert parts[0]["c"] == -0.5
+    assert parts[0]["active_dims"] == [0]
+
+
+def test_spline_validation():
+    with pytest.raises(ValueError):
+        gpc.kern.Spline(2)
+
+
+def test_spline_exported():
+    assert "Spline" in gpc.kern.__all__
+    assert hasattr(gpc.kern, "Spline")

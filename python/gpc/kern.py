@@ -870,6 +870,53 @@ class LinearFull(Kern):
         return f"LinearFull({self.input_dim}, rank={self.rank}{dims})"
 
 
+class Spline(Kern):
+    """Linear spline kernel (Wahba 1990; GPy ``Spline``), one input dimension.
+
+    K = variance**2 * (1 + (1 + c) u u' / 16 + (c/3) (|x - x'|**3 - (u**3 + u'**3)) / 4096),
+    with u = x + 8 and u' = x' + 8. ``variance`` is GPy's variance parameter ``v`` (K scales with
+    v**2), and ``c`` is unconstrained. The defaults are 1.0 for both, as in GPy. Parameter order
+    is ``variance`` then ``c``.
+    """
+
+    def __init__(
+        self,
+        input_dim: int = 1,
+        variance: float = 1.0,
+        c: float = 1.0,
+        *,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        """Create a Spline descriptor (``input_dim`` must be 1, as in GPy's formula)."""
+        if int(input_dim) != 1:
+            raise ValueError("Spline requires input_dim == 1")
+        self.input_dim = 1
+        self.variance = float(variance)
+        self.c = float(c)
+        self.active_dims = (
+            [int(d) for d in active_dims] if active_dims is not None else None
+        )
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part: dict[str, Any] = {
+            "type": "spline",
+            "input_dim": self.input_dim,
+            "variance": self.variance,
+            "c": self.c,
+        }
+        if self.active_dims is not None:
+            part["active_dims"] = list(self.active_dims)
+        return [part]
+
+    def __repr__(self) -> str:
+        dims = (
+            f", active_dims={self.active_dims!r}"
+            if self.active_dims is not None
+            else ""
+        )
+        return f"Spline(variance={self.variance!r}, c={self.c!r}{dims})"
+
+
 class Coregionalize(Kern):
     """Output coregionalization B = W W^T + diag(kappa) (GPy ``Coregionalize``).
 
@@ -1429,6 +1476,7 @@ __all__ = [
     "PeriodicMatern32",
     "PeriodicMatern52",
     "LinearFull",
+    "Spline",
     "Cosine",
     "Brownian",
     "WienerVelocity",

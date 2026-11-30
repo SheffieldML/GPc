@@ -361,6 +361,16 @@ void applyAtomicParams(CKern& k, const py::dict& d)
     k.setByPath("period", dictGet(d, "period", 2.0 * M_PI));
     return;
   }
+  if(isType(type, {"spline", "Spline"}))
+  {
+    // GPy's variance is v (K scales with v^2) and c is unconstrained; both go through the typed API.
+    CSplineKern* sk = dynamic_cast<CSplineKern*>(&k);
+    if(!sk)
+      throw ndlexceptions::Error("applyAtomicParams: expected a Spline kernel");
+    sk->setScale(dictGet(d, "variance", 1.0));
+    sk->setC(dictGet(d, "c", 1.0));
+    return;
+  }
   if(isType(type, {"linfull", "LinearFull", "linear_full"}))
   {
     // W (input_dim x rank) and kappa (input_dim) are set through the typed API; the
@@ -528,6 +538,12 @@ makeAtomicKernFromPart(const CMatrix& X, const py::dict& d)
       throw ndlexceptions::Error("LinearFull requires rank >= 1");
     k = std::make_unique<CLinearFullKern>(inDim, rank);
     label = "linfull";
+  }
+  else if(isType(type, {"spline", "Spline"}))
+  {
+    // CSplineKern itself requires inputDim == 1 (GPy's Spline formula is one-dimensional).
+    k = std::make_unique<CSplineKern>(inDim);
+    label = "spline";
   }
   else if(isType(type, {"coregionalize", "Coregionalize", "coregion"}))
   {

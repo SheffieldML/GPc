@@ -2599,6 +2599,59 @@ class CLinearFullKern: public CKern {
   CMatrix kappa;  // 1 x inputDim
 };
 
+// CIP-004A Phase 3b: Spline (GPy spline.py), the linear spline kernel of Wahba (1990). It is defined
+// on one active dimension, with u = x + 8 and u' = x' + 8 (GPy's formula; inputs are assumed to lie
+// in roughly [-8, 8]):
+//   K(x, x') = v^2 [1 + (1 + c) u u' / 16 + (c/3) (|x - x'|/16)^3 - (c/3) ((u/16)^3 + (u'/16)^3)].
+// Parameters: "variance" = v (positive transform, GPy's variance parameter; K scales with v^2) and
+// "c" (unconstrained). getVariance() returns v^2, the amplitude on K, as CGplvm and other callers expect;
+// setVariance(s) sets v = sqrt(s). GPy's formula is one-dimensional, so inputDim must be 1.
+class CSplineKern: public CKern {
+ public:
+  using CKern::compute;
+  CSplineKern();
+  CSplineKern(unsigned int inDim);
+  CSplineKern(const CSplineKern&);
+  ~CSplineKern();
+  CSplineKern* clone() const
+  {
+    return new CSplineKern(*this);
+  }
+  double getScale() const { return v; }  // GPy variance parameter v
+  double getC() const { return c; }
+  void setScale(double newV);
+  void setC(double newC) { c = newC; }
+  double getVariance() const;  // v^2
+  void setVariance(double val);  // sets v = sqrt(val); val must be non-negative
+  void setInitParam();
+  double diagComputeElement(const CMatrix& X, unsigned int index) const;
+  void setParam(double val, unsigned int paramNum);
+  double getParam(unsigned int paramNum) const;
+  void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
+  void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  double getWhite() const { return 0.0; }
+  double computeElement(const CMatrix& X1, unsigned int index1,
+                        const CMatrix& X2, unsigned int index2) const;
+  void compute(CMatrix& K, const CMatrix& X) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise=true) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise=true) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const;
+  void writeParamsToStream(ostream& out) const;
+  void readParamsFromStream(istream& in);
+
+ private:
+  void _init();
+  void _initParams();
+  double _f(double a, double b) const;  // f(a, b) = K / v^2 for scalar inputs a, b
+  double _x(const CMatrix& X, unsigned int row) const;  // the active-dimension value of row
+  vector<double> _gradVector(const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
+  double v;  // GPy variance
+  double c;
+};
+
 // CIP-004A Phase 2: GPy spectral periodic kernels (GPy periodic.py).
 // K(x,x') = F(x) G^{-1} F(x')^T with the truncated Fourier basis
 // F_k(x) = cos(omega_k x + phi_k), omega_k = 2 pi (floor(k/2)+1) / period,

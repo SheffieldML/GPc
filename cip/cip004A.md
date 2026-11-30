@@ -3,7 +3,7 @@ author: "Neil Lawrence"
 created: "2026-11-30"
 id: "004A"
 last_updated: "2026-11-30"
-status: "In Progress"
+status: "Implemented"
 compressed: false
 related_requirements: ["0005", "000E", "0008", "0006", "001F"]
 related_cips: ["000C", "0014", "001D", "0038", "0048", "004B"]
@@ -26,7 +26,7 @@ title: "GPy 1.16rc covariance parity — complete remaining GPy.kern catalogue"
 - [x] Proposed - Initial idea documented
 - [x] Accepted - Approved, ready to start work (2026-11-30)
 - [x] In Progress - Actively being implemented (Phase 1 on branch `cip004A-gpy-covariance-parity`)
-- [ ] Implemented - Work complete, awaiting verification
+- [x] Implemented - Work complete, awaiting verification (Phases 1–6 implemented and verified against GPy 1.16.0rc2)
 - [ ] Closed - Verified and complete
 - [ ] Rejected - Will not be implemented
 - [ ] Deferred - Postponed
@@ -176,7 +176,7 @@ Already implemented in C++ (`CKern.h`) and wrapped in `gpc.kern`:
   - [x] Phase 5a: `Integral`, `Integral_Limits`, `Multidimensional_Integral_Limits` (C++ `CIntegralKern`, `CIntegralLimitsKern`, `CMultiDimIntegralLimitsKern`; FD-checked + stream round-tripped in `testGpyPhase5Kern`; Python descriptors match GPy `K(X)`, `K(X, X2)`, and `update_gradients_full` in `tests/test_cip004a_phase5_gpy_parity.py`)
   - [x] Phase 5b: `DiffKern` (C++ `CDiffKern`, `diff`, exposing 1st/2nd derivative blocks and parameter-gradient propagation; FD-checked + stream round-tripped in `testGpyPhase5Kern`; Python `gpc.kern.DiffKern` matches GPy `K(X)`, `K(X, X2)`, and `update_gradients_full`)
   - [x] Phase 5c: `IndependentOutputs`, `Hierarchical`, `MultioutputKern`, `MultioutputDerivativeKern` (C++ `CIndependentOutputsKern`, `CHierarchicalKern`, `CMultioutputKern`, `CMultioutputDerivKern`; FD-checked + stream round-tripped in `testGpyPhase5Kern`; Python descriptors match GPy `K(X)`, `K(X, X2)`, and `update_gradients_full`)
-- [ ] Phase 6: Remaining ODE kernels (`ODE_UY`, `ODE_UYC`, `ODE_st`, `ODE_t`)
+- [x] Phase 6: Remaining ODE kernels (`ODE_UY`, `ODE_UYC`, `ODE_st`, `ODE_t`) (C++ `COdeUyKern`, `COdeUycKern`, `COdeStKern`, `COdeTKern` with FD + stream tests in `testGpyPhase6Kern`; Python descriptors match GPy `K`, `K(X, X2)`, `Kdiag`, and `update_gradients_full` in `tests/test_cip004a_phase6_gpy_parity.py`)
 
 ## References
 

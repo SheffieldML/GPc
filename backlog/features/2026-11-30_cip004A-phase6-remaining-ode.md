@@ -1,7 +1,7 @@
 ---
 id: "2026-11-30_cip004A-phase6-remaining-ode"
 title: "CIP-004A Phase 6: Implement remaining ODE kernels (ODE_UY, ODE_UYC, ODE_st, ODE_t)"
-status: "Ready"
+status: "Completed"
 priority: "Low"
 created: "2026-11-30"
 last_updated: "2026-11-30"

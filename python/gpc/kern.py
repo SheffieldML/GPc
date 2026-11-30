@@ -2276,6 +2276,161 @@ class MultioutputDerivativeKern(Kern):
         return f"MultioutputDerivativeKern(kernels={self.kernels!r}, index_dim={self.index_dim})"
 
 
+class ODE_UY(Kern):
+    """First-order ODE covariance with Matern-3/2 driving GP (GPy ``ODE_UY``)."""
+
+    def __init__(
+        self,
+        input_dim: int = 2,
+        variance_U: float = 3.0,
+        variance_Y: float = 1.0,
+        lengthscale_U: float = 1.0,
+        lengthscale_Y: float = 1.0,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        if int(input_dim) != 2:
+            raise ValueError("ODE_UY requires input_dim == 2")
+        self.input_dim = 2
+        self.variance_U = float(variance_U)
+        self.variance_Y = float(variance_Y)
+        self.lengthscale_U = float(lengthscale_U)
+        self.lengthscale_Y = float(lengthscale_Y)
+        self.active_dims = [int(d) for d in active_dims] if active_dims is not None else None
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part: dict[str, Any] = {
+            "type": "ode_uy",
+            "input_dim": 2,
+            "variance_Y": self.variance_Y,
+            "variance_U": self.variance_U,
+            "lengthscale_Y": self.lengthscale_Y,
+            "lengthscale_U": self.lengthscale_U,
+        }
+        if self.active_dims is not None:
+            part["active_dims"] = list(self.active_dims)
+        return [part]
+
+
+class ODE_UYC(Kern):
+    """First-order ODE covariance with Matern-3/2 + bias driving GP (GPy ``ODE_UYC``)."""
+
+    def __init__(
+        self,
+        input_dim: int = 2,
+        variance_U: float = 3.0,
+        variance_Y: float = 1.0,
+        lengthscale_U: float = 1.0,
+        lengthscale_Y: float = 1.0,
+        ubias: float = 1.0,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        if int(input_dim) != 2:
+            raise ValueError("ODE_UYC requires input_dim == 2")
+        self.input_dim = 2
+        self.variance_U = float(variance_U)
+        self.variance_Y = float(variance_Y)
+        self.lengthscale_U = float(lengthscale_U)
+        self.lengthscale_Y = float(lengthscale_Y)
+        self.ubias = float(ubias)
+        self.active_dims = [int(d) for d in active_dims] if active_dims is not None else None
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part: dict[str, Any] = {
+            "type": "ode_uyc",
+            "input_dim": 2,
+            "variance_Y": self.variance_Y,
+            "variance_U": self.variance_U,
+            "lengthscale_Y": self.lengthscale_Y,
+            "lengthscale_U": self.lengthscale_U,
+            "ubias": self.ubias,
+        }
+        if self.active_dims is not None:
+            part["active_dims"] = list(self.active_dims)
+        return [part]
+
+
+class ODE_st(Kern):
+    """Spatio-temporal PDE/ODE covariance (GPy ``ODE_st``)."""
+
+    def __init__(
+        self,
+        input_dim: int = 3,
+        a: float = 1.0,
+        b: float = 1.0,
+        c: float = 1.0,
+        variance_Yx: float = 3.0,
+        variance_Yt: float = 1.5,
+        lengthscale_Yx: float = 1.5,
+        lengthscale_Yt: float = 1.5,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        if int(input_dim) != 3:
+            raise ValueError("ODE_st requires input_dim == 3")
+        self.input_dim = 3
+        self.a = float(a)
+        self.b = float(b)
+        self.c = float(c)
+        self.variance_Yx = float(variance_Yx)
+        self.variance_Yt = float(variance_Yt)
+        self.lengthscale_Yx = float(lengthscale_Yx)
+        self.lengthscale_Yt = float(lengthscale_Yt)
+        self.active_dims = [int(d) for d in active_dims] if active_dims is not None else None
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part: dict[str, Any] = {
+            "type": "ode_st",
+            "input_dim": 3,
+            "a": self.a,
+            "b": self.b,
+            "c": self.c,
+            "variance_Yt": self.variance_Yt,
+            "variance_Yx": self.variance_Yx,
+            "lengthscale_Yt": self.lengthscale_Yt,
+            "lengthscale_Yx": self.lengthscale_Yx,
+        }
+        if self.active_dims is not None:
+            part["active_dims"] = list(self.active_dims)
+        return [part]
+
+
+class ODE_t(Kern):
+    """Temporal ODE covariance (GPy ``ODE_t``)."""
+
+    def __init__(
+        self,
+        input_dim: int = 2,
+        a: float = 1.0,
+        c: float = 1.0,
+        variance_Yt: float = 3.0,
+        lengthscale_Yt: float = 1.5,
+        ubias: float = 1.0,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        if int(input_dim) != 2:
+            raise ValueError("ODE_t requires input_dim == 2")
+        self.input_dim = 2
+        self.a = float(a)
+        self.c = float(c)
+        self.variance_Yt = float(variance_Yt)
+        self.lengthscale_Yt = float(lengthscale_Yt)
+        self.ubias = float(ubias)
+        self.active_dims = [int(d) for d in active_dims] if active_dims is not None else None
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part: dict[str, Any] = {
+            "type": "ode_t",
+            "input_dim": 2,
+            "a": self.a,
+            "c": self.c,
+            "variance_Yt": self.variance_Yt,
+            "lengthscale_Yt": self.lengthscale_Yt,
+            "ubias": self.ubias,
+        }
+        if self.active_dims is not None:
+            part["active_dims"] = list(self.active_dims)
+        return [part]
+
+
 __all__ = [
     "Kern",
     "Conv",
@@ -2322,6 +2477,10 @@ __all__ = [
     "Hierarchical",
     "MultioutputKern",
     "MultioutputDerivativeKern",
+    "ODE_UY",
+    "ODE_UYC",
+    "ODE_st",
+    "ODE_t",
     "Cosine",
     "Brownian",
     "WienerVelocity",

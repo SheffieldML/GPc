@@ -32,16 +32,16 @@ def place_unit(old, case: str, seed: int, dir_new, a_new: float, s_new: float):
     """M+1 model: old units and kernel/beta copied exactly; new unit at (dir_new, a_new, s_new)."""
     W = old.inducing_windows()
     M, dd = W.shape
-    v_old = old.opt_params()
+    v_old = old.raw_opt_params()
     tail_old = v_old[M * dd + M:]
     new = g.construct(case, seed, M + 1)
     new.set_window_unit(M, dir_new, a_new, s_new)
-    v_new = new.opt_params()
+    v_new = new.raw_opt_params()
     for c in range(dd):
         v_new[c * (M + 1): c * (M + 1) + M] = v_old[c * M: c * M + M]
     v_new[dd * (M + 1): dd * (M + 1) + M] = v_old[dd * M: dd * M + M]
     v_new[dd * (M + 1) + (M + 1):] = tail_old
-    new.set_opt_params(v_new)
+    new.set_raw_opt_params(v_new)
     return new
 
 

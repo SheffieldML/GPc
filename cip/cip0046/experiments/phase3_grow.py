@@ -133,7 +133,7 @@ def grow_model(old, case: str, seed: int, arm: str, rng: np.random.Generator):
     M, dd = W.shape
     d1 = dd - 1
     s = widths(old, M)
-    v_old = old.opt_params()
+    v_old = old.raw_opt_params()
     n_ind_old = M * dd + M
     tail_old = v_old[n_ind_old:]
     new = construct(case, seed, M + 1)
@@ -172,7 +172,7 @@ def grow_model(old, case: str, seed: int, arm: str, rng: np.random.Generator):
     else:
         raise ValueError(arm)
     new.set_window_unit(M, new_dir, new_a, new_s)
-    v_new = new.opt_params()
+    v_new = new.raw_opt_params()
     # Carry over the old optimiser entries exactly: W is column-major with dd columns of
     # length M in the old layout and M+1 in the new one; widths follow; kernel/beta tail last.
     for c in range(dd):
@@ -180,7 +180,7 @@ def grow_model(old, case: str, seed: int, arm: str, rng: np.random.Generator):
     v_new[dd * (M + 1): dd * (M + 1) + M] = v_old[dd * M: dd * M + M]
     assert len(v_new) - dd * (M + 1) - (M + 1) == len(tail_old)
     v_new[dd * (M + 1) + (M + 1):] = tail_old
-    new.set_opt_params(v_new)
+    new.set_raw_opt_params(v_new)
     if split_w:
         new.set_window_unit(w, w_dir, max(a_w - delta, A_MIN + 1e-6), half)
     # Exact carry-over check on units that are not modified (raw readback).

@@ -160,11 +160,13 @@ def apply_move(model, arm: str, rep: dict, rng: np.random.Generator) -> bool:
 
 def attempt(model, arm: str, rep: dict, rng: np.random.Generator, force_reject: bool):
     """One deferred-acceptance decision (matched control, then the moved run)."""
-    snap = model.opt_params()
+    # Raw (untransformed) snapshots: the transformed vector is not exactly invertible, so a
+    # rollback through it would not reproduce the control path (backlog 2026-11-30).
+    snap = model.raw_opt_params()
     model.optimize(iters=CHUNK)                     # control: no-move chunk
     ctrl_obj = float(model.objective())
-    ctrl_vec = model.opt_params()
-    model.set_opt_params(snap)
+    ctrl_vec = model.raw_opt_params()
+    model.set_raw_opt_params(snap)
     moved = apply_move(model, arm if arm != "forced_reject" else "merge_respawn", rep, rng)
     mov_obj = np.inf
     if moved:
@@ -173,7 +175,7 @@ def attempt(model, arm: str, rep: dict, rng: np.random.Generator, force_reject: 
     accept = bool(moved and not force_reject and mov_obj < ctrl_obj)
     restore_obj_err = 0.0
     if not accept:
-        model.set_opt_params(ctrl_vec)               # restore the control path
+        model.set_raw_opt_params(ctrl_vec)           # restore the control path, bit for bit
         restore_obj_err = abs(float(model.objective()) - ctrl_obj)
     return dict(moved=int(moved), accepted=int(accept), ctrl_obj=ctrl_obj,
                 mov_obj=mov_obj, restore_obj_err=restore_obj_err)

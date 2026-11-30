@@ -126,6 +126,8 @@ bool typesCompatible(const string& type, const string& name)
     return true;
   if(type=="periodicmatern52" && (name=="PeriodicMatern52" || name=="periodic_matern52"))
     return true;
+  if(type=="linfull" && (name=="LinearFull" || name=="linear_full"))
+    return true;
   return false;
 }
 
@@ -150,6 +152,7 @@ string CKern::gpyComponentName() const
   if(t=="periodicexp") return "PeriodicExponential";
   if(t=="periodicmatern32") return "PeriodicMatern32";
   if(t=="periodicmatern52") return "PeriodicMatern52";
+  if(t=="linfull") return "LinearFull";
   if(t=="sim") return "eq_ode1";
   if(t=="lfm") return "eq_ode2";
   if(t=="rbfard") return "rbf";
@@ -10797,6 +10800,333 @@ void CWhiteHeteroscedasticKern::readParamsFromStream(istream& in)
 }
 
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// CIP-004A Phase 3: LinearFull (GPy linear.py LinearFull). K = X P X'^T with P = W W^T + diag(kappa).
+// Parameter gradients: d/dkappa_j = sum_ik c_ik X_ij X'_kj and
+// d/dW_jr = sum_ik c_ik (X_ij (X'W)_kr + X'_kj (XW)_ir), for cross and self covariance alike.
+// ---------------------------------------------------------------------------
+CLinearFullKern::CLinearFullKern() : CKern(), rank(1)
+{
+  _init();
+  setInputDim(1);
+}
+CLinearFullKern::CLinearFullKern(unsigned int inDim, unsigned int r) : CKern(), rank(r)
+{
+  if(inDim<1)
+    throw ndlexceptions::Error("LinearFull requires inputDim >= 1.");
+  if(r<1)
+    throw ndlexceptions::Error("LinearFull requires rank >= 1.");
+  _init();
+  setInputDim(inDim);
+}
+CLinearFullKern::CLinearFullKern(const CLinearFullKern& kern)
+  : CKern(kern), rank(kern.rank)
+{
+  _init();
+  setInputDim(kern.getInputDim());  // resets W and kappa via setInitParam ...
+  activeDims = kern.activeDims;
+  W = kern.W;                       // ... so restore them
+  kappa = kern.kappa;
+}
+CLinearFullKern::~CLinearFullKern()
+{
+}
+void CLinearFullKern::_init()
+{
+  setType("linfull");
+  setName("LinearFull");
+  setStationary(false);
+}
+// Sizes, names and positivity transforms for the current inputDim and rank. Values are not touched.
+void CLinearFullKern::_initParams()
+{
+  const unsigned int d = getInputDim();
+  if(d<1)
+    throw ndlexceptions::Error("LinearFull requires inputDim >= 1.");
+  if(W.getRows()!=d || W.getCols()!=rank)
+    W.resize(d, rank);
+  if(kappa.getRows()!=1 || kappa.getCols()!=d)
+    kappa.resize(1, d);
+  nParams = d*rank + d;
+  paramNames.clear();
+  clearTransforms();
+  for(unsigned int i=0; i<nParams; i++)
+  {
+    if(i<d*rank)
+      setParamName("W", i);
+    else
+    {
+      setParamName("kappa", i);
+      addTransform(CTransform::defaultPositive(), i);
+    }
+  }
+}
+double CLinearFullKern::getVariance() const
+{
+  const CMatrix P = _P();
+  double s = 0.0;
+  for(unsigned int j=0; j<getInputDim(); j++)
+    s += P.getVal(j, j);
+  return s;
+}
+void CLinearFullKern::setVariance(double /*val*/)
+{
+  throw ndlexceptions::Error("LinearFull has no single variance; set W and kappa instead.");
+}
+void CLinearFullKern::setInitParam()
+{
+  _initParams();
+  for(unsigned int i=0; i<W.getRows(); i++)
+    for(unsigned int m=0; m<W.getCols(); m++)
+      W.setVal(1.0, i, m);
+  for(unsigned int j=0; j<kappa.getCols(); j++)
+    kappa.setVal(1.0, 0, j);
+}
+void CLinearFullKern::setW(const CMatrix& newW)
+{
+  DIMENSIONMATCH(newW.getRows()==getInputDim());
+  DIMENSIONMATCH(newW.getCols()==rank);
+  W = newW;
+}
+void CLinearFullKern::setKappa(const CMatrix& newKappa)
+{
+  DIMENSIONMATCH(newKappa.getRows()==1);
+  DIMENSIONMATCH(newKappa.getCols()==getInputDim());
+  kappa = newKappa;
+}
+CMatrix CLinearFullKern::_P() const
+{
+  const unsigned int d = getInputDim();
+  CMatrix P(d, d);
+  for(unsigned int i=0; i<d; i++)
+    for(unsigned int j=0; j<d; j++)
+    {
+      double s = (i==j) ? kappa.getVal(0, i) : 0.0;
+      for(unsigned int m=0; m<rank; m++)
+        s += W.getVal(i, m)*W.getVal(j, m);
+      P.setVal(s, i, j);
+    }
+  return P;
+}
+double CLinearFullKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  return computeElement(X, index, X, index);
+}
+void CLinearFullKern::setParam(double val, unsigned int paramNo)
+{
+  BOUNDCHECK(paramNo<nParams);
+  const unsigned int d = getInputDim();
+  if(paramNo<d*rank)
+    W.setVal(val, paramNo/rank, paramNo%rank);
+  else
+    kappa.setVal(val, 0, paramNo-d*rank);
+}
+double CLinearFullKern::getParam(unsigned int paramNo) const
+{
+  BOUNDCHECK(paramNo<nParams);
+  const unsigned int d = getInputDim();
+  if(paramNo<d*rank)
+    return W.getVal(paramNo/rank, paramNo%rank);
+  return kappa.getVal(0, paramNo-d*rank);
+}
+// Active columns of X (full input width) in the kernel's own order. Other kernels in this file read
+// X through activeDims; LinearFull does the same so that it works on sub-spaces (e.g. ICM slices).
+CMatrix CLinearFullKern::_gather(const CMatrix& X) const
+{
+  const unsigned int d = getInputDim();
+  for(unsigned int a=0; a<d; a++)
+    if(activeDims[a] >= X.getCols())
+      throw ndlexceptions::Error("LinearFull: active dimension exceeds the number of input columns.");
+  CMatrix Y(X.getRows(), d);
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int a=0; a<d; a++)
+      Y.setVal(X.getVal(i, activeDims[a]), i, a);
+  return Y;
+}
+void CLinearFullKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  // d K(X[row], X2[k]) / d X[row] = P X2[k]^T, one row per X2 point; scattered to the active columns.
+  const unsigned int d = getInputDim();
+  BOUNDCHECK(row<X.getRows());
+  DIMENSIONMATCH(gX.getRows()==X2.getRows());
+  DIMENSIONMATCH(gX.getCols()==X2.getCols());
+  const CMatrix P = _P();
+  const CMatrix X2a = _gather(X2);
+  if(!addG)
+    for(unsigned int k=0; k<gX.getRows(); k++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, k, c);
+  for(unsigned int k=0; k<X2.getRows(); k++)
+    for(unsigned int j=0; j<d; j++)
+    {
+      double val = 0.0;
+      for(unsigned int b=0; b<d; b++)
+        val += P.getVal(j, b)*X2a.getVal(k, b);
+      gX.addVal(val, k, activeDims[j]);
+    }
+}
+void CLinearFullKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  // d K(x_i, x_i) / d x_i = 2 P x_i, scattered to the active columns.
+  const unsigned int d = getInputDim();
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  const CMatrix P = _P();
+  const CMatrix Xa = _gather(X);
+  if(!addG)
+    for(unsigned int i=0; i<gX.getRows(); i++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, i, c);
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int j=0; j<d; j++)
+    {
+      double val = 0.0;
+      for(unsigned int b=0; b<d; b++)
+        val += 2.0*P.getVal(j, b)*Xa.getVal(i, b);
+      gX.addVal(val, i, activeDims[j]);
+    }
+}
+double CLinearFullKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                       const CMatrix& X2, unsigned int index2) const
+{
+  const unsigned int d = getInputDim();
+  const CMatrix P = _P();
+  double s = 0.0;
+  for(unsigned int a=0; a<d; a++)
+  {
+    double pa = 0.0;
+    for(unsigned int b=0; b<d; b++)
+      pa += P.getVal(a, b)*X2.getVal(index2, activeDims[b]);
+    s += X1.getVal(index1, activeDims[a])*pa;
+  }
+  return s;
+}
+void CLinearFullKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  const unsigned int d = getInputDim();
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==X2.getRows());
+  const CMatrix Xa = _gather(X);
+  const CMatrix X2a = _gather(X2);
+  CMatrix XP(Xa.getRows(), d);
+  XP.gemm(Xa, _P(), 1.0, 0.0, "n", "n");
+  K.gemm(XP, X2a, 1.0, 0.0, "n", "t");
+}
+void CLinearFullKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  MATRIXPROPERTIES(K.isSquare());
+  compute(K, X, X);
+  K.setSymmetric(true);
+}
+void CLinearFullKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  // K(i, 0) = k(X[i], X2[row]).
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==1);
+  const unsigned int d = getInputDim();
+  const CMatrix P = _P();
+  const CMatrix Xa = _gather(X);
+  const CMatrix X2a = _gather(X2);
+  vector<double> pv(d, 0.0);
+  for(unsigned int a=0; a<d; a++)
+    for(unsigned int b=0; b<d; b++)
+      pv[a] += P.getVal(a, b)*X2a.getVal(row, b);
+  for(unsigned int i=0; i<Xa.getRows(); i++)
+  {
+    double s = 0.0;
+    for(unsigned int a=0; a<d; a++)
+      s += Xa.getVal(i, a)*pv[a];
+    K.setVal(s, i, 0);
+  }
+}
+vector<double> CLinearFullKern::_gradVector(const CMatrix& Xfull, const CMatrix& X2full, const CMatrix& cvGrd) const
+{
+  const unsigned int d = getInputDim();
+  const CMatrix X = _gather(Xfull);
+  const CMatrix X2 = _gather(X2full);
+  const unsigned int n = X.getRows(), mm = X2.getRows();
+  DIMENSIONMATCH(cvGrd.getRows()==n);
+  DIMENSIONMATCH(cvGrd.getCols()==mm);
+  // XW = X W and X2W = X2 W (row-major, rank columns).
+  vector<double> XW(n*rank, 0.0), X2W(mm*rank, 0.0);
+  for(unsigned int i=0; i<n; i++)
+    for(unsigned int r=0; r<rank; r++)
+      for(unsigned int j=0; j<d; j++)
+        XW[i*rank+r] += X.getVal(i, j)*W.getVal(j, r);
+  for(unsigned int k=0; k<mm; k++)
+    for(unsigned int r=0; r<rank; r++)
+      for(unsigned int j=0; j<d; j++)
+        X2W[k*rank+r] += X2.getVal(k, j)*W.getVal(j, r);
+  vector<double> g(nParams, 0.0);
+  for(unsigned int i=0; i<n; i++)
+    for(unsigned int k=0; k<mm; k++)
+    {
+      const double c = cvGrd.getVal(i, k);
+      for(unsigned int j=0; j<d; j++)
+      {
+        const double xij = X.getVal(i, j), x2kj = X2.getVal(k, j);
+        g[d*rank + j] += c*xij*x2kj;  // kappa_j
+        for(unsigned int r=0; r<rank; r++)
+          g[j*rank + r] += c*(xij*X2W[k*rank+r] + x2kj*XW[i*rank+r]);  // W_jr
+      }
+    }
+  return g;
+}
+double CLinearFullKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  return _gradVector(X, X2, cvGrd)[index];
+}
+double CLinearFullKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  DIMENSIONMATCH(X.rowsMatch(cvGrd));
+  return _gradVector(X, X, cvGrd)[index];
+}
+void CLinearFullKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows()==1);
+  DIMENSIONMATCH(g.getCols()==nParams);
+  const vector<double> v = _gradVector(X, X2, cvGrd);
+  for(unsigned int i=0; i<nParams; i++)
+    g.setVal(v[i], i);
+  if(regularise)
+    addPriorGrad(g);
+}
+void CLinearFullKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  getGradParams(g, X, X, cvGrd, regularise);
+}
+void CLinearFullKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "rank", rank);
+  writeToStream(out, "numParams", getNumParams());
+  CMatrix par(1, getNumParams());
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CLinearFullKern::readParamsFromStream(istream& in)
+{
+  const unsigned int d = readIntFromStream(in, "inputDim");
+  rank = readIntFromStream(in, "rank");
+  if(rank<1)
+    throw ndlexceptions::StreamFormatError("rank", "LinearFull requires rank >= 1.");
+  setInputDim(d);
+  unsigned int nPars = readIntFromStream(in, "numParams");
+  if(nPars!=getNumParams())
+    throw ndlexceptions::StreamFormatError("numParams", "Listed number of parameters does not match computed number of parameters.");
+  CMatrix par(1, nPars);
+  par.fromStream(in);
+  setParams(par);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
 // CIP-004A Phase 2: GPy spectral periodic kernels (GPy periodic.py).
 // Value path (K, Kdiag), analytic parameter gradients (port of GPy's update_gradients_full) and
 // input gradients (an addition over GPy). Checked by finite differences in testGpyPhase2Kern and
@@ -11786,6 +12116,8 @@ CKern* readKernFromStream(istream& in)
     pkern = new CPeriodicMatern32Kern();
   else if(type=="periodicmatern52")
     pkern = new CPeriodicMatern52Kern();
+  else if(type=="linfull")
+    pkern = new CLinearFullKern();
   else
     throw ndlexceptions::StreamFormatError("type", "Unknown kernel type " + type);
   pkern->readParamsFromStream(in);  

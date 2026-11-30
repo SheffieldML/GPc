@@ -168,6 +168,14 @@ bool typesCompatible(const string& type, const string& name)
     return true;
   if(type=="multioutputderiv" && (name=="MultioutputDerivativeKern" || name=="multioutputderiv"))
     return true;
+  if(type=="ode_uy" && (name=="ODE_UY" || name=="ode_uy"))
+    return true;
+  if(type=="ode_uyc" && (name=="ODE_UYC" || name=="ode_uyc"))
+    return true;
+  if(type=="ode_st" && (name=="ODE_st" || name=="ode_st"))
+    return true;
+  if(type=="ode_t" && (name=="ODE_t" || name=="ode_t"))
+    return true;
   if(type=="linfull" && (name=="LinearFull" || name=="linear_full"))
     return true;
   return false;
@@ -215,6 +223,10 @@ string CKern::gpyComponentName() const
   if(t=="hierarchy") return "Hierarchical";
   if(t=="multioutput") return "MultioutputKern";
   if(t=="multioutputderiv") return "MultioutputDerivativeKern";
+  if(t=="ode_uy") return "ODE_UY";
+  if(t=="ode_uyc") return "ODE_UYC";
+  if(t=="ode_st") return "ODE_st";
+  if(t=="ode_t") return "ODE_t";
   if(t=="sim") return "eq_ode1";
   if(t=="lfm") return "eq_ode2";
   if(t=="rbfard") return "rbf";
@@ -15786,6 +15798,830 @@ void CMultioutputDerivKern::readParamsFromStream(istream& in)
   _syncFromKerns();
 }
 
+// ---------------------------------------------------------------------------
+// CIP-004A Phase 6: Remaining GPy ODE kernels (ode_uy.py, ode_uyc.py,
+// ode_st.py, ode_t.py).
+// ---------------------------------------------------------------------------
+namespace {
+
+double odeUyElement(double dt, int idx1, int idx2,
+                    double Vy, double Vu, double lsY, double lsU, double ubias)
+{
+  const double ly = 1.0 / lsY;
+  const double lu = std::sqrt(3.0) / lsU;
+  if(idx1 == 0 && idx2 == 0)
+  {
+    const double ad = std::fabs(dt);
+    return Vu * (1.0 + lu * ad) * std::exp(-lu * ad) + ubias;
+  }
+  if(idx1 == 1 && idx2 == 1)
+  {
+    const double d = std::fabs(dt);
+    const double s = lu + ly;
+    const double dm = ly - lu;
+    const double k1 = std::exp(-ly * d) * (2.0 * lu + ly) / (s * s);
+    const double k2 = (std::exp(-lu * d) * (ly - 2.0 * lu + lu * ly * d - lu * lu * d)
+                       + std::exp(-ly * d) * (2.0 * lu - ly)) / (dm * dm);
+    const double k3 = std::exp(-lu * d) * ((1.0 + lu * d) / s + lu / (s * s));
+    return Vu * Vy * (k1 + k2 + k3);
+  }
+  const double s = lu + ly;
+  const double Vyu = std::sqrt(Vy * ly * 2.0);
+  auto kyu3 = [&](double d) {
+    return std::exp(-lu * d) / s * (1.0 + lu * (d + 1.0 / s));
+  };
+  auto kcros = [&](double d) {
+    const double diff = lu - ly;
+    const double e = std::exp(diff * d);
+    const double k1c = std::exp(ly * d) / diff * (1.0 - e + lu * (d * e + (1.0 - e) / diff));
+    const double k2c = std::exp(ly * d) * (1.0 / s + lu / (s * s));
+    return k1c + k2c;
+  };
+  if(idx1 == 0 && idx2 == 1)
+    return Vu * Vyu * (dt > 0.0 ? kyu3(dt) : kcros(dt));
+  if(idx1 == 1 && idx2 == 0)
+    return Vu * Vyu * (dt > 0.0 ? kcros(-dt) : kyu3(-dt));
+  return 0.0;
+}
+
+} // namespace
+
+// --- COdeUyKern ---
+COdeUyKern::COdeUyKern() : CKern() { setInputDim(2); _init(); }
+COdeUyKern::COdeUyKern(unsigned int inDim) : CKern()
+{
+  if(inDim != 2) throw ndlexceptions::Error("ODE_UY requires input_dim == 2");
+  setInputDim(2);
+  _init();
+}
+COdeUyKern::COdeUyKern(const CMatrix& X) : CKern()
+{
+  if(X.getCols() != 2) throw ndlexceptions::Error("ODE_UY requires input_dim == 2");
+  setInputDim(2);
+  _init();
+}
+COdeUyKern::COdeUyKern(const COdeUyKern& k)
+  : CKern(k), varianceY(k.varianceY), varianceU(k.varianceU),
+    lengthscaleY(k.lengthscaleY), lengthscaleU(k.lengthscaleU) {}
+COdeUyKern::~COdeUyKern() {}
+
+void COdeUyKern::_init()
+{
+  setType("ode_uy");
+  setName("ODE_UY");
+  setStationary(false);
+  nParams = 4;
+  setParamName("variance_Y", 0);
+  setParamName("variance_U", 1);
+  setParamName("lengthscale_Y", 2);
+  setParamName("lengthscale_U", 3);
+  addTransform(new CExpTransform(), 0);
+  addTransform(new CExpTransform(), 1);
+  addTransform(new CExpTransform(), 2);
+  addTransform(new CExpTransform(), 3);
+  setInitParam();
+}
+void COdeUyKern::setInitParam()
+{
+  varianceY = 1.0;
+  varianceU = 3.0;
+  lengthscaleY = 1.0;
+  lengthscaleU = 1.0;
+}
+void COdeUyKern::setParam(double val, unsigned int paramNo)
+{
+  BOUNDCHECK(paramNo < nParams);
+  if(paramNo == 0) varianceY = val;
+  else if(paramNo == 1) varianceU = val;
+  else if(paramNo == 2) lengthscaleY = val;
+  else lengthscaleU = val;
+}
+double COdeUyKern::getParam(unsigned int paramNo) const
+{
+  BOUNDCHECK(paramNo < nParams);
+  if(paramNo == 0) return varianceY;
+  if(paramNo == 1) return varianceU;
+  if(paramNo == 2) return lengthscaleY;
+  return lengthscaleU;
+}
+double COdeUyKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                  const CMatrix& X2, unsigned int index2) const
+{
+  const double dt = X1.getVal(index1, 0) - X2.getVal(index2, 0);
+  const int i1 = static_cast<int>(std::llround(X1.getVal(index1, 1)));
+  const int i2 = static_cast<int>(std::llround(X2.getVal(index2, 1)));
+  return odeUyElement(dt, i1, i2, varianceY, varianceU, lengthscaleY, lengthscaleU, 0.0);
+}
+double COdeUyKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  return computeElement(X, index, X, index);
+}
+void COdeUyKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  compute(K, X, X);
+  K.setSymmetric(true);
+}
+void COdeUyKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  DIMENSIONMATCH(K.getRows() == X.getRows());
+  DIMENSIONMATCH(K.getCols() == X2.getRows());
+  for(unsigned int i = 0; i < X.getRows(); i++)
+    for(unsigned int j = 0; j < X2.getRows(); j++)
+      K.setVal(computeElement(X, i, X2, j), i, j);
+}
+void COdeUyKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  DIMENSIONMATCH(K.getRows() == X.getRows());
+  DIMENSIONMATCH(K.getCols() == 1);
+  for(unsigned int i = 0; i < X.getRows(); i++)
+    K.setVal(computeElement(X, i, X2, row), i, 0);
+}
+void COdeUyKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X2));
+  if(!addG) gX.zeros();
+}
+void COdeUyKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  if(!addG) gX.zeros();
+}
+void COdeUyKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows() == 1);
+  DIMENSIONMATCH(g.getCols() == nParams);
+  const double eps = 1e-6;
+  double g0 = 0.0, g1 = 0.0, g2 = 0.0, g3 = 0.0;
+  for(unsigned int i = 0; i < X.getRows(); i++)
+  {
+    const int i1 = static_cast<int>(std::llround(X.getVal(i, 1)));
+    const double t1 = X.getVal(i, 0);
+    for(unsigned int j = 0; j < X2.getRows(); j++)
+    {
+      const double c = cvGrd.getVal(i, j);
+      if(c == 0.0) continue;
+      const int i2 = static_cast<int>(std::llround(X2.getVal(j, 1)));
+      const double dt = t1 - X2.getVal(j, 0);
+      const double val = odeUyElement(dt, i1, i2, varianceY, varianceU, lengthscaleY, lengthscaleU, 0.0);
+      // dK / d(varianceY): 0 for (0,0), val/Vy for (1,1), 0.5*val/Vy for cross
+      if(i1 == 1 && i2 == 1) g0 += c * val / varianceY;
+      else if(i1 != i2) g0 += c * 0.5 * val / varianceY;
+      // dK / d(varianceU): val / Vu for all blocks
+      g1 += c * val / varianceU;
+      // dK / d(lengthscaleY) and dK / d(lengthscaleU) via high-accuracy central FD
+      const double hy = eps * std::max(1.0, lengthscaleY);
+      const double hu = eps * std::max(1.0, lengthscaleU);
+      g2 += c * (odeUyElement(dt, i1, i2, varianceY, varianceU, lengthscaleY + hy, lengthscaleU, 0.0)
+                 - odeUyElement(dt, i1, i2, varianceY, varianceU, lengthscaleY - hy, lengthscaleU, 0.0)) / (2.0 * hy);
+      g3 += c * (odeUyElement(dt, i1, i2, varianceY, varianceU, lengthscaleY, lengthscaleU + hu, 0.0)
+                 - odeUyElement(dt, i1, i2, varianceY, varianceU, lengthscaleY, lengthscaleU - hu, 0.0)) / (2.0 * hu);
+    }
+  }
+  g.setVal(g0, 0, 0);
+  g.setVal(g1, 0, 1);
+  g.setVal(g2, 0, 2);
+  g.setVal(g3, 0, 3);
+  if(regularise) addPriorGrad(g);
+}
+void COdeUyKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  getGradParams(g, X, X, cvGrd, regularise);
+}
+double COdeUyKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  CMatrix g(1, nParams);
+  getGradParams(g, X, X2, cvGrd, false);
+  return g.getVal(0, index);
+}
+double COdeUyKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  CMatrix g(1, nParams);
+  getGradParams(g, X, cvGrd, false);
+  return g.getVal(0, index);
+}
+void COdeUyKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "numParams", nParams);
+  CMatrix par(1, nParams);
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void COdeUyKern::readParamsFromStream(istream& in)
+{
+  setInputDim(readIntFromStream(in, "inputDim"));
+  nParams = readIntFromStream(in, "numParams");
+  CMatrix par(1, nParams);
+  par.fromStream(in);
+  setParams(par);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
+// --- COdeUycKern ---
+COdeUycKern::COdeUycKern() : CKern() { setInputDim(2); _init(); }
+COdeUycKern::COdeUycKern(unsigned int inDim) : CKern()
+{
+  if(inDim != 2) throw ndlexceptions::Error("ODE_UYC requires input_dim == 2");
+  setInputDim(2);
+  _init();
+}
+COdeUycKern::COdeUycKern(const CMatrix& X) : CKern()
+{
+  if(X.getCols() != 2) throw ndlexceptions::Error("ODE_UYC requires input_dim == 2");
+  setInputDim(2);
+  _init();
+}
+COdeUycKern::COdeUycKern(const COdeUycKern& k)
+  : CKern(k), varianceY(k.varianceY), varianceU(k.varianceU),
+    lengthscaleY(k.lengthscaleY), lengthscaleU(k.lengthscaleU), ubias(k.ubias) {}
+COdeUycKern::~COdeUycKern() {}
+
+void COdeUycKern::_init()
+{
+  setType("ode_uyc");
+  setName("ODE_UYC");
+  setStationary(false);
+  nParams = 5;
+  setParamName("variance_Y", 0);
+  setParamName("variance_U", 1);
+  setParamName("lengthscale_Y", 2);
+  setParamName("lengthscale_U", 3);
+  setParamName("ubias", 4);
+  for(unsigned int p = 0; p < 5; p++)
+    addTransform(new CExpTransform(), p);
+  setInitParam();
+}
+void COdeUycKern::setInitParam()
+{
+  varianceY = 1.0;
+  varianceU = 3.0;
+  lengthscaleY = 1.0;
+  lengthscaleU = 1.0;
+  ubias = 1.0;
+}
+void COdeUycKern::setParam(double val, unsigned int paramNo)
+{
+  BOUNDCHECK(paramNo < nParams);
+  if(paramNo == 0) varianceY = val;
+  else if(paramNo == 1) varianceU = val;
+  else if(paramNo == 2) lengthscaleY = val;
+  else if(paramNo == 3) lengthscaleU = val;
+  else ubias = val;
+}
+double COdeUycKern::getParam(unsigned int paramNo) const
+{
+  BOUNDCHECK(paramNo < nParams);
+  if(paramNo == 0) return varianceY;
+  if(paramNo == 1) return varianceU;
+  if(paramNo == 2) return lengthscaleY;
+  if(paramNo == 3) return lengthscaleU;
+  return ubias;
+}
+double COdeUycKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                   const CMatrix& X2, unsigned int index2) const
+{
+  const double dt = X1.getVal(index1, 0) - X2.getVal(index2, 0);
+  const int i1 = static_cast<int>(std::llround(X1.getVal(index1, 1)));
+  const int i2 = static_cast<int>(std::llround(X2.getVal(index2, 1)));
+  return odeUyElement(dt, i1, i2, varianceY, varianceU, lengthscaleY, lengthscaleU, ubias);
+}
+double COdeUycKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  return computeElement(X, index, X, index);
+}
+void COdeUycKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  compute(K, X, X);
+  K.setSymmetric(true);
+}
+void COdeUycKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  DIMENSIONMATCH(K.getRows() == X.getRows());
+  DIMENSIONMATCH(K.getCols() == X2.getRows());
+  for(unsigned int i = 0; i < X.getRows(); i++)
+    for(unsigned int j = 0; j < X2.getRows(); j++)
+      K.setVal(computeElement(X, i, X2, j), i, j);
+}
+void COdeUycKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  DIMENSIONMATCH(K.getRows() == X.getRows());
+  DIMENSIONMATCH(K.getCols() == 1);
+  for(unsigned int i = 0; i < X.getRows(); i++)
+    K.setVal(computeElement(X, i, X2, row), i, 0);
+}
+void COdeUycKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X2));
+  if(!addG) gX.zeros();
+}
+void COdeUycKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  if(!addG) gX.zeros();
+}
+void COdeUycKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows() == 1);
+  DIMENSIONMATCH(g.getCols() == nParams);
+  const double eps = 1e-6;
+  double g0 = 0.0, g1 = 0.0, g2 = 0.0, g3 = 0.0, g4 = 0.0;
+  for(unsigned int i = 0; i < X.getRows(); i++)
+  {
+    const int i1 = static_cast<int>(std::llround(X.getVal(i, 1)));
+    const double t1 = X.getVal(i, 0);
+    for(unsigned int j = 0; j < X2.getRows(); j++)
+    {
+      const double c = cvGrd.getVal(i, j);
+      if(c == 0.0) continue;
+      const int i2 = static_cast<int>(std::llround(X2.getVal(j, 1)));
+      const double dt = t1 - X2.getVal(j, 0);
+      const double val0 = odeUyElement(dt, i1, i2, varianceY, varianceU, lengthscaleY, lengthscaleU, 0.0);
+      if(i1 == 1 && i2 == 1) g0 += c * val0 / varianceY;
+      else if(i1 != i2) g0 += c * 0.5 * val0 / varianceY;
+      g1 += c * val0 / varianceU;
+      const double hy = eps * std::max(1.0, lengthscaleY);
+      const double hu = eps * std::max(1.0, lengthscaleU);
+      g2 += c * (odeUyElement(dt, i1, i2, varianceY, varianceU, lengthscaleY + hy, lengthscaleU, 0.0)
+                 - odeUyElement(dt, i1, i2, varianceY, varianceU, lengthscaleY - hy, lengthscaleU, 0.0)) / (2.0 * hy);
+      g3 += c * (odeUyElement(dt, i1, i2, varianceY, varianceU, lengthscaleY, lengthscaleU + hu, 0.0)
+                 - odeUyElement(dt, i1, i2, varianceY, varianceU, lengthscaleY, lengthscaleU - hu, 0.0)) / (2.0 * hu);
+      if(i1 == 0 && i2 == 0) g4 += c;
+    }
+  }
+  g.setVal(g0, 0, 0);
+  g.setVal(g1, 0, 1);
+  g.setVal(g2, 0, 2);
+  g.setVal(g3, 0, 3);
+  g.setVal(g4, 0, 4);
+  if(regularise) addPriorGrad(g);
+}
+void COdeUycKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  getGradParams(g, X, X, cvGrd, regularise);
+}
+double COdeUycKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  CMatrix g(1, nParams);
+  getGradParams(g, X, X2, cvGrd, false);
+  return g.getVal(0, index);
+}
+double COdeUycKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  CMatrix g(1, nParams);
+  getGradParams(g, X, cvGrd, false);
+  return g.getVal(0, index);
+}
+void COdeUycKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "numParams", nParams);
+  CMatrix par(1, nParams);
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void COdeUycKern::readParamsFromStream(istream& in)
+{
+  setInputDim(readIntFromStream(in, "inputDim"));
+  nParams = readIntFromStream(in, "numParams");
+  CMatrix par(1, nParams);
+  par.fromStream(in);
+  setParams(par);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
+// --- COdeStKern ---
+COdeStKern::COdeStKern() : CKern() { setInputDim(3); _init(); }
+COdeStKern::COdeStKern(unsigned int inDim) : CKern()
+{
+  if(inDim != 3) throw ndlexceptions::Error("ODE_st requires input_dim == 3");
+  setInputDim(3);
+  _init();
+}
+COdeStKern::COdeStKern(const CMatrix& X) : CKern()
+{
+  if(X.getCols() != 3) throw ndlexceptions::Error("ODE_st requires input_dim == 3");
+  setInputDim(3);
+  _init();
+}
+COdeStKern::COdeStKern(const COdeStKern& k)
+  : CKern(k), a(k.a), b(k.b), c(k.c),
+    varianceYt(k.varianceYt), varianceYx(k.varianceYx),
+    lengthscaleYt(k.lengthscaleYt), lengthscaleYx(k.lengthscaleYx) {}
+COdeStKern::~COdeStKern() {}
+
+void COdeStKern::_init()
+{
+  setType("ode_st");
+  setName("ODE_st");
+  setStationary(false);
+  nParams = 7;
+  setParamName("a", 0);
+  setParamName("b", 1);
+  setParamName("c", 2);
+  setParamName("variance_Yt", 3);
+  setParamName("variance_Yx", 4);
+  setParamName("lengthscale_Yt", 5);
+  setParamName("lengthscale_Yx", 6);
+  for(unsigned int p = 0; p < 7; p++)
+    addTransform(new CExpTransform(), p);
+  setInitParam();
+}
+void COdeStKern::setInitParam()
+{
+  a = 1.0; b = 1.0; c = 1.0;
+  varianceYt = 1.5; varianceYx = 3.0;
+  lengthscaleYt = 1.5; lengthscaleYx = 1.5;
+}
+void COdeStKern::setParam(double val, unsigned int paramNo)
+{
+  BOUNDCHECK(paramNo < nParams);
+  if(paramNo == 0) a = val;
+  else if(paramNo == 1) b = val;
+  else if(paramNo == 2) c = val;
+  else if(paramNo == 3) varianceYt = val;
+  else if(paramNo == 4) varianceYx = val;
+  else if(paramNo == 5) lengthscaleYt = val;
+  else lengthscaleYx = val;
+}
+double COdeStKern::getParam(unsigned int paramNo) const
+{
+  BOUNDCHECK(paramNo < nParams);
+  if(paramNo == 0) return a;
+  if(paramNo == 1) return b;
+  if(paramNo == 2) return c;
+  if(paramNo == 3) return varianceYt;
+  if(paramNo == 4) return varianceYx;
+  if(paramNo == 5) return lengthscaleYt;
+  return lengthscaleYx;
+}
+double COdeStKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                  const CMatrix& X2, unsigned int index2) const
+{
+  const double dt = X1.getVal(index1, 0) - X2.getVal(index2, 0);
+  const double dx = X1.getVal(index1, 1) - X2.getVal(index2, 1);
+  const double td = dt * dt;
+  const double xd = dx * dx;
+  const int i1 = static_cast<int>(std::llround(X1.getVal(index1, 2)));
+  const int i2 = static_cast<int>(std::llround(X2.getVal(index2, 2)));
+  const double lyt = 1.0 / (2.0 * lengthscaleYt);
+  const double lyx = 1.0 / (2.0 * lengthscaleYx);
+  const double kyy = std::exp(-lyt * td - lyx * xd);
+  const double vv = varianceYt * varianceYx;
+  const double k1 = 2.0 * lyt - 4.0 * lyt * lyt * td;
+  const double k2 = 4.0 * lyx * lyx * xd - 2.0 * lyx;
+  const double k3 = 12.0 * lyx * lyx - 48.0 * xd * lyx * lyx * lyx + 16.0 * xd * xd * lyx * lyx * lyx * lyx;
+  const double k4 = 2.0 * lyt * dt;
+  if(i1 == 0 && i2 == 0) return vv * kyy;
+  if(i1 == 0 && i2 == 1) return (-a * k2 + b * k4 + c) * vv * kyy;
+  if(i1 == 1 && i2 == 1) return (b * b * k1 - 2.0 * a * c * k2 + a * a * k3 + c * c) * vv * kyy;
+  if(i1 == 1 && i2 == 0) return (-a * k2 - b * k4 + c) * vv * kyy;
+  return 0.0;
+}
+double COdeStKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  return computeElement(X, index, X, index);
+}
+void COdeStKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  compute(K, X, X);
+  K.setSymmetric(true);
+}
+void COdeStKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  DIMENSIONMATCH(K.getRows() == X.getRows());
+  DIMENSIONMATCH(K.getCols() == X2.getRows());
+  for(unsigned int i = 0; i < X.getRows(); i++)
+    for(unsigned int j = 0; j < X2.getRows(); j++)
+      K.setVal(computeElement(X, i, X2, j), i, j);
+}
+void COdeStKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  DIMENSIONMATCH(K.getRows() == X.getRows());
+  DIMENSIONMATCH(K.getCols() == 1);
+  for(unsigned int i = 0; i < X.getRows(); i++)
+    K.setVal(computeElement(X, i, X2, row), i, 0);
+}
+void COdeStKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X2));
+  if(!addG) gX.zeros();
+}
+void COdeStKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  if(!addG) gX.zeros();
+}
+void COdeStKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows() == 1);
+  DIMENSIONMATCH(g.getCols() == nParams);
+  const double lyt = 1.0 / (2.0 * lengthscaleYt);
+  const double lyx = 1.0 / (2.0 * lengthscaleYx);
+  const double dlyt_dlt = -0.5 / (lengthscaleYt * lengthscaleYt);
+  const double dlyx_dlx = -0.5 / (lengthscaleYx * lengthscaleYx);
+  const double vv = varianceYt * varianceYx;
+  double ga = 0.0, gb = 0.0, gc = 0.0, gvt = 0.0, gvx = 0.0, glt = 0.0, glx = 0.0;
+  for(unsigned int i = 0; i < X.getRows(); i++)
+  {
+    const int i1 = static_cast<int>(std::llround(X.getVal(i, 2)));
+    for(unsigned int j = 0; j < X2.getRows(); j++)
+    {
+      const double w = cvGrd.getVal(i, j);
+      if(w == 0.0) continue;
+      const int i2 = static_cast<int>(std::llround(X2.getVal(j, 2)));
+      const double dt = X.getVal(i, 0) - X2.getVal(j, 0);
+      const double dx = X.getVal(i, 1) - X2.getVal(j, 1);
+      const double td = dt * dt;
+      const double xd = dx * dx;
+      const double kyy = std::exp(-lyt * td - lyx * xd);
+      const double k1 = 2.0 * lyt - 4.0 * lyt * lyt * td;
+      const double dk1 = 2.0 - 8.0 * lyt * td;
+      const double k2 = 4.0 * lyx * lyx * xd - 2.0 * lyx;
+      const double dk2 = 8.0 * lyx * xd - 2.0;
+      const double lyx2 = lyx * lyx;
+      const double k3 = 12.0 * lyx2 - 48.0 * xd * lyx2 * lyx + 16.0 * xd * xd * lyx2 * lyx2;
+      const double dk3 = 24.0 * lyx - 144.0 * xd * lyx2 + 64.0 * xd * xd * lyx2 * lyx;
+      const double k4 = 2.0 * lyt * dt;
+      const double dk4 = 2.0 * dt;
+
+      double poly = 0.0, dpa = 0.0, dpb = 0.0, dpc = 0.0, dplyt = 0.0, dplyx = 0.0;
+      if(i1 == 0 && i2 == 0)
+      {
+        poly = 1.0;
+      }
+      else if(i1 == 0 && i2 == 1)
+      {
+        poly = -a * k2 + b * k4 + c;
+        dpa = -k2; dpb = k4; dpc = 1.0;
+        dplyt = b * dk4; dplyx = -a * dk2;
+      }
+      else if(i1 == 1 && i2 == 1)
+      {
+        poly = b * b * k1 - 2.0 * a * c * k2 + a * a * k3 + c * c;
+        dpa = -2.0 * c * k2 + 2.0 * a * k3;
+        dpb = 2.0 * b * k1;
+        dpc = -2.0 * a * k2 + 2.0 * c;
+        dplyt = b * b * dk1;
+        dplyx = -2.0 * a * c * dk2 + a * a * dk3;
+      }
+      else if(i1 == 1 && i2 == 0)
+      {
+        poly = -a * k2 - b * k4 + c;
+        dpa = -k2; dpb = -k4; dpc = 1.0;
+        dplyt = -b * dk4; dplyx = -a * dk2;
+      }
+      const double wk = w * kyy;
+      ga += wk * vv * dpa;
+      gb += wk * vv * dpb;
+      gc += wk * vv * dpc;
+      gvt += wk * varianceYx * poly;
+      gvx += wk * varianceYt * poly;
+      glt += wk * vv * (dplyt - td * poly) * dlyt_dlt;
+      glx += wk * vv * (dplyx - xd * poly) * dlyx_dlx;
+    }
+  }
+  g.setVal(ga, 0, 0);
+  g.setVal(gb, 0, 1);
+  g.setVal(gc, 0, 2);
+  g.setVal(gvt, 0, 3);
+  g.setVal(gvx, 0, 4);
+  g.setVal(glt, 0, 5);
+  g.setVal(glx, 0, 6);
+  if(regularise) addPriorGrad(g);
+}
+void COdeStKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  getGradParams(g, X, X, cvGrd, regularise);
+}
+double COdeStKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  CMatrix g(1, nParams);
+  getGradParams(g, X, X2, cvGrd, false);
+  return g.getVal(0, index);
+}
+double COdeStKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  CMatrix g(1, nParams);
+  getGradParams(g, X, cvGrd, false);
+  return g.getVal(0, index);
+}
+void COdeStKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "numParams", nParams);
+  CMatrix par(1, nParams);
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void COdeStKern::readParamsFromStream(istream& in)
+{
+  setInputDim(readIntFromStream(in, "inputDim"));
+  nParams = readIntFromStream(in, "numParams");
+  CMatrix par(1, nParams);
+  par.fromStream(in);
+  setParams(par);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
+// --- COdeTKern ---
+COdeTKern::COdeTKern() : CKern() { setInputDim(2); _init(); }
+COdeTKern::COdeTKern(unsigned int inDim) : CKern()
+{
+  if(inDim != 2) throw ndlexceptions::Error("ODE_t requires input_dim == 2");
+  setInputDim(2);
+  _init();
+}
+COdeTKern::COdeTKern(const CMatrix& X) : CKern()
+{
+  if(X.getCols() != 2) throw ndlexceptions::Error("ODE_t requires input_dim == 2");
+  setInputDim(2);
+  _init();
+}
+COdeTKern::COdeTKern(const COdeTKern& k)
+  : CKern(k), a(k.a), c(k.c), varianceYt(k.varianceYt), lengthscaleYt(k.lengthscaleYt), ubias(k.ubias) {}
+COdeTKern::~COdeTKern() {}
+
+void COdeTKern::_init()
+{
+  setType("ode_t");
+  setName("ODE_t");
+  setStationary(false);
+  nParams = 5;
+  setParamName("a", 0);
+  setParamName("c", 1);
+  setParamName("variance_Yt", 2);
+  setParamName("lengthscale_Yt", 3);
+  setParamName("ubias", 4);
+  for(unsigned int p = 0; p < 5; p++)
+    addTransform(new CExpTransform(), p);
+  setInitParam();
+}
+void COdeTKern::setInitParam()
+{
+  a = 1.0; c = 1.0;
+  varianceYt = 3.0; lengthscaleYt = 1.5; ubias = 1.0;
+}
+void COdeTKern::setParam(double val, unsigned int paramNo)
+{
+  BOUNDCHECK(paramNo < nParams);
+  if(paramNo == 0) a = val;
+  else if(paramNo == 1) c = val;
+  else if(paramNo == 2) varianceYt = val;
+  else if(paramNo == 3) lengthscaleYt = val;
+  else ubias = val;
+}
+double COdeTKern::getParam(unsigned int paramNo) const
+{
+  BOUNDCHECK(paramNo < nParams);
+  if(paramNo == 0) return a;
+  if(paramNo == 1) return c;
+  if(paramNo == 2) return varianceYt;
+  if(paramNo == 3) return lengthscaleYt;
+  return ubias;
+}
+double COdeTKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                 const CMatrix& X2, unsigned int index2) const
+{
+  const double dt = X1.getVal(index1, 0) - X2.getVal(index2, 0);
+  const double td = dt * dt;
+  const int i1 = static_cast<int>(std::llround(X1.getVal(index1, 1)));
+  const int i2 = static_cast<int>(std::llround(X2.getVal(index2, 1)));
+  const double lyt = 1.0 / (2.0 * lengthscaleYt);
+  const double kyy = std::exp(-lyt * td);
+  const double k1 = 2.0 * lyt - 4.0 * lyt * lyt * td;
+  const double k4 = 2.0 * lyt * dt;
+  if(i1 == 0 && i2 == 0) return varianceYt * kyy;
+  if(i1 == 0 && i2 == 1) return (k4 + 1.0) * varianceYt * kyy;
+  if(i1 == 1 && i2 == 1) return (k1 + 1.0) * varianceYt * kyy + ubias;
+  if(i1 == 1 && i2 == 0) return (-k4 + 1.0) * varianceYt * kyy;
+  return 0.0;
+}
+double COdeTKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  return computeElement(X, index, X, index);
+}
+void COdeTKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  compute(K, X, X);
+  K.setSymmetric(true);
+}
+void COdeTKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  DIMENSIONMATCH(K.getRows() == X.getRows());
+  DIMENSIONMATCH(K.getCols() == X2.getRows());
+  for(unsigned int i = 0; i < X.getRows(); i++)
+    for(unsigned int j = 0; j < X2.getRows(); j++)
+      K.setVal(computeElement(X, i, X2, j), i, j);
+}
+void COdeTKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  DIMENSIONMATCH(K.getRows() == X.getRows());
+  DIMENSIONMATCH(K.getCols() == 1);
+  for(unsigned int i = 0; i < X.getRows(); i++)
+    K.setVal(computeElement(X, i, X2, row), i, 0);
+}
+void COdeTKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X2));
+  if(!addG) gX.zeros();
+}
+void COdeTKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  if(!addG) gX.zeros();
+}
+void COdeTKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows() == 1);
+  DIMENSIONMATCH(g.getCols() == nParams);
+  const double lyt = 1.0 / (2.0 * lengthscaleYt);
+  const double dlyt_dlt = -0.5 / (lengthscaleYt * lengthscaleYt);
+  double gvt = 0.0, glt = 0.0, gub = 0.0;
+  for(unsigned int i = 0; i < X.getRows(); i++)
+  {
+    const int i1 = static_cast<int>(std::llround(X.getVal(i, 1)));
+    for(unsigned int j = 0; j < X2.getRows(); j++)
+    {
+      const double w = cvGrd.getVal(i, j);
+      if(w == 0.0) continue;
+      const int i2 = static_cast<int>(std::llround(X2.getVal(j, 1)));
+      const double dt = X.getVal(i, 0) - X2.getVal(j, 0);
+      const double td = dt * dt;
+      const double kyy = std::exp(-lyt * td);
+      const double k1 = 2.0 * lyt - 4.0 * lyt * lyt * td;
+      const double dk1 = 2.0 - 8.0 * lyt * td;
+      const double k4 = 2.0 * lyt * dt;
+      const double dk4 = 2.0 * dt;
+      double poly = 0.0, dplyt = 0.0;
+      if(i1 == 0 && i2 == 0) { poly = 1.0; }
+      else if(i1 == 0 && i2 == 1) { poly = k4 + 1.0; dplyt = dk4; }
+      else if(i1 == 1 && i2 == 1) { poly = k1 + 1.0; dplyt = dk1; gub += w; }
+      else if(i1 == 1 && i2 == 0) { poly = -k4 + 1.0; dplyt = -dk4; }
+      gvt += w * kyy * poly;
+      glt += w * varianceYt * kyy * (dplyt - td * poly) * dlyt_dlt;
+    }
+  }
+  g.setVal(0.0, 0, 0);
+  g.setVal(0.0, 0, 1);
+  g.setVal(gvt, 0, 2);
+  g.setVal(glt, 0, 3);
+  g.setVal(gub, 0, 4);
+  if(regularise) addPriorGrad(g);
+}
+void COdeTKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  getGradParams(g, X, X, cvGrd, regularise);
+}
+double COdeTKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  CMatrix g(1, nParams);
+  getGradParams(g, X, X2, cvGrd, false);
+  return g.getVal(0, index);
+}
+double COdeTKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  CMatrix g(1, nParams);
+  getGradParams(g, X, cvGrd, false);
+  return g.getVal(0, index);
+}
+void COdeTKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "numParams", nParams);
+  CMatrix par(1, nParams);
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void COdeTKern::readParamsFromStream(istream& in)
+{
+  setInputDim(readIntFromStream(in, "inputDim"));
+  nParams = readIntFromStream(in, "numParams");
+  CMatrix par(1, nParams);
+  par.fromStream(in);
+  setParams(par);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
 // CIP-004A Phase 2: GPy spectral periodic kernels (GPy periodic.py).
 // Value path (K, Kdiag), analytic parameter gradients (port of GPy's update_gradients_full) and
 // input gradients (an addition over GPy). Checked by finite differences in testGpyPhase2Kern and
@@ -16821,6 +17657,14 @@ CKern* readKernFromStream(istream& in)
     pkern = new CMultioutputKern();
   else if(type=="multioutputderiv")
     pkern = new CMultioutputDerivKern();
+  else if(type=="ode_uy")
+    pkern = new COdeUyKern();
+  else if(type=="ode_uyc")
+    pkern = new COdeUycKern();
+  else if(type=="ode_st")
+    pkern = new COdeStKern();
+  else if(type=="ode_t")
+    pkern = new COdeTKern();
   else
     throw ndlexceptions::StreamFormatError("type", "Unknown kernel type " + type);
   pkern->readParamsFromStream(in);  

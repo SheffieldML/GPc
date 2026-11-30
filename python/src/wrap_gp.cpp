@@ -432,6 +432,43 @@ void applyAtomicParams(CKern& k, const py::dict& d)
       ik->setLengthscales(ls);
     return;
   }
+  if(isType(type, {"ode_uy", "ODE_UY"}))
+  {
+    k.setParam(dictGet(d, "variance_Y", 1.0), 0);
+    k.setParam(dictGet(d, "variance_U", 3.0), 1);
+    k.setParam(dictGet(d, "lengthscale_Y", 1.0), 2);
+    k.setParam(dictGet(d, "lengthscale_U", 1.0), 3);
+    return;
+  }
+  if(isType(type, {"ode_uyc", "ODE_UYC"}))
+  {
+    k.setParam(dictGet(d, "variance_Y", 1.0), 0);
+    k.setParam(dictGet(d, "variance_U", 3.0), 1);
+    k.setParam(dictGet(d, "lengthscale_Y", 1.0), 2);
+    k.setParam(dictGet(d, "lengthscale_U", 1.0), 3);
+    k.setParam(dictGet(d, "ubias", 1.0), 4);
+    return;
+  }
+  if(isType(type, {"ode_st", "ODE_st"}))
+  {
+    k.setParam(dictGet(d, "a", 1.0), 0);
+    k.setParam(dictGet(d, "b", 1.0), 1);
+    k.setParam(dictGet(d, "c", 1.0), 2);
+    k.setParam(dictGet(d, "variance_Yt", 1.5), 3);
+    k.setParam(dictGet(d, "variance_Yx", 3.0), 4);
+    k.setParam(dictGet(d, "lengthscale_Yt", 1.5), 5);
+    k.setParam(dictGet(d, "lengthscale_Yx", 1.5), 6);
+    return;
+  }
+  if(isType(type, {"ode_t", "ODE_t"}))
+  {
+    k.setParam(dictGet(d, "a", 1.0), 0);
+    k.setParam(dictGet(d, "c", 1.0), 1);
+    k.setParam(dictGet(d, "variance_Yt", 3.0), 2);
+    k.setParam(dictGet(d, "lengthscale_Yt", 1.5), 3);
+    k.setParam(dictGet(d, "ubias", 1.0), 4);
+    return;
+  }
   if(isType(type, {"trunclinear", "TruncLinear"}))
   {
     // variances and delta: one entry per input dimension when ARD, otherwise one shared entry.
@@ -668,6 +705,26 @@ makeAtomicKernFromPart(const CMatrix& X, const py::dict& d)
   {
     k = std::make_unique<CMultiDimIntegralLimitsKern>(inDim);
     label = "mdintegrallimits";
+  }
+  else if(isType(type, {"ode_uy", "ODE_UY"}))
+  {
+    k = std::make_unique<COdeUyKern>(inDim);
+    label = "ode_uy";
+  }
+  else if(isType(type, {"ode_uyc", "ODE_UYC"}))
+  {
+    k = std::make_unique<COdeUycKern>(inDim);
+    label = "ode_uyc";
+  }
+  else if(isType(type, {"ode_st", "ODE_st"}))
+  {
+    k = std::make_unique<COdeStKern>(inDim);
+    label = "ode_st";
+  }
+  else if(isType(type, {"ode_t", "ODE_t"}))
+  {
+    k = std::make_unique<COdeTKern>(inDim);
+    label = "ode_t";
   }
   else if(isType(type, {"trunclinear", "TruncLinear"}))
   {

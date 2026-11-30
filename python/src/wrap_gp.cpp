@@ -291,6 +291,27 @@ unsigned int partInputDim(const py::dict& d, const CMatrix& X)
   return X.getCols();
 }
 
+// A required or optional flat list of numbers (e.g. variances, start, stop) from a kernel part dict.
+// Returns false when the key is absent or None.
+bool dictGetDoubleList(const py::dict& d, const char* key, std::vector<double>& out)
+{
+  out.clear();
+  if(!d.contains(key) || d[key].is_none())
+    return false;
+  py::sequence seq = py::reinterpret_borrow<py::sequence>(d[key]);
+  for(ssize_t i = 0; i < py::len(seq); ++i)
+    out.push_back(py::cast<double>(seq[i]));
+  return true;
+}
+
+std::vector<double> dictRequireDoubleList(const py::dict& d, const char* key)
+{
+  std::vector<double> out;
+  if(!dictGetDoubleList(d, key, out))
+    throw ndlexceptions::Error(std::string("kernel part dict missing list '") + key + "'");
+  return out;
+}
+
 // Nested list of numbers (rows of a square matrix) to CMatrix; used for the
 // Fixed / Precomputed covariance (CIP-004A Phase 1).
 CMatrix matrixFromNested(const py::object& obj, const char* what)
@@ -369,6 +390,48 @@ void applyAtomicParams(CKern& k, const py::dict& d)
       throw ndlexceptions::Error("applyAtomicParams: expected a Spline kernel");
     sk->setScale(dictGet(d, "variance", 1.0));
     sk->setC(dictGet(d, "c", 1.0));
+    return;
+  }
+  if(isType(type, {"trunclinear", "TruncLinear"}))
+  {
+    // variances and delta: one entry per input dimension when ARD, otherwise one shared entry.
+    CTruncLinearKern* tk = dynamic_cast<CTruncLinearKern*>(&k);
+    if(!tk)
+      throw ndlexceptions::Error("applyAtomicParams: expected a TruncLinear kernel");
+    std::vector<double> vals;
+    if(dictGetDoubleList(d, "variances", vals))
+      tk->setVariances(vals);
+    if(dictGetDoubleList(d, "delta", vals))
+      tk->setDelta(vals);
+    return;
+  }
+  if(isType(type, {"trunclinearinf", "TruncLinear_inf"}))
+  {
+    CTruncLinearInfKern* tk = dynamic_cast<CTruncLinearInfKern*>(&k);
+    if(!tk)
+      throw ndlexceptions::Error("applyAtomicParams: expected a TruncLinear_inf kernel");
+    std::vector<double> vals;
+    if(dictGetDoubleList(d, "variances", vals))
+      tk->setVariances(vals);
+    return;
+  }
+  if(isType(type, {"polybasis", "PolynomialBasisFuncKernel", "linslopebasis", "LinearSlopeBasisFuncKernel",
+                   "domain", "DomainKernel", "changepointbasis", "ChangePointBasisFuncKernel",
+                   "logisticbasis", "LogisticBasisFuncKernel"}))
+  {
+    // Basis-function kernels: variances (one per basis function when ARD, otherwise shared);
+    // the logistic kernel also takes its slopes (one per centre when ARD_slope, otherwise shared).
+    CBasisFuncKern* bk = dynamic_cast<CBasisFuncKern*>(&k);
+    if(!bk)
+      throw ndlexceptions::Error("applyAtomicParams: expected a basis-function kernel");
+    std::vector<double> vals;
+    if(dictGetDoubleList(d, "variances", vals))
+      bk->setVariances(vals);
+    if(CLogisticBasisFuncKern* lk = dynamic_cast<CLogisticBasisFuncKern*>(&k))
+    {
+      if(dictGetDoubleList(d, "slopes", vals))
+        lk->setSlopes(vals);
+    }
     return;
   }
   if(isType(type, {"linfull", "LinearFull", "linear_full"}))
@@ -544,6 +607,46 @@ makeAtomicKernFromPart(const CMatrix& X, const py::dict& d)
     // CSplineKern itself requires inputDim == 1 (GPy's Spline formula is one-dimensional).
     k = std::make_unique<CSplineKern>(inDim);
     label = "spline";
+  }
+  else if(isType(type, {"trunclinear", "TruncLinear"}))
+  {
+    k = std::make_unique<CTruncLinearKern>(inDim, ard);
+    label = "trunclinear";
+  }
+  else if(isType(type, {"trunclinearinf", "TruncLinear_inf"}))
+  {
+    if(!d.contains("lower") || !d.contains("upper"))
+      throw ndlexceptions::Error("TruncLinear_inf requires 'lower' and 'upper'");
+    k = std::make_unique<CTruncLinearInfKern>(inDim, dictGet(d, "lower", 0.0), dictGet(d, "upper", 1.0), ard);
+    label = "trunclinearinf";
+  }
+  else if(isType(type, {"polybasis", "PolynomialBasisFuncKernel"}))
+  {
+    k = std::make_unique<CPolyBasisFuncKern>(inDim, dictGetUInt(d, "degree", 1), ard);
+    label = "polybasis";
+  }
+  else if(isType(type, {"linslopebasis", "LinearSlopeBasisFuncKernel"}))
+  {
+    k = std::make_unique<CLinearSlopeBasisFuncKern>(inDim, dictRequireDoubleList(d, "start"),
+                                                    dictRequireDoubleList(d, "stop"), ard);
+    label = "linslopebasis";
+  }
+  else if(isType(type, {"domain", "DomainKernel"}))
+  {
+    k = std::make_unique<CDomainKern>(inDim, dictRequireDoubleList(d, "start"),
+                                      dictRequireDoubleList(d, "stop"), ard);
+    label = "domain";
+  }
+  else if(isType(type, {"changepointbasis", "ChangePointBasisFuncKernel"}))
+  {
+    k = std::make_unique<CChangePointBasisFuncKern>(inDim, dictRequireDoubleList(d, "changepoint"), ard);
+    label = "changepointbasis";
+  }
+  else if(isType(type, {"logisticbasis", "LogisticBasisFuncKernel"}))
+  {
+    k = std::make_unique<CLogisticBasisFuncKern>(inDim, dictRequireDoubleList(d, "centers"), ard,
+                                                 dictGetBool(d, "ARD_slope", true));
+    label = "logisticbasis";
   }
   else if(isType(type, {"coregionalize", "Coregionalize", "coregion"}))
   {

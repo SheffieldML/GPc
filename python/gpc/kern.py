@@ -917,6 +917,355 @@ class Spline(Kern):
         return f"Spline(variance={self.variance!r}, c={self.c!r}{dims})"
 
 
+def _per_dimension(value: Any, n: int, name: str) -> list[float]:
+    """Expand a scalar to ``n`` entries, or check that a list already has ``n`` entries."""
+    arr = np.asarray(value, dtype=float).ravel()
+    if arr.size == 1:
+        return [float(arr[0])] * n
+    if arr.size != n:
+        raise ValueError(f"{name} must have {n} entries, got {arr.size}")
+    return [float(v) for v in arr]
+
+
+class TruncLinear(Kern):
+    """Truncated linear kernel K = sum_q v_q max(0, (x_q - d_q)(x'_q - d_q)) (GPy ``TruncLinear``).
+
+    With ``ARD=False`` there is one variance and one delta shared by all dimensions; with
+    ``ARD=True`` there is one of each per input dimension. Parameter order is ``variances``
+    then ``delta``, as returned by ``getParam``.
+    """
+
+    def __init__(
+        self,
+        input_dim: int = 1,
+        variances: Any = 1.0,
+        delta: Any = 0.0,
+        *,
+        ARD: bool = False,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        """Create a TruncLinear descriptor (``variances`` and ``delta`` are scalars or lists)."""
+        if int(input_dim) < 1:
+            raise ValueError("input_dim must be >= 1")
+        self.input_dim = int(input_dim)
+        self.ARD = bool(ARD)
+        n = self.input_dim if self.ARD else 1
+        self.variances = _per_dimension(variances, n, "variances")
+        self.delta = _per_dimension(delta, n, "delta")
+        self.active_dims = (
+            [int(d) for d in active_dims] if active_dims is not None else None
+        )
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part: dict[str, Any] = {
+            "type": "trunclinear",
+            "input_dim": self.input_dim,
+            "ARD": self.ARD,
+            "variances": list(self.variances),
+            "delta": list(self.delta),
+        }
+        if self.active_dims is not None:
+            part["active_dims"] = list(self.active_dims)
+        return [part]
+
+    def __repr__(self) -> str:
+        return f"TruncLinear({self.input_dim}, ARD={self.ARD})"
+
+
+class TruncLinear_inf(Kern):
+    """Infinite-limit truncated linear kernel on a fixed interval (GPy ``TruncLinear_inf``).
+
+    K = sum_q v_q g(x_q, x'_q), with g(a, b) = |a - b|^3/6 + a b (u - l) - (a + b)(u^2 - l^2)/2
+    + (u^3 - l^3)/3 for the interval ``interval = (l, u)``. ``variances`` has one entry per
+    input dimension when ``ARD=True``, otherwise one shared entry. Input gradients are
+    analytic; GPy's ``gradients_X`` for this kernel fails, so they are checked against finite
+    differences instead.
+    """
+
+    def __init__(
+        self,
+        input_dim: int,
+        interval: Sequence[float],
+        variances: Any = 1.0,
+        *,
+        ARD: bool = False,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        """Create a TruncLinear_inf descriptor with interval ``(lower, upper)``."""
+        if int(input_dim) < 1:
+            raise ValueError("input_dim must be >= 1")
+        bounds = np.asarray(interval, dtype=float).ravel()
+        if bounds.size != 2 or not bounds[1] > bounds[0]:
+            raise ValueError("interval must be (lower, upper) with upper > lower")
+        self.input_dim = int(input_dim)
+        self.lower = float(bounds[0])
+        self.upper = float(bounds[1])
+        self.ARD = bool(ARD)
+        n = self.input_dim if self.ARD else 1
+        self.variances = _per_dimension(variances, n, "variances")
+        self.active_dims = (
+            [int(d) for d in active_dims] if active_dims is not None else None
+        )
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part: dict[str, Any] = {
+            "type": "trunclinearinf",
+            "input_dim": self.input_dim,
+            "lower": self.lower,
+            "upper": self.upper,
+            "ARD": self.ARD,
+            "variances": list(self.variances),
+        }
+        if self.active_dims is not None:
+            part["active_dims"] = list(self.active_dims)
+        return [part]
+
+    def __repr__(self) -> str:
+        return (
+            f"TruncLinear_inf({self.input_dim}, interval=({self.lower!r}, {self.upper!r}), "
+            f"ARD={self.ARD})"
+        )
+
+
+class PolynomialBasisFuncKernel(Kern):
+    """Polynomial basis kernel K = sum_i v_i x^i x'^i for i = 0..degree (GPy ``PolynomialBasisFuncKernel``).
+
+    One input dimension. GPy's default is ``ARD=True``: one variance per basis function (degree + 1
+    in total). With ``ARD=False`` one variance is shared by all basis functions.
+    """
+
+    def __init__(
+        self,
+        input_dim: int = 1,
+        degree: int = 1,
+        variance: Any = 1.0,
+        *,
+        ARD: bool = True,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        """Create a polynomial basis descriptor (``input_dim`` must be 1)."""
+        if int(input_dim) != 1:
+            raise ValueError("PolynomialBasisFuncKernel requires input_dim == 1")
+        if int(degree) < 0:
+            raise ValueError("degree must be >= 0")
+        self.input_dim = 1
+        self.degree = int(degree)
+        self.ARD = bool(ARD)
+        n = self.degree + 1 if self.ARD else 1
+        self.variances = _per_dimension(variance, n, "variance")
+        self.active_dims = (
+            [int(d) for d in active_dims] if active_dims is not None else None
+        )
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part: dict[str, Any] = {
+            "type": "polybasis",
+            "input_dim": 1,
+            "degree": self.degree,
+            "ARD": self.ARD,
+            "variances": list(self.variances),
+        }
+        if self.active_dims is not None:
+            part["active_dims"] = list(self.active_dims)
+        return [part]
+
+    def __repr__(self) -> str:
+        return f"PolynomialBasisFuncKernel(degree={self.degree}, ARD={self.ARD})"
+
+
+class LinearSlopeBasisFuncKernel(Kern):
+    """Piecewise linear-slope basis kernel (GPy ``LinearSlopeBasisFuncKernel``).
+
+    Basis q is ``clip(x, start_q, stop_q) - (start_q + stop_q)/2``. One input dimension.
+    ``variance`` has one entry per segment when ``ARD=True``, otherwise one shared entry.
+    """
+
+    def __init__(
+        self,
+        input_dim: int,
+        start: Sequence[float],
+        stop: Sequence[float],
+        variance: Any = 1.0,
+        *,
+        ARD: bool = False,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        """Create a linear-slope basis descriptor (``start`` and ``stop`` have one entry per segment)."""
+        if int(input_dim) != 1:
+            raise ValueError("LinearSlopeBasisFuncKernel requires input_dim == 1")
+        self.start = [float(v) for v in np.asarray(start, dtype=float).ravel()]
+        self.stop = [float(v) for v in np.asarray(stop, dtype=float).ravel()]
+        if not self.start or len(self.start) != len(self.stop):
+            raise ValueError("start and stop must be non-empty and of equal length")
+        self.input_dim = 1
+        self.ARD = bool(ARD)
+        n = len(self.start) if self.ARD else 1
+        self.variances = _per_dimension(variance, n, "variance")
+        self.active_dims = (
+            [int(d) for d in active_dims] if active_dims is not None else None
+        )
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part: dict[str, Any] = {
+            "type": "linslopebasis",
+            "input_dim": 1,
+            "start": list(self.start),
+            "stop": list(self.stop),
+            "ARD": self.ARD,
+            "variances": list(self.variances),
+        }
+        if self.active_dims is not None:
+            part["active_dims"] = list(self.active_dims)
+        return [part]
+
+    def __repr__(self) -> str:
+        return f"LinearSlopeBasisFuncKernel(segments={len(self.start)}, ARD={self.ARD})"
+
+
+class DomainKernel(Kern):
+    """Domain indicator basis kernel (GPy ``DomainKernel``).
+
+    Basis q is 1 when ``start_q < x < stop_q`` and 0 otherwise, so K is a constant plateau
+    of correlation on each domain. One input dimension; ``variance`` as for
+    ``LinearSlopeBasisFuncKernel``.
+    """
+
+    def __init__(
+        self,
+        input_dim: int,
+        start: Sequence[float],
+        stop: Sequence[float],
+        variance: Any = 1.0,
+        *,
+        ARD: bool = False,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        """Create a domain indicator descriptor (``start`` and ``stop`` have one entry per domain)."""
+        self._segments = LinearSlopeBasisFuncKernel(
+            input_dim, start, stop, variance, ARD=ARD, active_dims=active_dims
+        )
+        self.input_dim = 1
+        self.ARD = self._segments.ARD
+        self.start = self._segments.start
+        self.stop = self._segments.stop
+        self.variances = self._segments.variances
+        self.active_dims = self._segments.active_dims
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part = self._segments.to_parts()[0]
+        part["type"] = "domain"
+        return [part]
+
+    def __repr__(self) -> str:
+        return f"DomainKernel(domains={len(self.start)}, ARD={self.ARD})"
+
+
+class ChangePointBasisFuncKernel(Kern):
+    """Change-point basis kernel (GPy ``ChangePointBasisFuncKernel``).
+
+    Basis q is -1 when ``changepoint_q > x`` and +1 otherwise; the derivative is zero. One input
+    dimension; ``variance`` as for ``LinearSlopeBasisFuncKernel``.
+    """
+
+    def __init__(
+        self,
+        input_dim: int,
+        changepoint: Sequence[float],
+        variance: Any = 1.0,
+        *,
+        ARD: bool = False,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        """Create a change-point basis descriptor (one entry per change point)."""
+        if int(input_dim) != 1:
+            raise ValueError("ChangePointBasisFuncKernel requires input_dim == 1")
+        self.changepoint = [float(v) for v in np.asarray(changepoint, dtype=float).ravel()]
+        if not self.changepoint:
+            raise ValueError("changepoint must have at least one entry")
+        self.input_dim = 1
+        self.ARD = bool(ARD)
+        n = len(self.changepoint) if self.ARD else 1
+        self.variances = _per_dimension(variance, n, "variance")
+        self.active_dims = (
+            [int(d) for d in active_dims] if active_dims is not None else None
+        )
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part: dict[str, Any] = {
+            "type": "changepointbasis",
+            "input_dim": 1,
+            "changepoint": list(self.changepoint),
+            "ARD": self.ARD,
+            "variances": list(self.variances),
+        }
+        if self.active_dims is not None:
+            part["active_dims"] = list(self.active_dims)
+        return [part]
+
+    def __repr__(self) -> str:
+        return f"ChangePointBasisFuncKernel(changepoints={len(self.changepoint)}, ARD={self.ARD})"
+
+
+class LogisticBasisFuncKernel(Kern):
+    """Logistic sigmoid basis kernel (GPy ``LogisticBasisFuncKernel``).
+
+    Basis q is ``1 / (1 + exp(-s_q (x - c_q)))`` for centre ``c_q``. The slopes ``s`` are shape
+    parameters: one per centre when ``ARD_slope=True`` (the GPy default), otherwise one shared
+    slope. ``variance`` has one entry per centre when ``ARD=True`` and needs ``ARD_slope=True``.
+    Parameter order is ``variances`` then ``slopes``.
+    """
+
+    def __init__(
+        self,
+        input_dim: int,
+        centers: Sequence[float],
+        variance: Any = 1.0,
+        slope: Any = 1.0,
+        *,
+        ARD: bool = False,
+        ARD_slope: bool = True,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        """Create a logistic basis descriptor (``centers`` gives one basis function per centre)."""
+        if int(input_dim) != 1:
+            raise ValueError("LogisticBasisFuncKernel requires input_dim == 1")
+        self.centers = [float(v) for v in np.asarray(centers, dtype=float).ravel()]
+        if not self.centers:
+            raise ValueError("centers must have at least one entry")
+        self.input_dim = 1
+        self.ARD = bool(ARD)
+        self.ARD_slope = bool(ARD_slope)
+        if self.ARD and not self.ARD_slope:
+            raise ValueError("ARD=True needs ARD_slope=True (one slope per centre)")
+        n_var = len(self.centers) if self.ARD else 1
+        n_slope = len(self.centers) if self.ARD_slope else 1
+        self.variances = _per_dimension(variance, n_var, "variance")
+        self.slopes = _per_dimension(slope, n_slope, "slope")
+        self.active_dims = (
+            [int(d) for d in active_dims] if active_dims is not None else None
+        )
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part: dict[str, Any] = {
+            "type": "logisticbasis",
+            "input_dim": 1,
+            "centers": list(self.centers),
+            "ARD": self.ARD,
+            "ARD_slope": self.ARD_slope,
+            "variances": list(self.variances),
+            "slopes": list(self.slopes),
+        }
+        if self.active_dims is not None:
+            part["active_dims"] = list(self.active_dims)
+        return [part]
+
+    def __repr__(self) -> str:
+        return (
+            f"LogisticBasisFuncKernel(centers={len(self.centers)}, ARD={self.ARD}, "
+            f"ARD_slope={self.ARD_slope})"
+        )
+
+
 class Coregionalize(Kern):
     """Output coregionalization B = W W^T + diag(kappa) (GPy ``Coregionalize``).
 
@@ -1477,6 +1826,13 @@ __all__ = [
     "PeriodicMatern52",
     "LinearFull",
     "Spline",
+    "TruncLinear",
+    "TruncLinear_inf",
+    "PolynomialBasisFuncKernel",
+    "LinearSlopeBasisFuncKernel",
+    "DomainKernel",
+    "ChangePointBasisFuncKernel",
+    "LogisticBasisFuncKernel",
     "Cosine",
     "Brownian",
     "WienerVelocity",

@@ -130,6 +130,20 @@ bool typesCompatible(const string& type, const string& name)
     return true;
   if(type=="spline" && (name=="Spline" || name=="spline"))
     return true;
+  if(type=="trunclinear" && (name=="TruncLinear" || name=="trunclinear"))
+    return true;
+  if(type=="trunclinearinf" && (name=="TruncLinear_inf" || name=="trunclinearinf"))
+    return true;
+  if(type=="polybasis" && (name=="PolynomialBasisFuncKernel" || name=="polybasis"))
+    return true;
+  if(type=="linslopebasis" && (name=="LinearSlopeBasisFuncKernel" || name=="linslopebasis"))
+    return true;
+  if(type=="changepointbasis" && (name=="ChangePointBasisFuncKernel" || name=="changepointbasis"))
+    return true;
+  if(type=="domain" && (name=="DomainKernel" || name=="domain"))
+    return true;
+  if(type=="logisticbasis" && (name=="LogisticBasisFuncKernel" || name=="logisticbasis"))
+    return true;
   if(type=="linfull" && (name=="LinearFull" || name=="linear_full"))
     return true;
   return false;
@@ -158,6 +172,13 @@ string CKern::gpyComponentName() const
   if(t=="periodicmatern52") return "PeriodicMatern52";
   if(t=="linfull") return "LinearFull";
   if(t=="spline") return "Spline";
+  if(t=="trunclinear") return "TruncLinear";
+  if(t=="trunclinearinf") return "TruncLinear_inf";
+  if(t=="polybasis") return "PolynomialBasisFuncKernel";
+  if(t=="linslopebasis") return "LinearSlopeBasisFuncKernel";
+  if(t=="changepointbasis") return "ChangePointBasisFuncKernel";
+  if(t=="domain") return "DomainKernel";
+  if(t=="logisticbasis") return "LogisticBasisFuncKernel";
   if(t=="sim") return "eq_ode1";
   if(t=="lfm") return "eq_ode2";
   if(t=="rbfard") return "rbf";
@@ -11366,6 +11387,1128 @@ void CSplineKern::readParamsFromStream(istream& in)
   readPriorsFromStream(in, numPriors);
 }
 
+// ---------------------------------------------------------------------------
+// CIP-004A Phase 3c: TruncLinear (GPy trunclinear.py).
+//   K = sum_q v_q max(0, (x_q - d_q)(x'_q - d_q)).
+// Gradients: dK/dv_q = max(0, p_q) (summed over q when ARD is off), and dK/dd_q = v_q (2 d_q - x_q - x'_q)
+// where p_q > 0, with p_q = (x_q - d_q)(x'_q - d_q). Input gradient: dK/dx_q = v_q (x'_q - d_q) where p_q > 0.
+// ---------------------------------------------------------------------------
+namespace {
+// Active-dimension check shared by the Phase 3c/3d kernels.
+void requireActiveColumns(const CMatrix& X, const vector<unsigned int>& activeDims, const char* who)
+{
+  for(unsigned int a = 0; a < activeDims.size(); a++)
+    if(activeDims[a] >= X.getCols())
+      throw ndlexceptions::Error(string(who) + ": active dimension exceeds the number of input columns.");
+}
+}
+
+CTruncLinearKern::CTruncLinearKern() : CKern(), ard(false)
+{
+  _init();
+  setInputDim(1);
+}
+CTruncLinearKern::CTruncLinearKern(unsigned int inDim, bool useARD) : CKern(), ard(useARD)
+{
+  if(inDim<1)
+    throw ndlexceptions::Error("TruncLinear requires inputDim >= 1.");
+  _init();
+  setInputDim(inDim);
+}
+CTruncLinearKern::CTruncLinearKern(const CTruncLinearKern& kern)
+  : CKern(kern), ard(kern.ard)
+{
+  _init();
+  setInputDim(kern.getInputDim());  // resets variances and delta via setInitParam ...
+  activeDims = kern.activeDims;
+  variances = kern.variances;       // ... so restore them
+  delta = kern.delta;
+}
+CTruncLinearKern::~CTruncLinearKern()
+{
+}
+void CTruncLinearKern::_init()
+{
+  setType("trunclinear");
+  setName("TruncLinear");
+  setStationary(false);
+}
+void CTruncLinearKern::_initParams()
+{
+  if(getInputDim()<1)
+    throw ndlexceptions::Error("TruncLinear requires inputDim >= 1.");
+  const unsigned int nv = _nVar();
+  nParams = 2*nv;
+  paramNames.clear();
+  clearTransforms();
+  for(unsigned int i=0; i<nv; i++)
+  {
+    setParamName("variances", i);
+    addTransform(CTransform::defaultPositive(), i);
+  }
+  for(unsigned int i=0; i<nv; i++)
+    setParamName("delta", nv+i);
+}
+void CTruncLinearKern::setInitParam()
+{
+  _initParams();
+  variances.assign(_nVar(), 1.0);
+  delta.assign(_nVar(), 0.0);
+}
+void CTruncLinearKern::setVariances(const vector<double>& newVariances)
+{
+  if(newVariances.size()!=_nVar())
+    throw ndlexceptions::Error("TruncLinear variances must have one entry per input dimension when ARD is on, otherwise one entry.");
+  variances = newVariances;
+}
+void CTruncLinearKern::setDelta(const vector<double>& newDelta)
+{
+  if(newDelta.size()!=_nVar())
+    throw ndlexceptions::Error("TruncLinear delta must have one entry per input dimension when ARD is on, otherwise one entry.");
+  delta = newDelta;
+}
+double CTruncLinearKern::getVariance() const
+{
+  double s = 0.0;
+  for(unsigned int q=0; q<variances.size(); q++)
+    s += variances[q];
+  return s/static_cast<double>(variances.size());
+}
+void CTruncLinearKern::setVariance(double val)
+{
+  for(unsigned int q=0; q<variances.size(); q++)
+    variances[q] = val;
+}
+void CTruncLinearKern::setParam(double val, unsigned int paramNo)
+{
+  BOUNDCHECK(paramNo<nParams);
+  const unsigned int nv = _nVar();
+  if(paramNo<nv)
+    variances[paramNo] = val;
+  else
+    delta[paramNo-nv] = val;
+}
+double CTruncLinearKern::getParam(unsigned int paramNo) const
+{
+  BOUNDCHECK(paramNo<nParams);
+  const unsigned int nv = _nVar();
+  return (paramNo<nv) ? variances[paramNo] : delta[paramNo-nv];
+}
+double CTruncLinearKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                        const CMatrix& X2, unsigned int index2) const
+{
+  requireActiveColumns(X1, activeDims, "TruncLinear");
+  requireActiveColumns(X2, activeDims, "TruncLinear");
+  double s = 0.0;
+  for(unsigned int q=0; q<getInputDim(); q++)
+  {
+    const double p = (X1.getVal(index1, activeDims[q]) - _del(q))*(X2.getVal(index2, activeDims[q]) - _del(q));
+    if(p>0.0)
+      s += _var(q)*p;
+  }
+  return s;
+}
+double CTruncLinearKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  return computeElement(X, index, X, index);
+}
+void CTruncLinearKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==X2.getRows());
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int k=0; k<X2.getRows(); k++)
+      K.setVal(computeElement(X, i, X2, k), i, k);
+}
+void CTruncLinearKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  MATRIXPROPERTIES(K.isSquare());
+  compute(K, X, X);
+  K.setSymmetric(true);
+}
+void CTruncLinearKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  // K(i, 0) = k(X[i], X2[row]).
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==1);
+  BOUNDCHECK(row<X2.getRows());
+  for(unsigned int i=0; i<X.getRows(); i++)
+    K.setVal(computeElement(X, i, X2, row), i, 0);
+}
+void CTruncLinearKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  BOUNDCHECK(row<X.getRows());
+  DIMENSIONMATCH(gX.getRows()==X2.getRows());
+  DIMENSIONMATCH(gX.getCols()==X2.getCols());
+  requireActiveColumns(X, activeDims, "TruncLinear");
+  requireActiveColumns(X2, activeDims, "TruncLinear");
+  if(!addG)
+    for(unsigned int k=0; k<gX.getRows(); k++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, k, c);
+  for(unsigned int k=0; k<X2.getRows(); k++)
+    for(unsigned int q=0; q<getInputDim(); q++)
+    {
+      const double b = X2.getVal(k, activeDims[q]) - _del(q);
+      const double a = X.getVal(row, activeDims[q]) - _del(q);
+      if(a*b>0.0)
+        gX.addVal(_var(q)*b, k, activeDims[q]);
+    }
+}
+void CTruncLinearKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  requireActiveColumns(X, activeDims, "TruncLinear");
+  if(!addG)
+    for(unsigned int i=0; i<gX.getRows(); i++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, i, c);
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int q=0; q<getInputDim(); q++)
+    {
+      const double t = X.getVal(i, activeDims[q]) - _del(q);
+      if(t*t>0.0)
+        gX.addVal(2.0*_var(q)*t, i, activeDims[q]);
+    }
+}
+vector<double> CTruncLinearKern::_gradVector(const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  const unsigned int n = X.getRows(), mm = X2.getRows(), nv = _nVar();
+  DIMENSIONMATCH(cvGrd.getRows()==n);
+  DIMENSIONMATCH(cvGrd.getCols()==mm);
+  requireActiveColumns(X, activeDims, "TruncLinear");
+  requireActiveColumns(X2, activeDims, "TruncLinear");
+  vector<double> g(2*nv, 0.0);
+  for(unsigned int i=0; i<n; i++)
+    for(unsigned int k=0; k<mm; k++)
+    {
+      const double c = cvGrd.getVal(i, k);
+      for(unsigned int q=0; q<getInputDim(); q++)
+      {
+        const double a = X.getVal(i, activeDims[q]), b = X2.getVal(k, activeDims[q]);
+        const double p = (a - _del(q))*(b - _del(q));
+        if(p>0.0)
+        {
+          const unsigned int idx = ard ? q : 0;
+          g[idx] += c*p;                                                       // variances
+          g[nv + idx] += c*_var(q)*(2.0*_del(q) - a - b);                      // delta
+        }
+      }
+    }
+  return g;
+}
+double CTruncLinearKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  return _gradVector(X, X2, cvGrd)[index];
+}
+double CTruncLinearKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  DIMENSIONMATCH(X.rowsMatch(cvGrd));
+  return _gradVector(X, X, cvGrd)[index];
+}
+void CTruncLinearKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows()==1);
+  DIMENSIONMATCH(g.getCols()==nParams);
+  const vector<double> gv = _gradVector(X, X2, cvGrd);
+  for(unsigned int i=0; i<nParams; i++)
+    g.setVal(gv[i], i);
+  if(regularise)
+    addPriorGrad(g);
+}
+void CTruncLinearKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  getGradParams(g, X, X, cvGrd, regularise);
+}
+void CTruncLinearKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "ARD", ard ? 1u : 0u);
+  writeToStream(out, "numParams", getNumParams());
+  CMatrix par(1, getNumParams());
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CTruncLinearKern::readParamsFromStream(istream& in)
+{
+  const unsigned int d = readIntFromStream(in, "inputDim");
+  ard = readIntFromStream(in, "ARD") != 0;
+  setInputDim(d);
+  unsigned int nPars = readIntFromStream(in, "numParams");
+  if(nPars!=getNumParams())
+    throw ndlexceptions::StreamFormatError("numParams", "Listed number of parameters does not match computed number of parameters.");
+  CMatrix par(1, nPars);
+  par.fromStream(in);
+  setParams(par);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
+// ---------------------------------------------------------------------------
+// CIP-004A Phase 3c: TruncLinear_inf (GPy trunclinear.py), with the interval [l, u] fixed.
+//   g(a, b) = |a - b|^3 / 6 + a b (u - l) - (a + b)(u^2 - l^2) / 2 + (u^3 - l^3) / 3,   K = sum_q v_q g(x_q, x'_q).
+//   dg/da = (a - b)|a - b| / 2 + b (u - l) - (u^2 - l^2) / 2.
+// ---------------------------------------------------------------------------
+CTruncLinearInfKern::CTruncLinearInfKern() : CKern(), ard(false), lower(0.0), upper(1.0)
+{
+  _init();
+  setInputDim(1);
+}
+CTruncLinearInfKern::CTruncLinearInfKern(unsigned int inDim, double lo, double hi, bool useARD)
+  : CKern(), ard(useARD), lower(lo), upper(hi)
+{
+  if(inDim<1)
+    throw ndlexceptions::Error("TruncLinear_inf requires inputDim >= 1.");
+  if(!(hi>lo))
+    throw ndlexceptions::Error("TruncLinear_inf requires upper > lower.");
+  _init();
+  setInputDim(inDim);
+}
+CTruncLinearInfKern::CTruncLinearInfKern(const CTruncLinearInfKern& kern)
+  : CKern(kern), ard(kern.ard), lower(kern.lower), upper(kern.upper)
+{
+  _init();
+  setInputDim(kern.getInputDim());
+  activeDims = kern.activeDims;
+  variances = kern.variances;
+}
+CTruncLinearInfKern::~CTruncLinearInfKern()
+{
+}
+void CTruncLinearInfKern::_init()
+{
+  setType("trunclinearinf");
+  setName("TruncLinear_inf");
+  setStationary(false);
+}
+void CTruncLinearInfKern::_initParams()
+{
+  if(getInputDim()<1)
+    throw ndlexceptions::Error("TruncLinear_inf requires inputDim >= 1.");
+  const unsigned int nv = _nVar();
+  nParams = nv;
+  paramNames.clear();
+  clearTransforms();
+  for(unsigned int i=0; i<nv; i++)
+  {
+    setParamName("variances", i);
+    addTransform(CTransform::defaultPositive(), i);
+  }
+}
+void CTruncLinearInfKern::setInitParam()
+{
+  _initParams();
+  variances.assign(_nVar(), 1.0);
+}
+void CTruncLinearInfKern::setVariances(const vector<double>& newVariances)
+{
+  if(newVariances.size()!=_nVar())
+    throw ndlexceptions::Error("TruncLinear_inf variances must have one entry per input dimension when ARD is on, otherwise one entry.");
+  variances = newVariances;
+}
+double CTruncLinearInfKern::getVariance() const
+{
+  double s = 0.0;
+  for(unsigned int q=0; q<variances.size(); q++)
+    s += variances[q];
+  return s/static_cast<double>(variances.size());
+}
+void CTruncLinearInfKern::setVariance(double val)
+{
+  for(unsigned int q=0; q<variances.size(); q++)
+    variances[q] = val;
+}
+void CTruncLinearInfKern::setParam(double val, unsigned int paramNo)
+{
+  BOUNDCHECK(paramNo<nParams);
+  variances[paramNo] = val;
+}
+double CTruncLinearInfKern::getParam(unsigned int paramNo) const
+{
+  BOUNDCHECK(paramNo<nParams);
+  return variances[paramNo];
+}
+double CTruncLinearInfKern::_g(double a, double b) const
+{
+  const double L = upper - lower;
+  const double M = upper*upper - lower*lower;
+  const double N = upper*upper*upper - lower*lower*lower;
+  const double d = a - b;
+  return std::fabs(d)*d*d/6.0 + a*b*L - (a + b)*M/2.0 + N/3.0;
+}
+double CTruncLinearInfKern::_dgda(double a, double b) const
+{
+  const double L = upper - lower;
+  const double M = upper*upper - lower*lower;
+  const double d = a - b;
+  return d*std::fabs(d)/2.0 + b*L - M/2.0;
+}
+double CTruncLinearInfKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                           const CMatrix& X2, unsigned int index2) const
+{
+  requireActiveColumns(X1, activeDims, "TruncLinear_inf");
+  requireActiveColumns(X2, activeDims, "TruncLinear_inf");
+  double s = 0.0;
+  for(unsigned int q=0; q<getInputDim(); q++)
+    s += _var(q)*_g(X1.getVal(index1, activeDims[q]), X2.getVal(index2, activeDims[q]));
+  return s;
+}
+double CTruncLinearInfKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  return computeElement(X, index, X, index);
+}
+void CTruncLinearInfKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==X2.getRows());
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int k=0; k<X2.getRows(); k++)
+      K.setVal(computeElement(X, i, X2, k), i, k);
+}
+void CTruncLinearInfKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  MATRIXPROPERTIES(K.isSquare());
+  compute(K, X, X);
+  K.setSymmetric(true);
+}
+void CTruncLinearInfKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==1);
+  BOUNDCHECK(row<X2.getRows());
+  for(unsigned int i=0; i<X.getRows(); i++)
+    K.setVal(computeElement(X, i, X2, row), i, 0);
+}
+void CTruncLinearInfKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  BOUNDCHECK(row<X.getRows());
+  DIMENSIONMATCH(gX.getRows()==X2.getRows());
+  DIMENSIONMATCH(gX.getCols()==X2.getCols());
+  requireActiveColumns(X, activeDims, "TruncLinear_inf");
+  requireActiveColumns(X2, activeDims, "TruncLinear_inf");
+  if(!addG)
+    for(unsigned int k=0; k<gX.getRows(); k++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, k, c);
+  for(unsigned int k=0; k<X2.getRows(); k++)
+    for(unsigned int q=0; q<getInputDim(); q++)
+      gX.addVal(_var(q)*_dgda(X.getVal(row, activeDims[q]), X2.getVal(k, activeDims[q])), k, activeDims[q]);
+}
+void CTruncLinearInfKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  requireActiveColumns(X, activeDims, "TruncLinear_inf");
+  if(!addG)
+    for(unsigned int i=0; i<gX.getRows(); i++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, i, c);
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int q=0; q<getInputDim(); q++)
+    {
+      const double x = X.getVal(i, activeDims[q]);
+      gX.addVal(2.0*_var(q)*_dgda(x, x), i, activeDims[q]);
+    }
+}
+vector<double> CTruncLinearInfKern::_gradVector(const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  const unsigned int n = X.getRows(), mm = X2.getRows(), nv = _nVar();
+  DIMENSIONMATCH(cvGrd.getRows()==n);
+  DIMENSIONMATCH(cvGrd.getCols()==mm);
+  requireActiveColumns(X, activeDims, "TruncLinear_inf");
+  requireActiveColumns(X2, activeDims, "TruncLinear_inf");
+  vector<double> g(nv, 0.0);
+  for(unsigned int i=0; i<n; i++)
+    for(unsigned int k=0; k<mm; k++)
+    {
+      const double c = cvGrd.getVal(i, k);
+      for(unsigned int q=0; q<getInputDim(); q++)
+        g[ard ? q : 0] += c*_g(X.getVal(i, activeDims[q]), X2.getVal(k, activeDims[q]));
+    }
+  return g;
+}
+double CTruncLinearInfKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  return _gradVector(X, X2, cvGrd)[index];
+}
+double CTruncLinearInfKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  DIMENSIONMATCH(X.rowsMatch(cvGrd));
+  return _gradVector(X, X, cvGrd)[index];
+}
+void CTruncLinearInfKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows()==1);
+  DIMENSIONMATCH(g.getCols()==nParams);
+  const vector<double> gv = _gradVector(X, X2, cvGrd);
+  for(unsigned int i=0; i<nParams; i++)
+    g.setVal(gv[i], i);
+  if(regularise)
+    addPriorGrad(g);
+}
+void CTruncLinearInfKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  getGradParams(g, X, X, cvGrd, regularise);
+}
+void CTruncLinearInfKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "ARD", ard ? 1u : 0u);
+  writeToStream(out, "lower", lower);
+  writeToStream(out, "upper", upper);
+  writeToStream(out, "numParams", getNumParams());
+  CMatrix par(1, getNumParams());
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CTruncLinearInfKern::readParamsFromStream(istream& in)
+{
+  const unsigned int d = readIntFromStream(in, "inputDim");
+  ard = readIntFromStream(in, "ARD") != 0;
+  lower = readDoubleFromStream(in, "lower");
+  upper = readDoubleFromStream(in, "upper");
+  if(!(upper>lower))
+    throw ndlexceptions::StreamFormatError("upper", "TruncLinear_inf requires upper > lower.");
+  setInputDim(d);
+  unsigned int nPars = readIntFromStream(in, "numParams");
+  if(nPars!=getNumParams())
+    throw ndlexceptions::StreamFormatError("numParams", "Listed number of parameters does not match computed number of parameters.");
+  CMatrix par(1, nPars);
+  par.fromStream(in);
+  setParams(par);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
+// ---------------------------------------------------------------------------
+// CIP-004A Phase 3d: the GPy BasisFuncKernel family (basis_funcs.py).
+//   K(x, x') = sum_q v_q phi_q(x) phi_q(x'),  one input dimension.
+// Gradients: dK/dv_q = phi_q(x) phi_q(x') (summed over q when ARD is off); for a shape parameter theta_p,
+//   dK/dtheta_p = sum_q v_q [dphi_q(x)/dtheta_p phi_q(x') + phi_q(x) dphi_q(x')/dtheta_p].
+// Input gradient: dK/dx = sum_q v_q dphi_q(x)/dx phi_q(x').
+// ---------------------------------------------------------------------------
+CBasisFuncKern::CBasisFuncKern(unsigned int numBasis, bool useARD)
+  : CKern(), nBasis(numBasis), ard(useARD)
+{
+}
+CBasisFuncKern::CBasisFuncKern(const CBasisFuncKern& kern)
+  : CKern(kern), nBasis(kern.nBasis), ard(kern.ard), variances(kern.variances)
+{
+}
+CBasisFuncKern::~CBasisFuncKern()
+{
+}
+double CBasisFuncKern::getShapeParam(unsigned int) const
+{
+  throw ndlexceptions::Error("BasisFuncKern: this basis has no shape parameters.");
+}
+void CBasisFuncKern::setShapeParam(double, unsigned int)
+{
+  throw ndlexceptions::Error("BasisFuncKern: this basis has no shape parameters.");
+}
+void CBasisFuncKern::dphiShapeRow(unsigned int, double, vector<double>&) const
+{
+  throw ndlexceptions::Error("BasisFuncKern: this basis has no shape parameters.");
+}
+void CBasisFuncKern::setInitParam()
+{
+  if(getInputDim()!=1)
+    throw ndlexceptions::Error("Basis function kernels require inputDim == 1 (GPy's BasisFuncKernel).");
+  if(nBasis<1)
+    throw ndlexceptions::Error("Basis function kernels need at least one basis function.");
+  initShapeParams();
+  const unsigned int nv = _nVar(), ns = numShapeParams();
+  nParams = nv + ns;
+  paramNames.clear();
+  clearTransforms();
+  for(unsigned int i=0; i<nv; i++)
+  {
+    setParamName("variance", i);
+    addTransform(CTransform::defaultPositive(), i);
+  }
+  for(unsigned int p=0; p<ns; p++)
+    setParamName(shapeParamName(p), nv+p);
+  variances.assign(nv, 1.0);
+}
+void CBasisFuncKern::setVariances(const vector<double>& newVariances)
+{
+  if(newVariances.size()!=_nVar())
+    throw ndlexceptions::Error("Basis function variances must have one entry per basis function when ARD is on, otherwise one entry.");
+  variances = newVariances;
+}
+double CBasisFuncKern::getVariance() const
+{
+  double s = 0.0;
+  for(unsigned int q=0; q<variances.size(); q++)
+    s += variances[q];
+  return s/static_cast<double>(variances.size());
+}
+void CBasisFuncKern::setVariance(double val)
+{
+  for(unsigned int q=0; q<variances.size(); q++)
+    variances[q] = val;
+}
+void CBasisFuncKern::setParam(double val, unsigned int paramNo)
+{
+  BOUNDCHECK(paramNo<nParams);
+  const unsigned int nv = _nVar();
+  if(paramNo<nv)
+    variances[paramNo] = val;
+  else
+    setShapeParam(val, paramNo-nv);
+}
+double CBasisFuncKern::getParam(unsigned int paramNo) const
+{
+  BOUNDCHECK(paramNo<nParams);
+  const unsigned int nv = _nVar();
+  return (paramNo<nv) ? variances[paramNo] : getShapeParam(paramNo-nv);
+}
+double CBasisFuncKern::_x(const CMatrix& X, unsigned int row) const
+{
+  requireActiveColumns(X, activeDims, "BasisFuncKern");
+  return X.getVal(row, activeDims[0]);
+}
+void CBasisFuncKern::_phiMatrix(const CMatrix& X, vector<double>& F) const
+{
+  const unsigned int n = X.getRows();
+  F.assign(static_cast<size_t>(n)*nBasis, 0.0);
+  vector<double> row;
+  for(unsigned int i=0; i<n; i++)
+  {
+    phiRow(_x(X, i), row);
+    for(unsigned int q=0; q<nBasis; q++)
+      F[static_cast<size_t>(i)*nBasis+q] = row[q];
+  }
+}
+void CBasisFuncKern::_dphiMatrix(const CMatrix& X, vector<double>& F) const
+{
+  const unsigned int n = X.getRows();
+  F.assign(static_cast<size_t>(n)*nBasis, 0.0);
+  vector<double> row;
+  for(unsigned int i=0; i<n; i++)
+  {
+    dphiRow(_x(X, i), row);
+    for(unsigned int q=0; q<nBasis; q++)
+      F[static_cast<size_t>(i)*nBasis+q] = row[q];
+  }
+}
+void CBasisFuncKern::_dphiShapeMatrix(unsigned int p, const CMatrix& X, vector<double>& F) const
+{
+  const unsigned int n = X.getRows();
+  F.assign(static_cast<size_t>(n)*nBasis, 0.0);
+  vector<double> row;
+  for(unsigned int i=0; i<n; i++)
+  {
+    dphiShapeRow(p, _x(X, i), row);
+    for(unsigned int q=0; q<nBasis; q++)
+      F[static_cast<size_t>(i)*nBasis+q] = row[q];
+  }
+}
+double CBasisFuncKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                      const CMatrix& X2, unsigned int index2) const
+{
+  vector<double> p1, p2;
+  phiRow(_x(X1, index1), p1);
+  phiRow(_x(X2, index2), p2);
+  double s = 0.0;
+  for(unsigned int q=0; q<nBasis; q++)
+    s += variances[ard ? q : 0]*p1[q]*p2[q];
+  return s;
+}
+double CBasisFuncKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  return computeElement(X, index, X, index);
+}
+void CBasisFuncKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==X2.getRows());
+  vector<double> F1, F2;
+  _phiMatrix(X, F1);
+  _phiMatrix(X2, F2);
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int k=0; k<X2.getRows(); k++)
+    {
+      double s = 0.0;
+      for(unsigned int q=0; q<nBasis; q++)
+        s += variances[ard ? q : 0]*F1[static_cast<size_t>(i)*nBasis+q]*F2[static_cast<size_t>(k)*nBasis+q];
+      K.setVal(s, i, k);
+    }
+}
+void CBasisFuncKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  MATRIXPROPERTIES(K.isSquare());
+  compute(K, X, X);
+  K.setSymmetric(true);
+}
+void CBasisFuncKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==1);
+  BOUNDCHECK(row<X2.getRows());
+  for(unsigned int i=0; i<X.getRows(); i++)
+    K.setVal(computeElement(X, i, X2, row), i, 0);
+}
+void CBasisFuncKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  BOUNDCHECK(row<X.getRows());
+  DIMENSIONMATCH(gX.getRows()==X2.getRows());
+  DIMENSIONMATCH(gX.getCols()==X2.getCols());
+  if(!addG)
+    for(unsigned int k=0; k<gX.getRows(); k++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, k, c);
+  vector<double> dphi, phi2;
+  dphiRow(_x(X, row), dphi);
+  for(unsigned int k=0; k<X2.getRows(); k++)
+  {
+    phiRow(_x(X2, k), phi2);
+    double s = 0.0;
+    for(unsigned int q=0; q<nBasis; q++)
+      s += variances[ard ? q : 0]*dphi[q]*phi2[q];
+    gX.addVal(s, k, activeDims[0]);
+  }
+}
+void CBasisFuncKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  if(!addG)
+    for(unsigned int i=0; i<gX.getRows(); i++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, i, c);
+  vector<double> phi, dphi;
+  for(unsigned int i=0; i<X.getRows(); i++)
+  {
+    const double x = _x(X, i);
+    phiRow(x, phi);
+    dphiRow(x, dphi);
+    double s = 0.0;
+    for(unsigned int q=0; q<nBasis; q++)
+      s += 2.0*variances[ard ? q : 0]*phi[q]*dphi[q];
+    gX.addVal(s, i, activeDims[0]);
+  }
+}
+vector<double> CBasisFuncKern::_gradVector(const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  const unsigned int n = X.getRows(), mm = X2.getRows(), q_ = nBasis;
+  const unsigned int nv = _nVar(), ns = numShapeParams();
+  DIMENSIONMATCH(cvGrd.getRows()==n);
+  DIMENSIONMATCH(cvGrd.getCols()==mm);
+  vector<double> F1, F2;
+  _phiMatrix(X, F1);
+  _phiMatrix(X2, F2);
+  vector<vector<double>> S1(ns), S2(ns);
+  for(unsigned int p=0; p<ns; p++)
+  {
+    _dphiShapeMatrix(p, X, S1[p]);
+    _dphiShapeMatrix(p, X2, S2[p]);
+  }
+  vector<double> g(nv + ns, 0.0);
+  for(unsigned int i=0; i<n; i++)
+    for(unsigned int k=0; k<mm; k++)
+    {
+      const double c = cvGrd.getVal(i, k);
+      for(unsigned int q=0; q<q_; q++)
+      {
+        const double f1 = F1[static_cast<size_t>(i)*q_+q], f2 = F2[static_cast<size_t>(k)*q_+q];
+        const double v = variances[ard ? q : 0];
+        g[ard ? q : 0] += c*f1*f2;
+        for(unsigned int p=0; p<ns; p++)
+          g[nv+p] += c*v*(S1[p][static_cast<size_t>(i)*q_+q]*f2 + f1*S2[p][static_cast<size_t>(k)*q_+q]);
+      }
+    }
+  return g;
+}
+double CBasisFuncKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  return _gradVector(X, X2, cvGrd)[index];
+}
+double CBasisFuncKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  DIMENSIONMATCH(X.rowsMatch(cvGrd));
+  return _gradVector(X, X, cvGrd)[index];
+}
+void CBasisFuncKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows()==1);
+  DIMENSIONMATCH(g.getCols()==nParams);
+  const vector<double> gv = _gradVector(X, X2, cvGrd);
+  for(unsigned int i=0; i<nParams; i++)
+    g.setVal(gv[i], i);
+  if(regularise)
+    addPriorGrad(g);
+}
+void CBasisFuncKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  getGradParams(g, X, X, cvGrd, regularise);
+}
+void CBasisFuncKern::_writeVec(ostream& out, const string& name, const vector<double>& v)
+{
+  writeToStream(out, name+"Size", static_cast<unsigned int>(v.size()));
+  CMatrix M(1, static_cast<unsigned int>(v.size()));
+  for(unsigned int j=0; j<v.size(); j++)
+    M.setVal(v[j], 0, j);
+  M.toStream(out);
+}
+vector<double> CBasisFuncKern::_readVec(istream& in, const string& name)
+{
+  const int n = readIntFromStream(in, name+"Size");
+  if(n<1)
+    throw ndlexceptions::StreamFormatError(name, "Basis function structure needs at least one entry.");
+  CMatrix M(1, static_cast<unsigned int>(n));
+  M.fromStream(in);
+  vector<double> v(static_cast<size_t>(n));
+  for(int j=0; j<n; j++)
+    v[static_cast<size_t>(j)] = M.getVal(0, static_cast<unsigned int>(j));
+  return v;
+}
+void CBasisFuncKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "ARD", ard ? 1u : 0u);
+  writeStructure(out);
+  writeToStream(out, "numParams", getNumParams());
+  CMatrix par(1, getNumParams());
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CBasisFuncKern::readParamsFromStream(istream& in)
+{
+  const unsigned int d = readIntFromStream(in, "inputDim");
+  ard = readIntFromStream(in, "ARD") != 0;
+  readStructure(in);
+  setInputDim(d);
+  unsigned int nPars = readIntFromStream(in, "numParams");
+  if(nPars!=getNumParams())
+    throw ndlexceptions::StreamFormatError("numParams", "Listed number of parameters does not match computed number of parameters.");
+  CMatrix par(1, nPars);
+  par.fromStream(in);
+  setParams(par);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
+// Polynomial basis phi_i(x) = x^i, i = 0..degree.
+CPolyBasisFuncKern::CPolyBasisFuncKern() : CBasisFuncKern(2, true), degree(1)
+{
+  _init();
+  setInputDim(1);
+}
+CPolyBasisFuncKern::CPolyBasisFuncKern(unsigned int inDim, unsigned int deg, bool useARD)
+  : CBasisFuncKern(deg+1, useARD), degree(deg)
+{
+  if(inDim!=1)
+    throw ndlexceptions::Error("PolynomialBasisFuncKernel requires inputDim == 1.");
+  _init();
+  setInputDim(1);
+}
+CPolyBasisFuncKern::CPolyBasisFuncKern(const CPolyBasisFuncKern& kern)
+  : CBasisFuncKern(kern), degree(kern.degree)
+{
+  _init();
+  setInputDim(kern.getInputDim());
+  activeDims = kern.activeDims;
+  variances = kern.variances;
+}
+CPolyBasisFuncKern::~CPolyBasisFuncKern()
+{
+}
+void CPolyBasisFuncKern::_init()
+{
+  setType("polybasis");
+  setName("PolynomialBasisFuncKernel");
+  setStationary(false);
+}
+void CPolyBasisFuncKern::phiRow(double x, vector<double>& out) const
+{
+  out.assign(nBasis, 0.0);
+  double p = 1.0;
+  for(unsigned int i=0; i<nBasis; i++)
+  {
+    out[i] = p;
+    p *= x;
+  }
+}
+void CPolyBasisFuncKern::dphiRow(double x, vector<double>& out) const
+{
+  out.assign(nBasis, 0.0);
+  double p = 1.0;  // x^{i-1}
+  for(unsigned int i=1; i<nBasis; i++)
+  {
+    out[i] = static_cast<double>(i)*p;
+    p *= x;
+  }
+}
+void CPolyBasisFuncKern::writeStructure(ostream& out) const
+{
+  writeToStream(out, "degree", degree);
+}
+void CPolyBasisFuncKern::readStructure(istream& in)
+{
+  const int deg = readIntFromStream(in, "degree");
+  if(deg<0)
+    throw ndlexceptions::StreamFormatError("degree", "PolynomialBasisFuncKernel requires degree >= 0.");
+  degree = static_cast<unsigned int>(deg);
+  _setNumBasis(degree+1);
+}
+
+// Linear-slope basis: phi_q(x) = min(max(x, start_q), stop_q) - (start_q + stop_q)/2.
+CLinearSlopeBasisFuncKern::CLinearSlopeBasisFuncKern()
+  : CBasisFuncKern(1, false), start(1, -1.0), stop(1, 1.0)
+{
+  _init();
+  setInputDim(1);
+}
+CLinearSlopeBasisFuncKern::CLinearSlopeBasisFuncKern(unsigned int inDim, const vector<double>& s0,
+                                                     const vector<double>& s1, bool useARD)
+  : CBasisFuncKern(static_cast<unsigned int>(s0.size()), useARD), start(s0), stop(s1)
+{
+  if(inDim!=1)
+    throw ndlexceptions::Error("LinearSlopeBasisFuncKernel requires inputDim == 1.");
+  if(start.empty() || start.size()!=stop.size())
+    throw ndlexceptions::Error("LinearSlopeBasisFuncKernel needs one stop per start, and at least one segment.");
+  _init();
+  setInputDim(1);
+}
+CLinearSlopeBasisFuncKern::CLinearSlopeBasisFuncKern(const CLinearSlopeBasisFuncKern& kern)
+  : CBasisFuncKern(kern), start(kern.start), stop(kern.stop)
+{
+  _init();
+  setInputDim(kern.getInputDim());
+  activeDims = kern.activeDims;
+  variances = kern.variances;
+}
+CLinearSlopeBasisFuncKern::~CLinearSlopeBasisFuncKern()
+{
+}
+void CLinearSlopeBasisFuncKern::_init()
+{
+  setType("linslopebasis");
+  setName("LinearSlopeBasisFuncKernel");
+  setStationary(false);
+}
+void CLinearSlopeBasisFuncKern::_setLimits(const vector<double>& newStart, const vector<double>& newStop)
+{
+  start = newStart;
+  stop = newStop;
+  _setNumBasis(static_cast<unsigned int>(start.size()));
+}
+void CLinearSlopeBasisFuncKern::phiRow(double x, vector<double>& out) const
+{
+  out.assign(nBasis, 0.0);
+  for(unsigned int q=0; q<nBasis; q++)
+    out[q] = std::min(std::max(x, start[q]), stop[q]) - (start[q] + stop[q])/2.0;
+}
+void CLinearSlopeBasisFuncKern::dphiRow(double x, vector<double>& out) const
+{
+  out.assign(nBasis, 0.0);
+  for(unsigned int q=0; q<nBasis; q++)
+    out[q] = (start[q] < x && x < stop[q]) ? 1.0 : 0.0;
+}
+void CLinearSlopeBasisFuncKern::writeStructure(ostream& out) const
+{
+  _writeVec(out, "start", start);
+  _writeVec(out, "stop", stop);
+}
+void CLinearSlopeBasisFuncKern::readStructure(istream& in)
+{
+  vector<double> s0 = _readVec(in, "start");
+  vector<double> s1 = _readVec(in, "stop");
+  if(s0.size()!=s1.size())
+    throw ndlexceptions::StreamFormatError("stop", "LinearSlopeBasisFuncKernel needs one stop per start.");
+  _setLimits(s0, s1);
+}
+
+// Domain indicator: phi_q(x) = 1 if start_q < x < stop_q, else 0; the derivative is zero.
+CDomainKern::CDomainKern() : CLinearSlopeBasisFuncKern()
+{
+  setType("domain");
+  setName("DomainKernel");
+}
+CDomainKern::CDomainKern(unsigned int inDim, const vector<double>& s0, const vector<double>& s1, bool useARD)
+  : CLinearSlopeBasisFuncKern(inDim, s0, s1, useARD)
+{
+  setType("domain");
+  setName("DomainKernel");
+}
+CDomainKern::CDomainKern(const CDomainKern& kern) : CLinearSlopeBasisFuncKern(kern)
+{
+  setType("domain");
+  setName("DomainKernel");
+}
+CDomainKern::~CDomainKern()
+{
+}
+void CDomainKern::phiRow(double x, vector<double>& out) const
+{
+  out.assign(nBasis, 0.0);
+  for(unsigned int q=0; q<nBasis; q++)
+    out[q] = (start[q] < x && x < stop[q]) ? 1.0 : 0.0;
+}
+void CDomainKern::dphiRow(double, vector<double>& out) const
+{
+  out.assign(nBasis, 0.0);
+}
+
+// Change-point basis: phi_q(x) = -1 if changepoint_q > x, else 1; the derivative is zero.
+CChangePointBasisFuncKern::CChangePointBasisFuncKern() : CBasisFuncKern(1, false), changepoint(1, 0.0)
+{
+  _init();
+  setInputDim(1);
+}
+CChangePointBasisFuncKern::CChangePointBasisFuncKern(unsigned int inDim, const vector<double>& cp, bool useARD)
+  : CBasisFuncKern(static_cast<unsigned int>(cp.size()), useARD), changepoint(cp)
+{
+  if(inDim!=1)
+    throw ndlexceptions::Error("ChangePointBasisFuncKernel requires inputDim == 1.");
+  if(changepoint.empty())
+    throw ndlexceptions::Error("ChangePointBasisFuncKernel needs at least one changepoint.");
+  _init();
+  setInputDim(1);
+}
+CChangePointBasisFuncKern::CChangePointBasisFuncKern(const CChangePointBasisFuncKern& kern)
+  : CBasisFuncKern(kern), changepoint(kern.changepoint)
+{
+  _init();
+  setInputDim(kern.getInputDim());
+  activeDims = kern.activeDims;
+  variances = kern.variances;
+}
+CChangePointBasisFuncKern::~CChangePointBasisFuncKern()
+{
+}
+void CChangePointBasisFuncKern::_init()
+{
+  setType("changepointbasis");
+  setName("ChangePointBasisFuncKernel");
+  setStationary(false);
+}
+void CChangePointBasisFuncKern::phiRow(double x, vector<double>& out) const
+{
+  out.assign(nBasis, 0.0);
+  for(unsigned int q=0; q<nBasis; q++)
+    out[q] = (changepoint[q] > x) ? -1.0 : 1.0;
+}
+void CChangePointBasisFuncKern::dphiRow(double, vector<double>& out) const
+{
+  out.assign(nBasis, 0.0);
+}
+void CChangePointBasisFuncKern::writeStructure(ostream& out) const
+{
+  _writeVec(out, "changepoint", changepoint);
+}
+void CChangePointBasisFuncKern::readStructure(istream& in)
+{
+  changepoint = _readVec(in, "changepoint");
+  _setNumBasis(static_cast<unsigned int>(changepoint.size()));
+}
+
+// Logistic basis: phi_q(x) = 1 / (1 + exp(-s_q (x - c_q))). The shape parameters are the slopes s.
+CLogisticBasisFuncKern::CLogisticBasisFuncKern()
+  : CBasisFuncKern(1, false), centers(1, 0.0), slopes(), ardSlope(true)
+{
+  _init();
+  setInputDim(1);
+}
+CLogisticBasisFuncKern::CLogisticBasisFuncKern(unsigned int inDim, const vector<double>& c, bool useARD, bool useARDslope)
+  : CBasisFuncKern(static_cast<unsigned int>(c.size()), useARD), centers(c), slopes(), ardSlope(useARDslope)
+{
+  if(inDim!=1)
+    throw ndlexceptions::Error("LogisticBasisFuncKernel requires inputDim == 1.");
+  if(centers.empty())
+    throw ndlexceptions::Error("LogisticBasisFuncKernel needs at least one centre.");
+  if(useARD && !useARDslope)
+    throw ndlexceptions::Error("LogisticBasisFuncKernel: one variance per centre needs one slope per centre (ARD_slope).");
+  _init();
+  setInputDim(1);
+}
+CLogisticBasisFuncKern::CLogisticBasisFuncKern(const CLogisticBasisFuncKern& kern)
+  : CBasisFuncKern(kern), centers(kern.centers), slopes(kern.slopes), ardSlope(kern.ardSlope)
+{
+  _init();
+  setInputDim(kern.getInputDim());
+  activeDims = kern.activeDims;
+  variances = kern.variances;
+  slopes = kern.slopes;
+}
+CLogisticBasisFuncKern::~CLogisticBasisFuncKern()
+{
+}
+void CLogisticBasisFuncKern::_init()
+{
+  setType("logisticbasis");
+  setName("LogisticBasisFuncKernel");
+  setStationary(false);
+}
+void CLogisticBasisFuncKern::initShapeParams()
+{
+  slopes.assign(ardSlope ? nBasis : 1, 1.0);
+}
+void CLogisticBasisFuncKern::setSlopes(const vector<double>& newSlopes)
+{
+  if(newSlopes.size()!=(ardSlope ? nBasis : 1u))
+    throw ndlexceptions::Error("LogisticBasisFuncKernel slope must have one entry per centre when ARD_slope is on, otherwise one entry.");
+  slopes = newSlopes;
+}
+void CLogisticBasisFuncKern::phiRow(double x, vector<double>& out) const
+{
+  out.assign(nBasis, 0.0);
+  for(unsigned int q=0; q<nBasis; q++)
+    out[q] = 1.0/(1.0 + std::exp(-_s(q)*(x - centers[q])));
+}
+void CLogisticBasisFuncKern::dphiRow(double x, vector<double>& out) const
+{
+  out.assign(nBasis, 0.0);
+  for(unsigned int q=0; q<nBasis; q++)
+  {
+    const double phi = 1.0/(1.0 + std::exp(-_s(q)*(x - centers[q])));
+    out[q] = _s(q)*phi*(1.0 - phi);
+  }
+}
+void CLogisticBasisFuncKern::dphiShapeRow(unsigned int p, double x, vector<double>& out) const
+{
+  // Shared slope (ARD_slope off) touches every basis function; per-centre slopes touch only their own.
+  out.assign(nBasis, 0.0);
+  for(unsigned int q=0; q<nBasis; q++)
+  {
+    if(ardSlope && q!=p)
+      continue;
+    const double phi = 1.0/(1.0 + std::exp(-_s(q)*(x - centers[q])));
+    out[q] = phi*(1.0 - phi)*(x - centers[q]);
+  }
+}
+void CLogisticBasisFuncKern::writeStructure(ostream& out) const
+{
+  _writeVec(out, "centers", centers);
+  writeToStream(out, "ARDslope", ardSlope ? 1u : 0u);
+}
+void CLogisticBasisFuncKern::readStructure(istream& in)
+{
+  centers = _readVec(in, "centers");
+  ardSlope = readIntFromStream(in, "ARDslope") != 0;
+  _setNumBasis(static_cast<unsigned int>(centers.size()));
+}
+
 // CIP-004A Phase 2: GPy spectral periodic kernels (GPy periodic.py).
 // Value path (K, Kdiag), analytic parameter gradients (port of GPy's update_gradients_full) and
 // input gradients (an addition over GPy). Checked by finite differences in testGpyPhase2Kern and
@@ -12363,6 +13506,20 @@ CKern* readKernFromStream(istream& in)
     pkern = new CLinearFullKern();
   else if(type=="spline")
     pkern = new CSplineKern();
+  else if(type=="trunclinear")
+    pkern = new CTruncLinearKern();
+  else if(type=="trunclinearinf")
+    pkern = new CTruncLinearInfKern();
+  else if(type=="polybasis")
+    pkern = new CPolyBasisFuncKern();
+  else if(type=="linslopebasis")
+    pkern = new CLinearSlopeBasisFuncKern();
+  else if(type=="changepointbasis")
+    pkern = new CChangePointBasisFuncKern();
+  else if(type=="domain")
+    pkern = new CDomainKern();
+  else if(type=="logisticbasis")
+    pkern = new CLogisticBasisFuncKern();
   else
     throw ndlexceptions::StreamFormatError("type", "Unknown kernel type " + type);
   pkern->readParamsFromStream(in);  

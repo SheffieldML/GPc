@@ -2652,6 +2652,300 @@ class CSplineKern: public CKern {
   double c;
 };
 
+// CIP-004A Phase 3c: TruncLinear (GPy trunclinear.py). K(x, x') = sum_q v_q max(0, (x_q - d_q)(x'_q - d_q)).
+// Parameters: variances (positive; one per input dimension when ARD, otherwise one shared value), then
+// delta (same layout, unconstrained). Any inputDim >= 1.
+class CTruncLinearKern: public CKern {
+ public:
+  using CKern::compute;
+  CTruncLinearKern();
+  CTruncLinearKern(unsigned int inDim, bool ARD);
+  CTruncLinearKern(const CTruncLinearKern&);
+  ~CTruncLinearKern();
+  CTruncLinearKern* clone() const
+  {
+    return new CTruncLinearKern(*this);
+  }
+  bool isARD() const { return ard; }
+  const vector<double>& getVariances() const { return variances; }
+  const vector<double>& getDelta() const { return delta; }
+  void setVariances(const vector<double>& newVariances);
+  void setDelta(const vector<double>& newDelta);
+  double getVariance() const;  // mean of the variances (the single variance when ARD is off)
+  void setVariance(double val);  // sets every variance
+  void setInitParam();
+  double diagComputeElement(const CMatrix& X, unsigned int index) const;
+  void setParam(double val, unsigned int paramNo);
+  double getParam(unsigned int paramNo) const;
+  void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
+  void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  double getWhite() const { return 0.0; }
+  double computeElement(const CMatrix& X1, unsigned int index1,
+                        const CMatrix& X2, unsigned int index2) const;
+  void compute(CMatrix& K, const CMatrix& X) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise=true) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise=true) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const;
+  void writeParamsToStream(ostream& out) const;
+  void readParamsFromStream(istream& in);
+
+ private:
+  void _init();
+  void _initParams();
+  unsigned int _nVar() const { return ard ? getInputDim() : 1; }
+  double _var(unsigned int q) const { return variances[ard ? q : 0]; }
+  double _del(unsigned int q) const { return delta[ard ? q : 0]; }
+  vector<double> _gradVector(const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
+  bool ard;
+  vector<double> variances;
+  vector<double> delta;
+};
+
+// CIP-004A Phase 3c: TruncLinear_inf (GPy trunclinear.py), with a fixed interval [lower, upper]:
+//   g(x, x') = |x - x'|^3 / 6 + x x' (u - l) - (x + x') (u^2 - l^2) / 2 + (u^3 - l^3) / 3,
+//   K(x, x') = sum_q v_q g(x_q, x'_q).
+// Parameters: variances (positive; one per dimension when ARD, otherwise shared). Any inputDim >= 1.
+// GPy's gradients_X for this kernel refers to a non-existent delta attribute and fails; the input
+// gradients here are the analytic derivatives of g, checked by finite differences.
+class CTruncLinearInfKern: public CKern {
+ public:
+  using CKern::compute;
+  CTruncLinearInfKern();
+  CTruncLinearInfKern(unsigned int inDim, double lower, double upper, bool ARD);
+  CTruncLinearInfKern(const CTruncLinearInfKern&);
+  ~CTruncLinearInfKern();
+  CTruncLinearInfKern* clone() const
+  {
+    return new CTruncLinearInfKern(*this);
+  }
+  bool isARD() const { return ard; }
+  double getLower() const { return lower; }
+  double getUpper() const { return upper; }
+  const vector<double>& getVariances() const { return variances; }
+  void setVariances(const vector<double>& newVariances);
+  double getVariance() const;  // mean of the variances
+  void setVariance(double val);  // sets every variance
+  void setInitParam();
+  double diagComputeElement(const CMatrix& X, unsigned int index) const;
+  void setParam(double val, unsigned int paramNo);
+  double getParam(unsigned int paramNo) const;
+  void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
+  void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  double getWhite() const { return 0.0; }
+  double computeElement(const CMatrix& X1, unsigned int index1,
+                        const CMatrix& X2, unsigned int index2) const;
+  void compute(CMatrix& K, const CMatrix& X) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise=true) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise=true) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const;
+  void writeParamsToStream(ostream& out) const;
+  void readParamsFromStream(istream& in);
+
+ private:
+  void _init();
+  void _initParams();
+  unsigned int _nVar() const { return ard ? getInputDim() : 1; }
+  double _var(unsigned int q) const { return variances[ard ? q : 0]; }
+  double _g(double a, double b) const;
+  double _dgda(double a, double b) const;
+  vector<double> _gradVector(const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
+  bool ard;
+  double lower, upper;
+  vector<double> variances;
+};
+
+// CIP-004A Phase 3d: the GPy BasisFuncKernel family (basis_funcs.py). K(x, x') = sum_q v_q phi_q(x) phi_q(x'),
+// for one input dimension. Variances are one shared value (ARD off) or one per basis function (ARD on).
+// Subclasses supply the basis phi(x), its derivative in x, and any shape parameters (e.g. logistic slopes),
+// whose gradients come from dphi/dtheta. Input gradients are an addition over GPy (which has none).
+// Parameter order: variances, then shape parameters. The abstract base has no stream type of its own.
+class CBasisFuncKern: public CKern {
+ public:
+  using CKern::compute;
+  CBasisFuncKern(const CBasisFuncKern&);
+  virtual ~CBasisFuncKern();
+  bool isARD() const { return ard; }
+  unsigned int getNumBasis() const { return nBasis; }
+  const vector<double>& getVariances() const { return variances; }
+  void setVariances(const vector<double>& newVariances);
+  double getVariance() const;  // mean of the variances (the single variance when ARD is off)
+  void setVariance(double val);  // sets every variance
+  void setInitParam();
+  double diagComputeElement(const CMatrix& X, unsigned int index) const;
+  void setParam(double val, unsigned int paramNo);
+  double getParam(unsigned int paramNo) const;
+  void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
+  void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  double getWhite() const { return 0.0; }
+  double computeElement(const CMatrix& X1, unsigned int index1,
+                        const CMatrix& X2, unsigned int index2) const;
+  void compute(CMatrix& K, const CMatrix& X) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise=true) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise=true) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const;
+  void writeParamsToStream(ostream& out) const;
+  void readParamsFromStream(istream& in);
+
+ protected:
+  CBasisFuncKern(unsigned int numBasis, bool useARD);
+  // Basis values and derivatives at a scalar input (out has getNumBasis() entries).
+  virtual void phiRow(double x, vector<double>& out) const = 0;
+  virtual void dphiRow(double x, vector<double>& out) const = 0;
+  // Shape parameters after the variances (none by default) and their gradients dphi_q/dtheta_p.
+  virtual unsigned int numShapeParams() const { return 0; }
+  virtual double getShapeParam(unsigned int) const;
+  virtual void setShapeParam(double, unsigned int);
+  virtual void dphiShapeRow(unsigned int p, double x, vector<double>& out) const;
+  virtual string shapeParamName(unsigned int) const { return "shape"; }
+  virtual void initShapeParams() {}
+  // Subclass structure in the stream, written after the ARD flag and read before setInputDim.
+  virtual void writeStructure(ostream& out) const = 0;
+  virtual void readStructure(istream& in) = 0;
+  // Shared helpers for the stream and gradient code.
+  static void _writeVec(ostream& out, const string& name, const vector<double>& v);
+  static vector<double> _readVec(istream& in, const string& name);
+  void _setNumBasis(unsigned int n) { nBasis = n; }
+  void _setARD(bool useARD) { ard = useARD; }
+  double _x(const CMatrix& X, unsigned int row) const;
+  // Row-major n x nBasis feature matrices: phi, dphi/dx, and dphi/dtheta_p.
+  void _phiMatrix(const CMatrix& X, vector<double>& F) const;
+  void _dphiMatrix(const CMatrix& X, vector<double>& F) const;
+  void _dphiShapeMatrix(unsigned int p, const CMatrix& X, vector<double>& F) const;
+  vector<double> _gradVector(const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
+  unsigned int _nVar() const { return ard ? nBasis : 1; }
+  unsigned int nBasis;
+  bool ard;
+  vector<double> variances;
+};
+
+// Polynomial basis phi_i(x) = x^i, i = 0..degree (GPy PolynomialBasisFuncKernel; ARD defaults to true there).
+class CPolyBasisFuncKern: public CBasisFuncKern {
+ public:
+  CPolyBasisFuncKern();
+  CPolyBasisFuncKern(unsigned int inDim, unsigned int degree, bool ARD);
+  CPolyBasisFuncKern(const CPolyBasisFuncKern&);
+  ~CPolyBasisFuncKern();
+  CPolyBasisFuncKern* clone() const
+  {
+    return new CPolyBasisFuncKern(*this);
+  }
+  unsigned int getDegree() const { return degree; }
+ protected:
+  void phiRow(double x, vector<double>& out) const;
+  void dphiRow(double x, vector<double>& out) const;
+  void writeStructure(ostream& out) const;
+  void readStructure(istream& in);
+ private:
+  void _init();
+  unsigned int degree;
+};
+
+// Linear-slope basis (GPy LinearSlopeBasisFuncKernel): phi_q(x) = clamp(x, start_q, stop_q) - (start_q + stop_q)/2.
+class CLinearSlopeBasisFuncKern: public CBasisFuncKern {
+ public:
+  CLinearSlopeBasisFuncKern();
+  CLinearSlopeBasisFuncKern(unsigned int inDim, const vector<double>& start, const vector<double>& stop, bool ARD);
+  CLinearSlopeBasisFuncKern(const CLinearSlopeBasisFuncKern&);
+  ~CLinearSlopeBasisFuncKern();
+  CLinearSlopeBasisFuncKern* clone() const
+  {
+    return new CLinearSlopeBasisFuncKern(*this);
+  }
+  const vector<double>& getStart() const { return start; }
+  const vector<double>& getStop() const { return stop; }
+ protected:
+  void phiRow(double x, vector<double>& out) const;
+  void dphiRow(double x, vector<double>& out) const;
+  void writeStructure(ostream& out) const;
+  void readStructure(istream& in);
+  void _setLimits(const vector<double>& newStart, const vector<double>& newStop);
+  void _init();
+  vector<double> start, stop;
+};
+
+// Domain indicator basis (GPy DomainKernel): phi_q(x) = 1 if start_q < x < stop_q, else 0. Derives from the
+// linear-slope basis for its structure; the basis values differ and the derivative is zero.
+class CDomainKern: public CLinearSlopeBasisFuncKern {
+ public:
+  CDomainKern();
+  CDomainKern(unsigned int inDim, const vector<double>& start, const vector<double>& stop, bool ARD);
+  CDomainKern(const CDomainKern&);
+  ~CDomainKern();
+  CDomainKern* clone() const
+  {
+    return new CDomainKern(*this);
+  }
+ protected:
+  void phiRow(double x, vector<double>& out) const;
+  void dphiRow(double x, vector<double>& out) const;
+};
+
+// Change-point basis (GPy ChangePointBasisFuncKernel): phi_q(x) = -1 if changepoint_q > x, else 1. Derivative zero.
+class CChangePointBasisFuncKern: public CBasisFuncKern {
+ public:
+  CChangePointBasisFuncKern();
+  CChangePointBasisFuncKern(unsigned int inDim, const vector<double>& changepoint, bool ARD);
+  CChangePointBasisFuncKern(const CChangePointBasisFuncKern&);
+  ~CChangePointBasisFuncKern();
+  CChangePointBasisFuncKern* clone() const
+  {
+    return new CChangePointBasisFuncKern(*this);
+  }
+  const vector<double>& getChangePoints() const { return changepoint; }
+ protected:
+  void phiRow(double x, vector<double>& out) const;
+  void dphiRow(double x, vector<double>& out) const;
+  void writeStructure(ostream& out) const;
+  void readStructure(istream& in);
+ private:
+  void _init();
+  vector<double> changepoint;
+};
+
+// Logistic basis (GPy LogisticBasisFuncKernel): phi_q(x) = 1 / (1 + exp(-s_q (x - c_q))). Shape parameters are the
+// slopes s: one per basis function when ARD_slope is on, otherwise one shared slope. Default slope 1.
+class CLogisticBasisFuncKern: public CBasisFuncKern {
+ public:
+  CLogisticBasisFuncKern();
+  CLogisticBasisFuncKern(unsigned int inDim, const vector<double>& centers, bool ARD, bool ARDslope);
+  CLogisticBasisFuncKern(const CLogisticBasisFuncKern&);
+  ~CLogisticBasisFuncKern();
+  CLogisticBasisFuncKern* clone() const
+  {
+    return new CLogisticBasisFuncKern(*this);
+  }
+  bool isARDSlope() const { return ardSlope; }
+  const vector<double>& getCenters() const { return centers; }
+  const vector<double>& getSlopes() const { return slopes; }
+  void setSlopes(const vector<double>& newSlopes);
+ protected:
+  void phiRow(double x, vector<double>& out) const;
+  void dphiRow(double x, vector<double>& out) const;
+  unsigned int numShapeParams() const { return slopes.size(); }
+  double getShapeParam(unsigned int p) const { return slopes[p]; }
+  void setShapeParam(double val, unsigned int p) { slopes[p] = val; }
+  void dphiShapeRow(unsigned int p, double x, vector<double>& out) const;
+  string shapeParamName(unsigned int) const { return "slope"; }
+  void initShapeParams();
+  void writeStructure(ostream& out) const;
+  void readStructure(istream& in);
+ private:
+  void _init();
+  double _s(unsigned int q) const { return slopes[ardSlope ? q : 0]; }
+  vector<double> centers;
+  vector<double> slopes;
+  bool ardSlope;
+};
+
 // CIP-004A Phase 2: GPy spectral periodic kernels (GPy periodic.py).
 // K(x,x') = F(x) G^{-1} F(x')^T with the truncated Fourier basis
 // F_k(x) = cos(omega_k x + phi_k), omega_k = 2 pi (floor(k/2)+1) / period,

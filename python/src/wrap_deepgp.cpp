@@ -59,8 +59,25 @@ CKern* makeLayerKern(const std::string& name, unsigned int din)
     k->setInitParam();
     return k;
   }
+  // CIP-0043: ReLU (MLP parameterisation; same starting values as 'mlp').
+  if(name == "relu")
+  {
+    CReluKern* k = new CReluKern(din);
+    k->setInitParam();
+    k->setParam(1.0, 0);
+    k->setParam(1.0, 1);
+    k->setParam(1.0, 2);
+    return k;
+  }
+  if(name == "reluard")
+  {
+    CReluardKern* k = new CReluardKern(din);
+    k->setInitParam();
+    return k;
+  }
   throw ndlexceptions::Error(
-      "DeepGP kernel must be 'rbf', 'mlp', 'lin', 'rbfard' or 'mlpard' (got '" + name + "').");
+      "DeepGP kernel must be 'rbf', 'mlp', 'relu', 'lin', 'rbfard', 'mlpard' or 'reluard' (got '"
+      + name + "').");
 }
 
 
@@ -188,8 +205,24 @@ std::string canonicalKernelName(const std::string& n)
   if(n == "MLP") return "mlp";
   if(n == "RBFARD" || n == "rbf_ard") return "rbfard";
   if(n == "MLPARD" || n == "mlp_ard") return "mlpard";
+  if(n == "RELU" || n == "ReLU") return "relu";
+  if(n == "RELUARD" || n == "ReLUARD" || n == "relu_ard") return "reluard";
   if(n == "Linear" || n == "linear") return "lin";
   return n;
+}
+
+// True when the named kernel implements the ridge (or Hermite) window hooks.
+bool kernelHasWindows(const std::string& name, bool hermite)
+{
+  try
+  {
+    std::unique_ptr<CKern> probe(makeLayerKern(name, 1));
+    return hermite ? probe->supportsHermiteWindows() : probe->supportsRidgeWindows();
+  }
+  catch(const ndlexceptions::Error&)
+  {
+    return false;
+  }
 }
 
 // "a" when every layer agrees, else "a,b,c".
@@ -357,11 +390,14 @@ PyDeepGP::PyDeepGP(
         throw ndlexceptions::Error(pre + "inducing='" + ind + "' on a convolutional kernel requires "
                                    "a plain MLP patch kernel (got '" + ptype + "')");
     }
-    else if(ind == "weightspace" && kernNames[ell] != "mlp")
-      throw ndlexceptions::Error(pre + "inducing='weightspace' requires kernel='mlp' (got '" + kernNames[ell] + "')");
-    if(ind == "hermite" && !isConv && kernNames[ell] != "mlp")
-      throw ndlexceptions::Error(pre + "Hermite inducing (E2): inducing='hermite' requires kernel='mlp', got '"
-                                 + kernNames[ell] + "'.");
+    // CIP-0043: capability queries on a probe kernel, not kernel-name comparisons.
+    else if(ind == "weightspace" && !kernelHasWindows(kernNames[ell], false))
+      throw ndlexceptions::Error(pre + "inducing='weightspace' requires a ridge kernel "
+                                 "(kernel='mlp', 'mlpard', 'relu' or 'reluard'), got '"
+                                 + kernNames[ell] + "'");
+    if(ind == "hermite" && !isConv && !kernelHasWindows(kernNames[ell], true))
+      throw ndlexceptions::Error(pre + "Hermite inducing (E2): inducing='hermite' requires kernel='mlp', "
+                                 "'mlpard', 'relu' or 'reluard', got '" + kernNames[ell] + "'.");
     nWeightspace += (ind == "weightspace");
     nHermite += (ind == "hermite");
   }
@@ -459,8 +495,12 @@ PyDeepGP::PyDeepGP(
       if(inits[ell] == "unit")
         continue;
       if(kernNames[ell] != "mlp")
-        throw ndlexceptions::Error(pre + "mlp_init='scaled' requires kernel='mlp' (got '"
-                                   + kernNames[ell] + "')");
+        throw ndlexceptions::Error(
+            pre + "mlp_init='scaled' requires kernel='mlp' (got '" + kernNames[ell] + "')"
+            + ((kernNames[ell] == "relu" || kernNames[ell] == "reluard")
+                   ? "; ReLU is positively homogeneous, so the prior weight scale is absorbed "
+                     "by the variance and there is nothing to normalise"
+                   : ""));
       const double msn = model->layerInputMeanSqNorm(ell);
       if(!(msn > 0.0))
         throw ndlexceptions::Error(pre + "mlp_init='scaled': layer input has zero norm");
@@ -930,7 +970,7 @@ ModelDescription PyDeepGP::describe() const
   {
     const CKern* k = model->layer(ell).getKern();
     const std::string t = k->getType();
-    if(t != "rbfard" && t != "mlpard")
+    if(t != "rbfard" && t != "mlpard" && t != "reluard")
       continue;
     std::ostringstream os;
     os << "layer " << ell << " " << t << ":";

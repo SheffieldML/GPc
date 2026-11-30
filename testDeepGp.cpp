@@ -9,6 +9,7 @@
 #include "ndlutil.h"
 #include <cmath>
 #include <iostream>
+#include <memory>
 #include <random>
 #include <sstream>
 #include <string>
@@ -852,6 +853,141 @@ int main()
       expect(isfinite(rmseDeep) && rmseDeep < 1.5,
              "V8-ridge: deep learned-ridge RMSE finite and sane");
       expect(isfinite(rmseShallow), "V8-ridge: shallow baseline RMSE finite");
+    }
+
+    // ---- CIP-0043 Phase 3: ReLU layers in a deep GP ----
+    // Frozen-noise FD gradient checks over a stack per (kernel, inducing) pairing, a
+    // mixed per-layer stack, and a short fit.  The kernel kinds: 0 relu, 1 reluard,
+    // 2 mlpard (newly admitted by the capability query), 3 rbf.
+    {
+      const unsigned int N = 12, M = 5, q = 2;
+      const double beta = 6.0;
+      auto makeKern = [&](int kind, const CMatrix& Xin, double var) -> CKern* {
+        CKern* k = 0;
+        if(kind == 0) k = new CReluKern(Xin);
+        else if(kind == 1) k = new CReluardKern(Xin);
+        else if(kind == 2) k = new CMlpardKern(Xin);
+        else k = new CRbfKern(Xin);
+        if(kind != 3)
+        {
+          k->setParam(1.0, 0);
+          k->setParam(0.7, 1);
+          k->setParam(var, 2);
+        }
+        return k;
+      };
+      auto makeData = [&](CMatrix& X, CMatrix& y) {
+        mt19937 rng(31);
+        normal_distribution<double> nd(0.0, 1.0);
+        X.resize(N, q);
+        y.resize(N, 1);
+        for(unsigned int i = 0; i < N; i++)
+        {
+          for(unsigned int d = 0; d < q; d++)
+            X.setVal(nd(rng), i, d);
+          y.setVal(tanh(X.getVal(i, 0) - 0.3 * X.getVal(i, 1)) + 0.05 * nd(rng), i, 0);
+        }
+      };
+      struct Case
+      {
+        const char* label;
+        int kind0, kind1;
+        const char* ind0;
+        const char* ind1;
+      };
+      const Case cases[] = {
+          {"relu points/points", 0, 0, "points", "points"},
+          {"relu weightspace/weightspace", 0, 0, "weightspace", "weightspace"},
+          {"relu hermite/hermite", 0, 0, "hermite", "hermite"},
+          {"reluard weightspace/hermite", 1, 1, "weightspace", "hermite"},
+          {"reluard hermite/weightspace", 1, 1, "hermite", "weightspace"},
+          {"mlpard weightspace/weightspace", 2, 2, "weightspace", "weightspace"},
+          {"mlpard hermite/hermite", 2, 2, "hermite", "hermite"},
+          {"mixed relu(weightspace) -> rbf(points)", 0, 3, "weightspace", "points"},
+          {"mixed relu(hermite) -> rbf(points)", 0, 3, "hermite", "points"},
+          {"mixed rbf(points) -> relu(weightspace)", 3, 0, "points", "weightspace"},
+      };
+      for(const Case& c : cases)
+      {
+        CMatrix X, y;
+        makeData(X, y);
+        mt19937 rng(77);
+        normal_distribution<double> nd(0.0, 1.0);
+        ndlutil::init_genrand(29u);
+        unique_ptr<CKern> k0(makeKern(c.kind0, X, 0.8)), k1(makeKern(c.kind1, X, 1.2));
+        CDeepGp dgp(X, y, vector<CKern*>{k0.get(), k1.get()}, vector<unsigned int>{q, q, 1u},
+                    vector<unsigned int>{M, M}, beta, 0.5, 0);
+        dgp.setLayerInducingType(0, c.ind0);
+        dgp.setLayerInducingType(1, c.ind1);
+        dgp.setNumSamples(1);
+        dgp.layer(1).naturalGradientStep(0.25);
+        CMatrix eps(N * q, 1);
+        for(unsigned int i = 0; i < eps.getRows(); i++)
+          eps.setVal(nd(rng), i, 0);
+        dgp.setFrozenEps(eps);
+        vector<unsigned int> all(N);
+        for(unsigned int i = 0; i < N; i++) all[i] = i;
+        CMatrix gAnal;
+        const double L0 = dgp.objectiveGradBatch(all, gAnal);
+        CMatrix p0;
+        dgp.getStochasticParams(p0);
+        const double h = 1e-5;
+        double maxErr = 0.0;
+        unsigned int worst = 0, checked = 0;
+        for(unsigned int i = 0; i < p0.getCols(); i += 3)
+        {
+          CMatrix pp(p0), pm(p0);
+          pp.setVal(p0.getVal(i) + h, i);
+          pm.setVal(p0.getVal(i) - h, i);
+          dgp.setStochasticParams(pp);
+          CMatrix gTmp;
+          const double Lp = dgp.objectiveGradBatch(all, gTmp);
+          dgp.setStochasticParams(pm);
+          const double Lm = dgp.objectiveGradBatch(all, gTmp);
+          dgp.setStochasticParams(p0);
+          const double gFd = (Lp - Lm) / (2.0 * h);
+          const double err = fabs(gAnal.getVal(i) - gFd) / (1.0 + fabs(gFd));
+          if(err > maxErr)
+          {
+            maxErr = err;
+            worst = i;
+          }
+          checked++;
+        }
+        cout << "  info: CIP-0043 " << c.label << " L=" << L0 << " max rel|g-FD|=" << maxErr
+             << " at i=" << worst << " (checked " << checked << " of " << p0.getCols() << ")"
+             << endl;
+        expect(isfinite(L0) && maxErr < 1e-5,
+               string("CIP-0043: deep GP FD gradients, ") + c.label);
+      }
+
+      // Short fit: the ELBO (fixed seed) improves under Adam, for each family.
+      const char* fitInd[] = {"points", "weightspace", "hermite"};
+      for(const char* ind : fitInd)
+      {
+        CMatrix X, y;
+        makeData(X, y);
+        ndlutil::init_genrand(29u);
+        unique_ptr<CKern> k0(makeKern(0, X, 0.8)), k1(makeKern(0, X, 1.2));
+        CDeepGp dgp(X, y, vector<CKern*>{k0.get(), k1.get()}, vector<unsigned int>{q, q, 1u},
+                    vector<unsigned int>{M, M}, beta, 0.5, 0);
+        dgp.setLayerInducingType(0, ind);
+        dgp.setLayerInducingType(1, ind);
+        dgp.setNumSamples(4);
+        dgp.setSeed(3);
+        const double Lbefore = dgp.elboEstimate();
+        CAdam adam(0.03);
+        adam.setBatchSize(N);
+        adam.setMaxIters(60);
+        adam.setSeed(3);
+        adam.maximise(dgp);
+        dgp.setSeed(3);
+        const double Lafter = dgp.elboEstimate();
+        cout << "  info: CIP-0043 relu fit (" << ind << ") ELBO " << Lbefore << " -> " << Lafter
+             << endl;
+        expect(isfinite(Lafter) && Lafter > Lbefore + 1e-3,
+               string("CIP-0043: relu two-layer fit improves the ELBO, ") + ind);
+      }
     }
 
     // ---- Phase 3: L=1 probit equals CSvgp; orthant ELBO ≤ exact ----

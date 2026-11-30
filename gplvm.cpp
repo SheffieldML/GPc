@@ -255,7 +255,7 @@ void CClgplvm::learn()
         if(kernelTypes.size()==0)
           exitError("`Weight variance' parameter specification must come after kernel type is specified.");
         if(kernelTypes[kernelTypes.size()-1]!="poly" 
-           && kernelTypes[kernelTypes.size()-1]!="mlp")
+           && kernelTypes[kernelTypes.size()-1]!="mlp" && kernelTypes[kernelTypes.size()-1]!="relu" && kernelTypes[kernelTypes.size()-1]!="reluard")
           exitError("`Weight variance' parameter only valid for polynomial and MLP kernel.");
         weightVariances[weightVariances.size()-1]=getDoubleFromCurrentArgument(); 
       }
@@ -264,7 +264,7 @@ void CClgplvm::learn()
         if(kernelTypes.size()==0)
           exitError("`Bias variance' parameter specification must come after kernel type is specified.");
         if(kernelTypes[kernelTypes.size()-1]!="poly" 
-           && kernelTypes[kernelTypes.size()-1]!="mlp")
+           && kernelTypes[kernelTypes.size()-1]!="mlp" && kernelTypes[kernelTypes.size()-1]!="relu" && kernelTypes[kernelTypes.size()-1]!="reluard")
           exitError("`Bias variance' parameter only valid for polynomial and MLP kernel.");
         biasVariances[biasVariances.size()-1]=getDoubleFromCurrentArgument(); 
       }
@@ -416,9 +416,12 @@ void CClgplvm::learn()
       if(variances[i]!=-1.0)
         kernels[i]->setParam(variances[i], 1); /// set variance parameter as specified.
     }
-    else if(kernelTypes[i] == "mlp")
+    else if(kernelTypes[i] == "mlp" || kernelTypes[i] == "relu" || kernelTypes[i] == "reluard")
     {
-      if(selectInputs[i])
+      if(kernelTypes[i] == "relu" || kernelTypes[i] == "reluard")
+        kernels.push_back((selectInputs[i] || kernelTypes[i] == "reluard")
+                          ? (CKern*)new CReluardKern(*M) : (CKern*)new CReluKern(*M));
+      else if(selectInputs[i])
         kernels.push_back(new CMlpardKern(*M));
       else
         kernels.push_back(new CMlpKern(*M));
@@ -896,11 +899,11 @@ void CClgplvm::helpInfo()
   else if(command=="kern")
     {
       cout << endl << "Kernel options:" << endl;
-      helpArgument("-k, --kernel string", "Type of kernel function. Currently available options are lin (linear), poly (polynomial -- not recommended), rbf (radial basis function) and mlp (multi-layer perceptron otherwise known as arcsin). If the kernel is not specified it defaults to rbf.");
+      helpArgument("-k, --kernel string", "Type of kernel function. Currently available options are lin (linear), poly (polynomial -- not recommended), rbf (radial basis function) mlp (multi-layer perceptron otherwise known as arcsin) and relu / reluard (ReLU, the arc-cosine order-1 kernel in the MLP parameterisation). If the kernel is not specified it defaults to rbf.");
       helpArgument("-g, --gamma float", "Inverse width parameter in RBF kernel.");
       helpArgument("-v, --variance float", "Variance parameter for kernel.");
-      helpArgument("-w, --weight float", "Weight parameter for polynomial and MLP kernel.");
-      helpArgument("-b, --bias float", "Bias parameter for polynomial and MLP kernel.");
+      helpArgument("-w, --weight float", "Weight parameter for polynomial, MLP and ReLU kernel.");
+      helpArgument("-b, --bias float", "Bias parameter for polynomial, MLP and ReLU kernel.");
       helpArgument("-d, --degree int", "Degree parameter for polynomial kernel.");
     }    
   else if(command=="display")

@@ -1975,10 +1975,43 @@ string HermiteLayoutReport::summary() const
   return os.str();
 }
 
-unsigned int CInducingHermite::degreeCapacity(unsigned int weightDim, unsigned int k)
+bool CInducingHermite::degreeValid(unsigned int k, HermiteDegreeFamily family)
 {
-  if(k == 0 || (k % 2) == 0)
-    throw ndlexceptions::Error("CInducingHermite: degrees must be odd and >= 1.");
+  if(family == HERMITE_DEGREES_RELU)
+    return k <= 1 || (k % 2) == 0;
+  return k >= 1 && (k % 2) == 1;
+}
+
+static string hermiteDegreeRule(HermiteDegreeFamily family)
+{
+  return (family == HERMITE_DEGREES_RELU)
+             ? "degrees must be 0, 1 or even (odd degrees >= 3 vanish for ReLU)."
+             : "degrees must be odd and >= 1.";
+}
+
+vector<unsigned int> CInducingHermite::degreeList(unsigned int kmax, HermiteDegreeFamily family)
+{
+  vector<unsigned int> degs;
+  if(family == HERMITE_DEGREES_RELU)
+  {
+    degs.push_back(1);
+    degs.push_back(0);
+    for(unsigned int k = 2; k <= kmax; k += 2)
+      degs.push_back(k);
+  }
+  else
+    for(unsigned int k = 1; k <= kmax; k += 2)
+      degs.push_back(k);
+  return degs;
+}
+
+unsigned int CInducingHermite::degreeCapacity(unsigned int weightDim, unsigned int k,
+                                              HermiteDegreeFamily family)
+{
+  if(!degreeValid(k, family))
+    throw ndlexceptions::Error("CInducingHermite: " + hermiteDegreeRule(family));
+  if(k == 0)
+    return 1;
   if(k == 1)
     return weightDim;
   // floor(C(D'+k-1, k) / 2), in long double, saturating.
@@ -1991,13 +2024,15 @@ unsigned int CInducingHermite::degreeCapacity(unsigned int weightDim, unsigned i
   return (c >= cap) ? numeric_limits<unsigned int>::max() : (unsigned int)c;
 }
 
-unsigned int CInducingHermite::totalCapacity(unsigned int weightDim, unsigned int kmax)
+unsigned int CInducingHermite::totalCapacity(unsigned int weightDim, unsigned int kmax,
+                                             HermiteDegreeFamily family)
 {
   unsigned long long total = 0;
   const unsigned long long cap = numeric_limits<unsigned int>::max();
-  for(unsigned int k = 1; k <= kmax; k += 2)
+  const vector<unsigned int> degs = degreeList(kmax, family);
+  for(size_t i = 0; i < degs.size(); i++)
   {
-    total += degreeCapacity(weightDim, k);
+    total += degreeCapacity(weightDim, degs[i], family);
     if(total >= cap)
       return numeric_limits<unsigned int>::max();
   }
@@ -2006,46 +2041,56 @@ unsigned int CInducingHermite::totalCapacity(unsigned int weightDim, unsigned in
 
 void CInducingHermite::makeLayout(CMatrix& VOut, vector<unsigned int>& ksOut,
                                   unsigned int M, unsigned int inputDim,
-                                  unsigned int rngSeed, unsigned int kmax)
+                                  unsigned int rngSeed, unsigned int kmax,
+                                  HermiteDegreeFamily family)
 {
   if(M == 0)
     throw ndlexceptions::Error("CInducingHermite::makeLayout requires M > 0.");
   if(inputDim == 0)
     throw ndlexceptions::Error("CInducingHermite::makeLayout requires inputDim > 0.");
-  if(kmax == 0 || (kmax % 2) == 0)
+  if(family == HERMITE_DEGREES_ODD && (kmax == 0 || (kmax % 2) == 0))
     throw ndlexceptions::Error("CInducingHermite::makeLayout: kmax must be odd and >= 1.");
+  if(family == HERMITE_DEGREES_RELU && kmax == 0)
+    throw ndlexceptions::Error("CInducingHermite::makeLayout: kmax must be >= 1.");
   const unsigned int Dp = inputDim + 1;
+  const vector<unsigned int> degs = degreeList(kmax, family);
 
   // E1: ask more than the rule can hold -> refuse, naming what is available.
-  const unsigned int total = totalCapacity(Dp, kmax);
+  const unsigned int total = totalCapacity(Dp, kmax, family);
   if(M > total)
   {
     ostringstream os;
     os << "CInducingHermite (E1): requested M=" << M << " windows but capacity is "
        << hermiteUInt(total) << " for input dim d=" << inputDim << " (D'=" << Dp
-       << ", odd degrees up to " << kmax << "); per-degree capacities:";
-    for(unsigned int k = 1; k <= kmax; k += 2)
-      os << " " << k << ":" << hermiteUInt(degreeCapacity(Dp, k));
+       << ", " << (family == HERMITE_DEGREES_RELU ? "relu degrees 0, 1, even" : "odd degrees")
+       << " up to " << kmax << "); per-degree capacities:";
+    for(size_t i = 0; i < degs.size(); i++)
+      os << " " << degs[i] << ":" << hermiteUInt(degreeCapacity(Dp, degs[i], family));
     os << ". Lower M, or use inducing='points' / 'weightspace'.";
     throw ndlexceptions::Error(os.str());
   }
 
-  vector<unsigned int> degs;
-  for(unsigned int k = 1; k <= kmax; k += 2)
-    degs.push_back(k);
+  // Degree 1 first (orthonormal frame), then round-robin over the rest in list order.
+  size_t iOne = 0;
+  while(degs[iOne] != 1)
+    iOne++;
   vector<unsigned int> alloc(degs.size(), 0);
-  alloc[0] = min(Dp, M);
-  unsigned int rest = M - alloc[0];
+  alloc[iOne] = min(Dp, M);
+  unsigned int rest = M - alloc[iOne];
   while(rest > 0)
   {
     bool moved = false;
-    for(size_t i = 1; i < degs.size() && rest > 0; i++)
-      if(alloc[i] < degreeCapacity(Dp, degs[i]))
+    for(size_t i = 0; i < degs.size() && rest > 0; i++)
+    {
+      if(i == iOne)
+        continue;
+      if(alloc[i] < degreeCapacity(Dp, degs[i], family))
       {
         alloc[i]++;
         rest--;
         moved = true;
       }
+    }
     if(!moved)
       break;
   }
@@ -2083,12 +2128,13 @@ void CInducingHermite::makeLayout(CMatrix& VOut, vector<unsigned int>& ksOut,
   // E5: delivered must equal asked, and the layout must pass the full audit.
   if(row != M || VOut.getRows() != M || ksOut.size() != M)
     throw ndlexceptions::Error("CInducingHermite (E5): delivered window count differs from requested M.");
-  CInducingHermite audited(VOut, ksOut);
+  CInducingHermite audited(VOut, ksOut, family);
   (void)audited;
 }
 
-CInducingHermite::CInducingHermite(const CMatrix& VIn, const vector<unsigned int>& ksIn)
-  : V(VIn), ks(ksIn)
+CInducingHermite::CInducingHermite(const CMatrix& VIn, const vector<unsigned int>& ksIn,
+                                   HermiteDegreeFamily familyIn)
+  : V(VIn), ks(ksIn), family(familyIn)
 {
   audit();
 }
@@ -2106,10 +2152,10 @@ void CInducingHermite::audit()
   unsigned int maxK = 1;
   for(unsigned int m = 0; m < M; m++)
   {
-    if(ks[m] == 0 || (ks[m] % 2) == 0)
+    if(!degreeValid(ks[m], family))
       throw ndlexceptions::Error(
           "CInducingHermite (E5): window " + to_string(m) + " has degree " +
-          to_string(ks[m]) + "; degrees must be odd and >= 1.");
+          to_string(ks[m]) + "; " + hermiteDegreeRule(family));
     maxK = max(maxK, ks[m]);
     double nrm = 0.0;
     for(unsigned int j = 0; j < Dp; j++)
@@ -2128,21 +2174,24 @@ void CInducingHermite::audit()
   r.degrees.clear();
   r.count.clear();
   r.capacity.clear();
-  for(unsigned int k = 1; k <= kTop; k += 2)
+  const vector<unsigned int> reportDegs = degreeList(kTop, family);
+  for(size_t i = 0; i < reportDegs.size(); i++)
   {
-    r.degrees.push_back(k);
+    r.degrees.push_back(reportDegs[i]);
     r.count.push_back(0);
-    r.capacity.push_back(degreeCapacity(Dp, k));
+    r.capacity.push_back(degreeCapacity(Dp, reportDegs[i], family));
   }
   for(unsigned int m = 0; m < M; m++)
-    r.count[(ks[m] - 1) / 2]++;
+    for(size_t i = 0; i < r.degrees.size(); i++)
+      if(r.degrees[i] == ks[m])
+        r.count[i]++;
   for(size_t i = 0; i < r.degrees.size(); i++)
     if(r.count[i] > r.capacity[i])
       throw ndlexceptions::Error(
           "CInducingHermite (E5): degree " + to_string(r.degrees[i]) + " holds " +
           to_string(r.count[i]) + " windows; capacity is " +
           hermiteUInt(r.capacity[i]) + " (D'=" + to_string(Dp) + ").");
-  r.totalCapacity = totalCapacity(Dp, kTop);
+  r.totalCapacity = totalCapacity(Dp, kTop, family);
   r.fillFraction = (double)M / (double)r.totalCapacity;
 
   // K_uu block: must be positive definite or the layout is unusable.
@@ -2363,15 +2412,21 @@ CInducingHermite* CInducingHermite::fromStreamData(const CMatrix& Vin, const CMa
   {
     const double v = ksRow.getVal(0, m);
     const double r = floor(v + 0.5);
-    if(fabs(v - r) > 1e-9 || r < 1.0 || ((long)r % 2) == 0)
+    if(fabs(v - r) > 1e-9 || r < 0.0)
       throw ndlexceptions::StreamFormatError(
           "hermiteDegrees", "E6: degree " + std::to_string(v) + " at index " +
-                                std::to_string(m) + " is not an odd integer >= 1.");
+                                std::to_string(m) + " is not an integer >= 0.");
     ksIn[m] = (unsigned int)r;
   }
+  // The family is implied by the stored degrees: any 0 or even degree means the ReLU family
+  // (odd >= 3 mixed with those fails the E5 audit below); otherwise the odd family.
+  HermiteDegreeFamily fam = HERMITE_DEGREES_ODD;
+  for(unsigned int m = 0; m < numActive; m++)
+    if((ksIn[m] % 2) == 0)
+      fam = HERMITE_DEGREES_RELU;
   try
   {
-    return new CInducingHermite(Vin, ksIn); // runs the E5 audit
+    return new CInducingHermite(Vin, ksIn, fam); // runs the E5 audit
   }
   catch(ndlexceptions::StreamFormatError&)
   {

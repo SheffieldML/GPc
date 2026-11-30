@@ -487,14 +487,15 @@ double contraction(const CKern& kern, const CMatrix& X, const CMatrix& V,
   return acc;
 }
 
-void gateHooksFd(CKern& kern, const string& label)
+void gateHooksFd(CKern& kern, const string& label,
+                 HermiteDegreeFamily fam = HERMITE_DEGREES_ODD)
 {
   const unsigned int d = kern.getInputDim();
   mt19937 rng(11);
   normal_distribution<double> nd(0.0, 1.0);
   CMatrix X(5, d), V;
   vector<unsigned int> ks;
-  CInducingHermite::makeLayout(V, ks, 12, d);
+  CInducingHermite::makeLayout(V, ks, 12, d, 7u, 9, fam);
   for(unsigned int n = 0; n < 5; n++)
     for(unsigned int j = 0; j < d; j++)
       X.setVal(0.8 * nd(rng), n, j);
@@ -631,16 +632,91 @@ void testSvgpGradients()
   expect(worstX < 1e-5, "CSvgp with Hermite inducing: data-X gradient matches finite differences");
 }
 
+// Layer-level: CSvgp with Hermite inducing (reluard). Kernel-parameter gradient (including
+// the packing guard for zero inducing parameters) and data-X gradient vs FD.
+void testSvgpGradientsRelu()
+{
+  const unsigned int N = 18, q = 2;
+  mt19937 rng(5);
+  normal_distribution<double> nd(0.0, 1.0);
+  CMatrix X(N, q), y(N, 1), Z(4, q);
+  for(unsigned int i = 0; i < N; i++)
+  {
+    for(unsigned int d = 0; d < q; d++)
+      X.setVal(nd(rng), i, d);
+    y.setVal(tanh(X.getVal(i, 0)) + 0.1 * nd(rng), i, 0);
+  }
+  Z.zeros();
+  CReluardKern kern(X);
+  kern.setParam(1.0, 0);
+  kern.setParam(1.0, 1);
+  kern.setParam(1.0, 2);
+  CSvgp sv(&kern, &X, &y, Z, 4.0, 0);
+  CMatrix V;
+  vector<unsigned int> ks;
+  CInducingHermite::makeLayout(V, ks, 14, q, 7u, 9, HERMITE_DEGREES_RELU);
+  sv.setInducing(new CInducingHermite(V, ks, HERMITE_DEGREES_RELU));
+  for(unsigned int t = 0; t < 5; t++)
+    sv.naturalGradientStep(0.3);
+  vector<unsigned int> all(N);
+  for(unsigned int i = 0; i < N; i++)
+    all[i] = i;
+
+  const unsigned int nOpt = sv.getOptNumParams();
+  expect(nOpt == kern.getNumParams() + 1, "Hermite layer (reluard) reserves no inducing parameters");
+  CMatrix g(1, nOpt);
+  const double L0 = sv.objectiveGradBatch(all, g);
+  CMatrix p(1, nOpt), p0(1, nOpt);
+  sv.getOptParams(p0);
+  double worst = 0.0;
+  const double eps = 1e-6;
+  for(unsigned int i = 0; i < nOpt; i++)
+  {
+    p.deepCopy(p0);
+    p.setVal(p0.getVal(i) + eps, i);
+    sv.setOptParams(p);
+    CMatrix gt(1, nOpt);
+    const double Lp = sv.objectiveGradBatch(all, gt);
+    p.setVal(p0.getVal(i) - eps, i);
+    sv.setOptParams(p);
+    const double Lm = sv.objectiveGradBatch(all, gt);
+    worst = max(worst, relErr(g.getVal(i), (Lp - Lm) / (2 * eps)));
+  }
+  sv.setOptParams(p0);
+  cout << "CSvgp+Hermite (reluard): L0 = " << L0 << ", max rel err opt params = " << worst << endl;
+  expect(worst < 1e-5, "CSvgp with Hermite inducing (reluard): objective gradient matches finite differences");
+
+  CMatrix XB(X), gK, gZ, gX;
+  double gB = 0.0;
+  sv.elboGradAt(gK, gZ, gB, &gX, XB, all, 1.0);
+  double worstX = 0.0;
+  for(unsigned int i = 0; i < N; i++)
+    for(unsigned int d = 0; d < q; d++)
+    {
+      const double x0 = XB.getVal(i, d);
+      XB.setVal(x0 + eps, i, d);
+      const double Lp = sv.dataTermAt(XB, all, 1.0);
+      XB.setVal(x0 - eps, i, d);
+      const double Lm = sv.dataTermAt(XB, all, 1.0);
+      XB.setVal(x0, i, d);
+      worstX = max(worstX, relErr(gX.getVal(i, d), (Lp - Lm) / (2 * eps)));
+    }
+  cout << "CSvgp+Hermite (reluard): max rel err gX = " << worstX << endl;
+  expect(worstX < 1e-5, "CSvgp with Hermite inducing (reluard): data-X gradient matches finite differences");
+}
+
 // ---- phase 4: CGp / CDeepGp wiring, E3, E4, E6, stream round trip -------
 struct SparseToy
 {
   CMatrix X, y, Xu;
   CMlpKern kern;
   CRbfKern rbf;
+  CReluKern relu;
   CGaussianNoise noise;
   CGp* model;
-  SparseToy(unsigned int N, unsigned int q, unsigned int M, bool useRbf = false)
-      : X(N, q), y(N, 1), Xu(M, q), kern(q), rbf(q), noise(&y), model(0)
+  // kind: 0 = mlp, 1 = rbf (also `true`), 2 = relu.
+  SparseToy(unsigned int N, unsigned int q, unsigned int M, unsigned int kind = 0)
+      : X(N, q), y(N, 1), Xu(M, q), kern(q), rbf(q), relu(q), noise(&y), model(0)
   {
     mt19937 rng(21);
     normal_distribution<double> nd(0.0, 1.0);
@@ -655,7 +731,7 @@ struct SparseToy
         Xu.setVal(X.getVal(m % N, j), m, j);
     for(int i = 0; i < noise.getOutputDim(); i++)
       noise.setBiasVal(0.0, i);
-    CKern* k = useRbf ? (CKern*)&rbf : (CKern*)&kern;
+    CKern* k = (kind == 1) ? (CKern*)&rbf : (kind == 2) ? (CKern*)&relu : (CKern*)&kern;
     model = new CGp(k, &noise, &X, CGp::DTCVAR, M, 0);
     model->setInducingVals(Xu);
     model->setBetaVal(10.0);
@@ -1047,6 +1123,245 @@ void testPhase5Warnings()
 
 } // namespace
 
+
+// ---- CIP-0043: Hermite windows for the ReLU kernels ---------------------------------------
+// Independent oracle for K_fu = sqrt(var) E[relu(omega . x_hat) He_k(v . omega)] / sqrt(k!).
+// By rotation invariance only n = |x_hat| and rho = v . x_hat / n matter: take x_hat = n e1,
+// v = rho e1 + sqrt(1-rho^2) e2 and integrate the two Gaussian coordinates (a, b) directly.
+// relu(n a) vanishes for a < 0, so a runs over [0, A] (Simpson, smooth) and b over [-B, B]
+// (trapezoid, spectrally accurate for a Gaussian).  This uses neither the Gaussian
+// integration-by-parts identity nor the closed form C_k n rho^k under test.
+double reluHeNorm(unsigned int k, double x)
+{
+  double h0 = 1.0, h1 = x;
+  if(k == 0)
+    return 1.0;
+  for(unsigned int j = 1; j < k; j++)
+  {
+    const double h2 = x * h1 - (double)j * h0;
+    h0 = h1;
+    h1 = h2;
+  }
+  return h1 / sqrt(tgamma((double)k + 1.0));
+}
+
+double reluHermiteOracle(double n, double rho, unsigned int k)
+{
+  const double s = sqrt(max(0.0, 1.0 - rho * rho));
+  const double A = 9.0, B = 9.0, ha = 0.005, hb = 0.05;
+  const unsigned int na = (unsigned int)(A / ha + 0.5), nb = (unsigned int)(2.0 * B / hb + 0.5);
+  const double r2pi = 1.0 / sqrt(2.0 * M_PI);
+  double outer = 0.0;
+  for(unsigned int i = 0; i <= na; i++)
+  {
+    const double a = i * ha;
+    double inner = 0.0;
+    for(unsigned int j = 0; j <= nb; j++)
+    {
+      const double b = -B + j * hb;
+      inner += reluHeNorm(k, rho * a + s * b) * r2pi * exp(-0.5 * b * b);
+    }
+    inner *= hb;
+    const double f = n * a * inner * r2pi * exp(-0.5 * a * a);
+    const double w = (i == 0 || i == na) ? 1.0 : ((i % 2) ? 4.0 : 2.0);
+    outer += w * f;
+  }
+  return outer * ha / 3.0;
+}
+
+void testReluHermiteLayout()
+{
+  const HermiteDegreeFamily R = HERMITE_DEGREES_RELU;
+  expect(CInducingHermite::degreeCapacity(3, 0, R) == 1, "relu family: degree 0 holds one window");
+  expect(CInducingHermite::degreeCapacity(3, 1, R) == 3, "relu family: degree 1 holds D'");
+  expect(CInducingHermite::degreeCapacity(3, 2, R) == 3, "relu family: degree 2 at D'=3 holds floor(6/2)");
+  expect(!thrown([] { CInducingHermite::degreeCapacity(3, 3, HERMITE_DEGREES_RELU); }).empty(),
+         "relu family: odd degree >= 3 is not a legal degree");
+  expect(!CInducingHermite::degreeValid(3, R) && !CInducingHermite::degreeValid(5, R) &&
+             CInducingHermite::degreeValid(0, R) && CInducingHermite::degreeValid(1, R) &&
+             CInducingHermite::degreeValid(4, R),
+         "relu family: legal degrees are 0, 1 and even");
+  expect(!CInducingHermite::degreeValid(0) && !CInducingHermite::degreeValid(2) &&
+             CInducingHermite::degreeValid(3),
+         "odd family (default) unchanged: legal degrees are odd >= 1");
+  expect(CInducingHermite::totalCapacity(3, 1, R) == 4, "relu family kmax=1: degrees 0 and 1 hold 4 at D'=3");
+
+  CMatrix V;
+  vector<unsigned int> ks;
+  CInducingHermite::makeLayout(V, ks, 16, 2, 7u, 9, R);
+  unsigned int zeros = 0, ones = 0;
+  bool legal = true;
+  vector<unsigned int> hist(10, 0);
+  for(size_t i = 0; i < ks.size(); i++)
+  {
+    zeros += (ks[i] == 0);
+    ones += (ks[i] == 1);
+    legal = legal && CInducingHermite::degreeValid(ks[i], R);
+    hist[ks[i]]++;
+  }
+  expect(legal && zeros == 1 && ones == 3 && hist[2] == 3 && hist[4] == 3 && hist[6] == 3 && hist[8] == 3,
+         "relu layout M=16, d=2: one degree 0, three of 1, then 2, 4, 6, 8 dealt round-robin");
+  CInducingHermite ind(V, ks, R);
+  expect(ind.degreeFamily() == R && ind.report().kappa >= 1.0 && std::isfinite(ind.report().kappa),
+         "relu layout passes the K_uu audit");
+  const string e1 = thrown([&] { CInducingHermite::makeLayout(V, ks, 40, 1, 7u, 9, R); });
+  expect(has(e1, "E1") && has(e1, "relu"), "E1 for the relu family names the family");
+  expect(!thrown([&] { CInducingHermite::makeLayout(V, ks, 4, 2, 7u, 0, R); }).empty(),
+         "relu family: kmax = 0 refused");
+  // Odd-family layouts are unchanged by the new argument (same seed, same result).
+  CMatrix A, B;
+  vector<unsigned int> ka, kb;
+  CInducingHermite::makeLayout(A, ka, 40, 3, 11u);
+  CInducingHermite::makeLayout(B, kb, 40, 3, 11u, 9, HERMITE_DEGREES_ODD);
+  expect(ka == kb && maxAbsDiff(A, B) == 0.0, "odd family layout identical with explicit family argument");
+  // A relu layout is refused by an erf kernel (degree 0 / even) and vice versa for odd >= 3.
+  CMlpKern mlp(2);
+  CMatrix X(2, 2), K;
+  X.zeros();
+  CInducingHermite::makeLayout(V, ks, 16, 2, 7u, 9, R);
+  expect(!thrown([&] { mlp.wsHermiteCrossCompute(K, X, V, ks); }).empty(),
+         "mlp refuses a relu-family layout (degrees 0 and even)");
+  CMatrix Vo;
+  vector<unsigned int> ko;
+  CInducingHermite::makeLayout(Vo, ko, 9, 2);
+  CReluKern relu(2);
+  const string eo = thrown([&] { relu.wsHermiteCrossCompute(K, X, Vo, ko); });
+  expect(has(eo, "vanishes identically"), "relu refuses odd degree >= 3 (feature vanishes), never returns zeros");
+  expect(relu.hermiteDegreeFamily() == R && mlp.hermiteDegreeFamily() == HERMITE_DEGREES_ODD,
+         "kernels report their degree family");
+  CWhiteKern white(2);
+  CCmpndKern cmp(2);
+  cmp.addKern(&relu);
+  cmp.addKern(&white);
+  expect(cmp.hermiteDegreeFamily() == R, "relu + white compound reports the relu family");
+}
+
+void testReluHermiteKfu()
+{
+  const unsigned int d = 2;
+  CReluardKern kern(d);
+  const double w = 1.3, b = 0.6, var = 0.9;
+  kern.setParam(w, 0);
+  kern.setParam(b, 1);
+  kern.setParam(var, 2);
+  kern.setParam(0.7, 3);
+  kern.setParam(1.6, 4);
+  const double sig[3] = {w * 0.7, w * 1.6, b};
+  CMatrix X(3, d), V;
+  const double vals[] = {0.3, -0.7, 0.55, 0.9, -0.2, 0.4};
+  for(unsigned int n = 0; n < 3; n++)
+    for(unsigned int j = 0; j < d; j++)
+      X.setVal(vals[n * d + j], n, j);
+  vector<unsigned int> ks;
+  CInducingHermite::makeLayout(V, ks, 16, d, 7u, 9, HERMITE_DEGREES_RELU);
+  CMatrix Kfu;
+  kern.wsHermiteCrossCompute(Kfu, X, V, ks);
+  double worst = 0.0;
+  for(unsigned int n = 0; n < 3; n++)
+  {
+    double xh[3], n2 = 0.0;
+    for(unsigned int j = 0; j < 3; j++)
+    {
+      xh[j] = sqrt(sig[j]) * (j < d ? X.getVal(n, j) : 1.0);
+      n2 += xh[j] * xh[j];
+    }
+    const double nrm = sqrt(n2);
+    for(unsigned int m = 0; m < V.getRows(); m++)
+    {
+      double t = 0.0;
+      for(unsigned int j = 0; j < 3; j++)
+        t += V.getVal(m, j) * xh[j];
+      const double ref = sqrt(var) * reluHermiteOracle(nrm, t / nrm, ks[m]);
+      worst = max(worst, fabs(Kfu.getVal(n, m) - ref));
+    }
+  }
+  cout << "relu Hermite K_fu vs 2-D quadrature: max abs err = " << worst << endl;
+  expect(worst < 1e-8, "relu Hermite K_fu (degrees 0, 1, 2, 4, 6, 8) matches brute-force quadrature");
+
+  // Homogeneity: (w, b, var) -> (c w, c b, var / c) leaves K_fu unchanged.
+  CReluardKern k2(d);
+  k2.setParam(w * 2.5, 0);
+  k2.setParam(b * 2.5, 1);
+  k2.setParam(var / 2.5, 2);
+  k2.setParam(0.7, 3);
+  k2.setParam(1.6, 4);
+  CMatrix K2;
+  k2.wsHermiteCrossCompute(K2, X, V, ks);
+  expect(maxAbsDiff(Kfu, K2) < 1e-12, "relu Hermite K_fu invariant along the flat direction");
+}
+
+void testReluHermiteGradients()
+{
+  CReluKern relu(2);
+  relu.setParam(1.3, 0);
+  relu.setParam(0.7, 1);
+  relu.setParam(1.9, 2);
+  gateHooksFd(relu, "relu d=2", HERMITE_DEGREES_RELU);
+  CReluardKern ard(3);
+  ard.setParam(0.9, 0);
+  ard.setParam(0.4, 1);
+  ard.setParam(1.2, 2);
+  ard.setParam(1.5, 3);
+  ard.setParam(0.6, 4);
+  ard.setParam(2.0, 5);
+  gateHooksFd(ard, "reluard d=3", HERMITE_DEGREES_RELU);
+  CReluKern sig(2);
+  CWhiteKern white(2);
+  CCmpndKern cmp(2);
+  cmp.addKern(&sig);
+  cmp.addKern(&white);
+  gateHooksFd(cmp, "compound relu+white d=2", HERMITE_DEGREES_RELU);
+}
+
+void testReluCGp()
+{
+  SparseToy t(20, 2, 8, 2);
+  t.model->setInducingFixed(true);
+  t.model->setInducingType("hermite");
+  const CInducingHermite* h = dynamic_cast<const CInducingHermite*>(t.model->getInducing());
+  expect(h != 0 && h->degreeFamily() == HERMITE_DEGREES_RELU && h->numInducing() == 8,
+         "CGp with a relu kernel builds a relu-family Hermite layout of M windows");
+  expect(std::isfinite(t.model->logLikelihood()), "CGp relu hermite: logLikelihood finite");
+  const unsigned int nOpt = t.model->getOptNumParams();
+  CMatrix g(1, nOpt), p(1, nOpt), p0(1, nOpt);
+  t.model->computeObjectiveGradParams(g);
+  t.model->getOptParams(p0);
+  double worst = 0.0;
+  const double eps = 1e-6;
+  for(unsigned int i = 0; i < nOpt; i++)
+  {
+    p.deepCopy(p0);
+    p.setVal(p0.getVal(i) + eps, i);
+    t.model->setOptParams(p);
+    const double fp = t.model->computeObjectiveVal();
+    p.setVal(p0.getVal(i) - eps, i);
+    t.model->setOptParams(p);
+    const double fm = t.model->computeObjectiveVal();
+    worst = max(worst, relErr(g.getVal(i), (fp - fm) / (2 * eps)));
+  }
+  t.model->setOptParams(p0);
+  cout << "CGp+Hermite (relu, DTCVAR): nOpt=" << nOpt << ", max rel err = " << worst << endl;
+  expect(worst < 1e-5, "CGp relu hermite: objective gradient matches finite differences");
+
+  ostringstream out;
+  writeGpToStream(*t.model, out);
+  istringstream in(out.str());
+  CGp* round = readGpFromStream(in);
+  expect(round != 0 && round->getInducingType() == "hermite", "relu hermite model stream restores the type");
+  if(round != 0)
+  {
+    const CInducingHermite* b = dynamic_cast<const CInducingHermite*>(round->getInducing());
+    expect(b && b->degrees() == h->degrees() && b->degreeFamily() == HERMITE_DEGREES_RELU &&
+               maxAbsDiff(b->directions(), h->directions()) < 1e-12,
+           "stream round trip preserves V, ks and infers the relu family from the degrees");
+    CMatrix K1, K2;
+    h->computeKux(K1, *t.model->getKernel(), t.X);
+    b->computeKux(K2, *round->getKernel(), t.X);
+    expect(maxAbsDiff(K1, K2) < ndlutil::MATCHTOL, "relu hermite stream round trip: K_ux equal within MATCHTOL");
+    delete round;
+  }
+}
+
 int main()
 {
   try
@@ -1063,12 +1378,18 @@ int main()
     testKernelRouting();
     testHookGradients();
     testSvgpGradients();
+    testSvgpGradientsRelu();
     testCGpWiring();
     testCGpStream();
     testDeepWiring();
     testMatrixStreamRoundTrip();
     testPhase5Warnings();
     testGating();
+    cout << "---- CIP-0043: relu Hermite windows ----" << endl;
+    testReluHermiteLayout();
+    testReluHermiteKfu();
+    testReluHermiteGradients();
+    testReluCGp();
     cout << "Number of failures: " << fails << "." << endl;
     return fails > 0 ? 1 : 0;
   }

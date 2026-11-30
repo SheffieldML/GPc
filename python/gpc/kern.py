@@ -1266,6 +1266,300 @@ class LogisticBasisFuncKernel(Kern):
         )
 
 
+class Symmetric(Kern):
+    """Symmetric kernel wrapper (GPy ``Symmetric``).
+
+    Models a function with even (``f(x) = g(x) + g(xA)``) or odd (``f(x) = g(x) - g(xA)``)
+    symmetry under a square linear transform matrix ``transform`` (``A``):
+
+        K(x, x') = k(x, x') + s k(x, x'A) + s k(xA, x') + k(xA, x'A),
+
+    with ``s = +1`` for ``symmetry_type="even"`` and ``s = -1`` for ``symmetry_type="odd"``.
+    Parameters and their order are delegated to ``base_kernel``.
+    """
+
+    def __init__(
+        self,
+        base_kernel: Kern,
+        transform: Any,
+        symmetry_type: str = "even",
+    ) -> None:
+        """Create a Symmetric descriptor wrapping ``base_kernel``."""
+        if not isinstance(base_kernel, Kern):
+            raise TypeError("base_kernel must be a gpc.kern.Kern instance")
+        if symmetry_type not in ("even", "odd"):
+            raise ValueError("symmetry_type must be 'even' or 'odd'")
+        T = np.asarray(transform, dtype=float)
+        if T.ndim != 2 or T.shape[0] < 1 or T.shape[0] != T.shape[1]:
+            raise ValueError(f"transform must be a non-empty square 2D array, got shape {T.shape}")
+        self.base_kernel = base_kernel
+        self.transform = T.tolist()
+        self.symmetry_type = symmetry_type
+        self.input_dim = int(T.shape[0])
+        self.active_dims = None
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "type": "symmetric",
+                "input_dim": self.input_dim,
+                "base_parts": self.base_kernel.to_parts(),
+                "transform": self.transform,
+                "odd": self.symmetry_type == "odd",
+            }
+        ]
+
+    def __repr__(self) -> str:
+        return f"Symmetric({self.base_kernel!r}, symmetry_type={self.symmetry_type!r})"
+
+
+class GridRBF(Kern):
+    """Grid-structured RBF kernel (GPy ``GridRBF``).
+
+    ``K(x, x') = variance**(1 / originalDimensions) * exp(-0.5 * sum_q ((x_q - x'_q)/l_q)**2)``.
+    Parameter order is ``variance`` then ``lengthscales`` (1 when ``ARD=False``,
+    ``input_dim`` when ``ARD=True``).
+    """
+
+    def __init__(
+        self,
+        input_dim: int,
+        variance: float = 1.0,
+        lengthscale: Any = 1.0,
+        *,
+        ARD: bool = False,
+        active_dims: Sequence[int] | None = None,
+        originalDimensions: int = 1,
+    ) -> None:
+        if int(input_dim) < 1:
+            raise ValueError("input_dim must be >= 1")
+        if int(originalDimensions) < 1:
+            raise ValueError("originalDimensions must be >= 1")
+        self.input_dim = int(input_dim)
+        self.variance = float(variance)
+        self.ARD = bool(ARD)
+        self.originalDimensions = int(originalDimensions)
+        n = self.input_dim if self.ARD else 1
+        ls_val = 1.0 if lengthscale is None else lengthscale
+        self.lengthscales = _per_dimension(ls_val, n, "lengthscale")
+        self.active_dims = (
+            [int(d) for d in active_dims] if active_dims is not None else None
+        )
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part: dict[str, Any] = {
+            "type": "gridrbf",
+            "input_dim": self.input_dim,
+            "originalDimensions": self.originalDimensions,
+            "ARD": self.ARD,
+            "variance": self.variance,
+            "lengthscales": list(self.lengthscales),
+        }
+        if self.active_dims is not None:
+            part["active_dims"] = list(self.active_dims)
+        return [part]
+
+    def __repr__(self) -> str:
+        return (
+            f"GridRBF({self.input_dim}, variance={self.variance!r}, "
+            f"originalDimensions={self.originalDimensions}, ARD={self.ARD})"
+        )
+
+
+class SplitKern(Kern):
+    """Branching / split-time covariance (GPy ``SplitKern``).
+
+    Inputs have an extra discrete branch column at ``index_dim`` (default ``-1``, values 0 or 1).
+    Same-branch pairs use ``kernel(x, x')``; cross-branch pairs use
+    ``kernel(x, Xp) * kernel(Xp, x') / kernel(Xp, Xp)``.
+    """
+
+    def __init__(
+        self,
+        kernel: Kern,
+        Xp: Any,
+        index_dim: int = -1,
+    ) -> None:
+        if not isinstance(kernel, Kern):
+            raise TypeError("kernel must be a gpc.kern.Kern instance")
+        xp = np.asarray(Xp, dtype=float).ravel()
+        if xp.size != int(kernel.input_dim):
+            raise ValueError(f"Xp must have {kernel.input_dim} entries, got {xp.size}")
+        self.kernel = kernel
+        self.Xp = [float(v) for v in xp]
+        self.index_dim = int(index_dim)
+        self.input_dim = int(kernel.input_dim) + 1
+        self.active_dims = None
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "type": "split",
+                "input_dim": self.input_dim,
+                "base_parts": self.kernel.to_parts(),
+                "Xp": list(self.Xp),
+                "index_dim": self.index_dim,
+            }
+        ]
+
+    def __repr__(self) -> str:
+        return f"SplitKern({self.kernel!r}, Xp={self.Xp!r}, index_dim={self.index_dim})"
+
+
+class DEtime(Kern):
+    """Differential-expression / branching-time covariance (GPy ``DEtime`` / ``DiffGenomeKern``).
+
+    Wraps ``SplitKern`` and ties the first ``idx_p`` points of branch 1 to the first
+    ``idx_p`` points of branch 0 in the self-covariance matrix.
+    """
+
+    def __init__(
+        self,
+        kernel: Kern,
+        idx_p: int,
+        Xp: Any,
+        index_dim: int = -1,
+    ) -> None:
+        if int(idx_p) < 0:
+            raise ValueError("idx_p must be >= 0")
+        self._split = SplitKern(kernel, Xp, index_dim=index_dim)
+        self.kernel = kernel
+        self.idx_p = int(idx_p)
+        self.Xp = self._split.Xp
+        self.index_dim = self._split.index_dim
+        self.input_dim = self._split.input_dim
+        self.active_dims = None
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part = self._split.to_parts()[0]
+        part["type"] = "detime"
+        part["idx_p"] = self.idx_p
+        return [part]
+
+    def __repr__(self) -> str:
+        return f"DEtime({self.kernel!r}, idx_p={self.idx_p}, Xp={self.Xp!r}, index_dim={self.index_dim})"
+
+
+DiffGenomeKern = DEtime
+
+
+class Integral(Kern):
+    """1D integral observation kernel (GPy ``Integral``).
+
+    ``K(X)`` is integral-to-integral covariance ``K_xx``; ``K(X, X2)`` is integral-to-latent
+    cross-covariance ``K_xf``. Parameter order: ``variances``, ``lengthscale``.
+    """
+
+    def __init__(
+        self,
+        input_dim: int = 1,
+        variances: float = 1.0,
+        lengthscale: float = 1.0,
+        *,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        if int(input_dim) < 1:
+            raise ValueError("input_dim must be >= 1")
+        self.input_dim = int(input_dim)
+        self.variance = float(np.asarray(variances, dtype=float).ravel()[0])
+        self.lengthscale = float(np.asarray(lengthscale, dtype=float).ravel()[0])
+        self.active_dims = (
+            [int(d) for d in active_dims] if active_dims is not None else None
+        )
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part: dict[str, Any] = {
+            "type": "integral",
+            "input_dim": self.input_dim,
+            "variance": self.variance,
+            "lengthscale": self.lengthscale,
+        }
+        if self.active_dims is not None:
+            part["active_dims"] = list(self.active_dims)
+        return [part]
+
+    def __repr__(self) -> str:
+        return f"Integral({self.input_dim}, variances={self.variance!r}, lengthscale={self.lengthscale!r})"
+
+
+class Integral_Limits(Kern):
+    """1D integral kernel with explicit ``[s, t]`` limits (GPy ``Integral_Limits``).
+
+    Columns 0 and 1 hold upper (``t``) and lower (``s``) bin limits. Parameter order:
+    ``variances``, ``lengthscale``.
+    """
+
+    def __init__(
+        self,
+        input_dim: int = 2,
+        variances: float = 1.0,
+        lengthscale: float = 1.0,
+        *,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        if int(input_dim) < 2:
+            raise ValueError("Integral_Limits requires input_dim >= 2")
+        self.input_dim = int(input_dim)
+        self.variance = float(np.asarray(variances, dtype=float).ravel()[0])
+        self.lengthscale = float(np.asarray(lengthscale, dtype=float).ravel()[0])
+        self.active_dims = (
+            [int(d) for d in active_dims] if active_dims is not None else None
+        )
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part: dict[str, Any] = {
+            "type": "integrallimits",
+            "input_dim": self.input_dim,
+            "variance": self.variance,
+            "lengthscale": self.lengthscale,
+        }
+        if self.active_dims is not None:
+            part["active_dims"] = list(self.active_dims)
+        return [part]
+
+    def __repr__(self) -> str:
+        return f"Integral_Limits({self.input_dim}, variances={self.variance!r}, lengthscale={self.lengthscale!r})"
+
+
+class Multidimensional_Integral_Limits(Kern):
+    """Multi-dimensional integral kernel with explicit bin limits (GPy ``Multidimensional_Integral_Limits``).
+
+    Each pair of input columns ``(2q, 2q+1)`` holds ``(t_q, s_q)`` for dimension ``q``.
+    Parameter order: ``variances``, followed by ``input_dim // 2`` ``lengthscales``.
+    """
+
+    def __init__(
+        self,
+        input_dim: int,
+        variances: float = 1.0,
+        lengthscale: Any = 1.0,
+        *,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        if int(input_dim) < 2 or int(input_dim) % 2 != 0:
+            raise ValueError("Multidimensional_Integral_Limits requires an even input_dim >= 2")
+        self.input_dim = int(input_dim)
+        self.variance = float(np.asarray(variances, dtype=float).ravel()[0])
+        self.lengthscales = _per_dimension(lengthscale, self.input_dim // 2, "lengthscale")
+        self.active_dims = (
+            [int(d) for d in active_dims] if active_dims is not None else None
+        )
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part: dict[str, Any] = {
+            "type": "mdintegrallimits",
+            "input_dim": self.input_dim,
+            "variance": self.variance,
+            "lengthscales": list(self.lengthscales),
+        }
+        if self.active_dims is not None:
+            part["active_dims"] = list(self.active_dims)
+        return [part]
+
+    def __repr__(self) -> str:
+        return f"Multidimensional_Integral_Limits({self.input_dim}, variances={self.variance!r})"
+
+
 class Coregionalize(Kern):
     """Output coregionalization B = W W^T + diag(kappa) (GPy ``Coregionalize``).
 
@@ -1800,6 +2094,188 @@ def normalize_kernel_arg(kernel: object) -> str | list[dict[str, Any]]:
     )
 
 
+class DiffKern(Kern):
+    """Partial-derivative wrapper kernel (GPy ``DiffKern``).
+
+    Computes ``d^2 k(x, x') / (dx_d dx'_d)`` where ``d = dimension``.
+    """
+
+    def __init__(self, base_kern: Kern, dimension: int) -> None:
+        if not isinstance(base_kern, Kern):
+            raise TypeError("DiffKern requires a gpc.kern.Kern base_kern")
+        dim = int(dimension)
+        if dim < 0 or dim >= base_kern.input_dim:
+            raise ValueError("DiffKern dimension must be in [0, base_kern.input_dim)")
+        self.base_kern = base_kern
+        self.dimension = dim
+        self.input_dim = base_kern.input_dim
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "type": "diff",
+                "input_dim": self.input_dim,
+                "dimension": self.dimension,
+                "base_kern": self.base_kern.to_parts(),
+            }
+        ]
+
+    def __repr__(self) -> str:
+        return f"DiffKern(base_kern={self.base_kern!r}, dimension={self.dimension})"
+
+
+class IndependentOutputs(Kern):
+    """Block-diagonal multi-output covariance (GPy ``IndependentOutputs``)."""
+
+    def __init__(
+        self,
+        kernels: Kern | Sequence[Kern],
+        index_dim: int = -1,
+    ) -> None:
+        if isinstance(kernels, Kern):
+            self.single_kern = True
+            self.kernels = [kernels]
+        else:
+            ks = list(kernels)
+            if not ks or not all(isinstance(k, Kern) for k in ks):
+                raise TypeError("IndependentOutputs requires a Kern or non-empty sequence of Kerns")
+            self.single_kern = False
+            self.kernels = ks
+        self.index_dim = int(index_dim)
+        self.input_dim = max(k.input_dim for k in self.kernels) + 1
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "type": "independ",
+                "input_dim": self.input_dim,
+                "single_kern": self.single_kern,
+                "index_dim": self.index_dim,
+                "kernels": [k.to_parts() for k in self.kernels],
+            }
+        ]
+
+    def __repr__(self) -> str:
+        return f"IndependentOutputs(kernels={self.kernels!r}, index_dim={self.index_dim})"
+
+
+class Hierarchical(Kern):
+    """Hierarchical multi-level covariance (GPy ``Hierarchical``)."""
+
+    def __init__(self, kernels: Sequence[Kern]) -> None:
+        ks = list(kernels)
+        if len(ks) < 2 or not all(isinstance(k, Kern) for k in ks):
+            raise ValueError("Hierarchical requires at least 2 Kern instances")
+        base_d = ks[0].input_dim
+        if any(k.input_dim != base_d for k in ks):
+            raise ValueError("Hierarchical: all kernels must have the same input_dim")
+        self.kernels = ks
+        self.input_dim = base_d + len(ks) - 1
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "type": "hierarchy",
+                "input_dim": self.input_dim,
+                "kernels": [k.to_parts() for k in self.kernels],
+            }
+        ]
+
+    def __repr__(self) -> str:
+        return f"Hierarchical(kernels={self.kernels!r})"
+
+
+class MultioutputKern(Kern):
+    """General multi-output covariance with optional cross-covariances (GPy ``MultioutputKern``)."""
+
+    def __init__(
+        self,
+        kernels: Kern | Sequence[Kern],
+        cross_covariances: dict[tuple[int, int], Kern] | None = None,
+        index_dim: int = -1,
+    ) -> None:
+        if isinstance(kernels, Kern):
+            ks = [kernels]
+        else:
+            ks = list(kernels)
+        if not ks or not all(isinstance(k, Kern) for k in ks):
+            raise TypeError("MultioutputKern requires a Kern or non-empty sequence of Kerns")
+        self.kernels = ks
+        self.cross_covariances = dict(cross_covariances) if cross_covariances is not None else {}
+        self.index_dim = int(index_dim)
+        self.input_dim = max(k.input_dim for k in self.kernels) + 1
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        cross_list = [
+            {"i": int(i), "j": int(j), "kern": ck.to_parts()}
+            for (i, j), ck in self.cross_covariances.items()
+        ]
+        return [
+            {
+                "type": "multioutput",
+                "input_dim": self.input_dim,
+                "index_dim": self.index_dim,
+                "kernels": [k.to_parts() for k in self.kernels],
+                "cross_covariances": cross_list,
+            }
+        ]
+
+    def __repr__(self) -> str:
+        return f"MultioutputKern(kernels={self.kernels!r}, index_dim={self.index_dim})"
+
+
+class MultioutputDerivativeKern(Kern):
+    """Multi-output derivative covariance (GPy ``MultioutputDerivativeKern``).
+
+    Automatically links ``DiffKern(base, d)`` outputs to their shared ``base`` kernel
+    and computes derivative cross-covariances.
+    """
+
+    def __init__(
+        self,
+        kernels: Kern | Sequence[Kern],
+        index_dim: int = -1,
+    ) -> None:
+        if isinstance(kernels, Kern):
+            ks = [kernels]
+        else:
+            ks = list(kernels)
+        if not ks or not all(isinstance(k, Kern) for k in ks):
+            raise TypeError("MultioutputDerivativeKern requires a Kern or non-empty sequence of Kerns")
+        self.kernels = ks
+        self.index_dim = int(index_dim)
+        self.input_dim = max(k.input_dim for k in self.kernels) + 1
+
+    def _compute_base_owners(self) -> list[int]:
+        # Map each output kernel to the earliest output index sharing the same underlying base kernel.
+        owners: list[int] = []
+        bases: list[Kern] = [
+            k.base_kern if isinstance(k, DiffKern) else k for k in self.kernels
+        ]
+        for i, b in enumerate(bases):
+            owner = i
+            for j in range(i):
+                if bases[j] is b:
+                    owner = j
+                    break
+            owners.append(owner)
+        return owners
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "type": "multioutputderiv",
+                "input_dim": self.input_dim,
+                "index_dim": self.index_dim,
+                "kernels": [k.to_parts() for k in self.kernels],
+                "base_owners": self._compute_base_owners(),
+            }
+        ]
+
+    def __repr__(self) -> str:
+        return f"MultioutputDerivativeKern(kernels={self.kernels!r}, index_dim={self.index_dim})"
+
+
 __all__ = [
     "Kern",
     "Conv",
@@ -1833,6 +2309,19 @@ __all__ = [
     "DomainKernel",
     "ChangePointBasisFuncKernel",
     "LogisticBasisFuncKernel",
+    "Symmetric",
+    "GridRBF",
+    "SplitKern",
+    "DEtime",
+    "DiffGenomeKern",
+    "Integral",
+    "Integral_Limits",
+    "Multidimensional_Integral_Limits",
+    "DiffKern",
+    "IndependentOutputs",
+    "Hierarchical",
+    "MultioutputKern",
+    "MultioutputDerivativeKern",
     "Cosine",
     "Brownian",
     "WienerVelocity",

@@ -1,7 +1,7 @@
 ---
 id: "2026-11-30_cip004A-phase5-integral-diff-multioutput"
 title: "CIP-004A Phase 5: Implement Integral*, DiffKern, IndependentOutputs, Hierarchical, Multioutput*"
-status: "Ready"
+status: "Completed"
 priority: "Medium"
 created: "2026-11-30"
 last_updated: "2026-11-30"
@@ -27,9 +27,9 @@ Implement Phase 5 of CIP-004A:
 
 ## Acceptance Criteria
 
-- [ ] All 8 kernels implemented in C++ with `DIMENSIONMATCH` / `BOUNDCHECK`, `checkGradients`, and stream round-trip tests
-- [ ] Exposed in `gpc.kern` with GPy `v1.16.0rc2` constructor signatures
-- [ ] Parity tests match GPy `v1.16.0rc2` (`K`, `Kdiag`, gradients) within `ndlutil::MATCHTOL`
+- [x] All 8 kernels implemented in C++ with `DIMENSIONMATCH` / `BOUNDCHECK`, `checkGradients`, and stream round-trip tests
+- [x] Exposed in `gpc.kern` with GPy `v1.16.0rc2` constructor signatures
+- [x] Parity tests match GPy `v1.16.0rc2` (`K`, `Kdiag`, gradients) within `ndlutil::MATCHTOL`
 
 ## Implementation Notes
 

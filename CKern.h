@@ -2411,6 +2411,335 @@ class CIntegratedBrownianKern: public CKern {
   double variance;
 };
 
+// WienerVelocity (GPy 1.16rc, CIP-004A Phase 1): the once-integrated Brownian covariance of
+// CIntegratedBrownianKern, exposed under GPy's name so parameter paths read WienerVelocity.variance.
+// GPy's K(t,t') = variance*(min^3/3 + |t-t'| min^2/2) for same-signed t,t' and zero otherwise,
+// which is the CIntegratedBrownianKern formula.
+class CWienerVelocityKern: public CIntegratedBrownianKern {
+ public:
+  CWienerVelocityKern();
+  CWienerVelocityKern(unsigned int inDim);
+  CWienerVelocityKern(const CMatrix& X);
+  ~CWienerVelocityKern();
+  CWienerVelocityKern(const CWienerVelocityKern&);
+  CWienerVelocityKern* clone() const
+  {
+    return new CWienerVelocityKern(*this);
+  }
+
+ private:
+  void _initName();
+};
+
+// Fixed covariance (GPy Fixed, CIP-004A Phase 1): K = variance*C on the n training points that C
+// was built for, so K(X,X) requires X to have n rows. Cross-covariances K(X,X2) are zero, as in GPy.
+// computeElement is the self element variance*C(i,j); every two-argument compute path returns zero.
+class CFixedKern: public CKern {
+ public:
+  CFixedKern();
+  CFixedKern(unsigned int inDim, const CMatrix& covariance);
+  CFixedKern(const CFixedKern&);
+  ~CFixedKern();
+  CFixedKern* clone() const
+  {
+    return new CFixedKern(*this);
+  }
+  const CMatrix& getCovariance() const { return covariance; }
+  double getVariance() const;
+  void setVariance(double val);
+  void setInitParam();
+  double diagComputeElement(const CMatrix& X, unsigned int index) const;
+  void setParam(double val, unsigned int paramNum);
+  double getParam(unsigned int paramNum) const;
+  void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
+  void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  double getWhite() const { return 0.0; }
+  double computeElement(const CMatrix& X1, unsigned int index1,
+                        const CMatrix& X2, unsigned int index2) const;
+  void compute(CMatrix& K, const CMatrix& X) const;
+  void compute(CMatrix& K, const CMatrix& X, const vector<unsigned int> indices) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const;
+  void compute(CMatrix& K, const CMatrix& X1, const vector<unsigned int> indices1,
+               const CMatrix& X2, const vector<unsigned int> indices2) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& covGrad) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& covGrad) const;
+  void writeParamsToStream(ostream& out) const;
+  void readParamsFromStream(istream& in);
+
+ private:
+  void _init();
+  void _checkTrainingRows(const CMatrix& X) const;
+  double variance;
+  CMatrix covariance;
+};
+
+// Precomputed covariance (GPy Precomputed, CIP-004A Phase 1): a 1-D index column selects rows and
+// columns of a stored matrix, K(x,x') = variance*C(x,x'). Unlike CFixedKern this is valid for
+// cross-covariances, because the index identifies the stored element.
+class CPrecomputedKern: public CKern {
+ public:
+  CPrecomputedKern();
+  CPrecomputedKern(unsigned int inDim, const CMatrix& covariance);
+  CPrecomputedKern(const CPrecomputedKern&);
+  ~CPrecomputedKern();
+  CPrecomputedKern* clone() const
+  {
+    return new CPrecomputedKern(*this);
+  }
+  const CMatrix& getCovariance() const { return covariance; }
+  double getVariance() const;
+  void setVariance(double val);
+  void setInitParam();
+  double diagComputeElement(const CMatrix& X, unsigned int index) const;
+  void setParam(double val, unsigned int paramNum);
+  double getParam(unsigned int paramNum) const;
+  void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
+  void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  double getWhite() const { return 0.0; }
+  double computeElement(const CMatrix& X1, unsigned int index1,
+                        const CMatrix& X2, unsigned int index2) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& covGrad) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& covGrad) const;
+  void writeParamsToStream(ostream& out) const;
+  void readParamsFromStream(istream& in);
+
+ private:
+  void _init();
+  unsigned int _indexOf(const CMatrix& X, unsigned int row) const;
+  double variance;
+  CMatrix covariance;
+};
+
+// Heteroscedastic white noise (GPy WhiteHeteroscedastic, CIP-004A Phase 1): one nugget variance per
+// training point. K(X,X) = diag(v) when X has numData rows, zero otherwise; cross-covariances are zero.
+class CWhiteHeteroscedasticKern: public CKern {
+ public:
+  CWhiteHeteroscedasticKern();
+  CWhiteHeteroscedasticKern(unsigned int inDim, unsigned int numData);
+  CWhiteHeteroscedasticKern(const CWhiteHeteroscedasticKern&);
+  ~CWhiteHeteroscedasticKern();
+  CWhiteHeteroscedasticKern* clone() const
+  {
+    return new CWhiteHeteroscedasticKern(*this);
+  }
+  unsigned int getNumData() const { return numData; }
+  double getVariance() const;
+  void setVariance(double val);
+  void setInitParam();
+  double diagComputeElement(const CMatrix& X, unsigned int index) const;
+  void setParam(double val, unsigned int paramNum);
+  double getParam(unsigned int paramNum) const;
+  void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
+  void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  double getWhite() const { return 0.0; }
+  double computeElement(const CMatrix& X1, unsigned int index1,
+                        const CMatrix& X2, unsigned int index2) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& covGrad) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& covGrad) const;
+  void writeParamsToStream(ostream& out) const;
+  void readParamsFromStream(istream& in);
+
+ private:
+  void _init();
+  unsigned int numData;
+  CMatrix variances;  // 1 x numData
+};
+
+// CIP-004A Phase 3: LinearFull (GPy linear.py LinearFull). K(x,x') = x^T P x' with
+// P = W W^T + diag(kappa), W of size inputDim x rank and kappa >= 0 (positive transform).
+// Parameters are the entries of W (row-major, names W, W_1, ...) followed by kappa
+// (names kappa, kappa_1, ...); the GPy defaults are W = ones and kappa = ones.
+// Multi-output linear covariances with a shared low-rank factor are the intended use.
+class CLinearFullKern: public CKern {
+ public:
+  using CKern::compute;
+  CLinearFullKern();
+  CLinearFullKern(unsigned int inDim, unsigned int rank);
+  CLinearFullKern(const CLinearFullKern&);
+  ~CLinearFullKern();
+  CLinearFullKern* clone() const
+  {
+    return new CLinearFullKern(*this);
+  }
+  unsigned int getRank() const { return rank; }
+  const CMatrix& getW() const { return W; }
+  const CMatrix& getKappa() const { return kappa; }
+  void setW(const CMatrix& newW);
+  void setKappa(const CMatrix& newKappa);
+  double getVariance() const;  // trace(P): the total variance, as in CCoregionalizeKern
+  void setVariance(double val);  // not defined for LinearFull; throws
+  void setInitParam();
+  double diagComputeElement(const CMatrix& X, unsigned int index) const;
+  void setParam(double val, unsigned int paramNum);
+  double getParam(unsigned int paramNum) const;
+  void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
+  void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  double getWhite() const { return 0.0; }
+  double computeElement(const CMatrix& X1, unsigned int index1,
+                        const CMatrix& X2, unsigned int index2) const;
+  void compute(CMatrix& K, const CMatrix& X) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise=true) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise=true) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const;
+  void writeParamsToStream(ostream& out) const;
+  void readParamsFromStream(istream& in);
+
+ private:
+  void _init();
+  void _initParams();
+        CMatrix _P() const;
+        CMatrix _gather(const CMatrix& X) const;  // active columns of X, inputDim wide
+  vector<double> _gradVector(const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
+  unsigned int rank;
+  CMatrix W;      // inputDim x rank
+  CMatrix kappa;  // 1 x inputDim
+};
+
+// CIP-004A Phase 2: GPy spectral periodic kernels (GPy periodic.py).
+// K(x,x') = F(x) G^{-1} F(x')^T with the truncated Fourier basis
+// F_k(x) = cos(omega_k x + phi_k), omega_k = 2 pi (floor(k/2)+1) / period,
+// phi_k = -pi/2 (k even) or 0 (k odd), and the RKHS Gram matrix G built from
+// the spectral integral over [lower, upper] (GPy periodic.py, Gram_matrix).
+// Parameters: variance, lengthscale, period. n_freq, lower, upper are fixed.
+// CPeriodicSpectralKern holds the shared machinery: Gram matrix, basis, streams, and the
+// analytic parameter gradients (ported from GPy's update_gradients_full) and input gradients
+// (an addition over GPy 1.16rc2, which defines none for periodic kernels). A subclass supplies
+// the family (exponential, Matern-3/2, ...) through the protected coefficient hooks.
+class CPeriodicSpectralKern: public CKern {
+ public:
+  CPeriodicSpectralKern(const CPeriodicSpectralKern&);
+  virtual ~CPeriodicSpectralKern();
+  using CKern::compute;
+  unsigned int getNFreq() const { return nFreq; }
+  double getLower() const { return lower; }
+  double getUpper() const { return upper; }
+  double getVariance() const;
+  void setVariance(double val);
+  void setInitParam();
+  double diagComputeElement(const CMatrix& X, unsigned int index) const;
+  void setParam(double val, unsigned int paramNum);
+  double getParam(unsigned int paramNum) const;
+  void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
+  void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  double getWhite() const { return 0.0; }
+  double computeElement(const CMatrix& X1, unsigned int index1,
+                        const CMatrix& X2, unsigned int index2) const;
+  void compute(CMatrix& K, const CMatrix& X) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& covGrad) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& covGrad) const;
+  void writeParamsToStream(ostream& out) const;
+  void readParamsFromStream(istream& in);
+
+ protected:
+  // Validates the constructor arguments; family names the kernel in error messages.
+  CPeriodicSpectralKern(unsigned int inDim, unsigned int nFreq, double lower, double upper, const char* family);
+  // Registers the subclass type and name with the three positive parameters, then builds the Gram matrix.
+  void _initSpectral(const std::string& type, const std::string& name);
+
+  // Family hooks. Each basis function is factorised into _gramColumns() cosine terms: term j has
+  // amplitude _coef(lengthscale, j) * omega^j and phase phi + j pi/2. The Gram matrix is
+  // G = (_gramScale(l) * Gint + sum_{m,n} B_mn(l) F^(m)(lower) F^(n)(lower)^T) / variance, where
+  // B_mn = _boundaryWeight(l, m, n) is symmetric, m, n = 0, ..., _boundaryOrders()-1, and F^(m) is
+  // the m-th derivative of the basis. Matern-5/2 has off-diagonal boundary weights (B_02 = B_20).
+  virtual unsigned int _gramColumns() const = 0;
+  virtual double _coef(double ell, unsigned int j) const = 0;
+  virtual double _dcoef(double ell, unsigned int j) const = 0;
+  virtual double _gramScale(double ell) const = 0;
+  virtual double _dGramScale(double ell) const = 0;
+  virtual unsigned int _boundaryOrders() const = 0;
+  virtual double _boundaryWeight(double ell, unsigned int m, unsigned int n) const = 0;
+  virtual double _dBoundaryWeight(double ell, unsigned int m, unsigned int n) const = 0;
+
+ private:
+  void _updateGram();  // rebuilds basis frequencies/phases and Ginv after any parameter change
+  void _gramDerivative(unsigned int index, CMatrix& dG) const;  // dG/dtheta for lengthscale (1) or period (2), including 1/variance
+  double _input(const CMatrix& X, unsigned int row) const;
+  void _basisRow(double x, std::vector<double>& F) const;
+  unsigned int nFreq;
+  double lower;
+  double upper;
+  double variance;
+  double lengthscale;
+  double period;
+  std::vector<double> basisOmega;  // length 2 nFreq
+  std::vector<double> basisPhase;  // length 2 nFreq
+  CMatrix Ginv;                    // (2 nFreq) x (2 nFreq), cached inverse of the Gram matrix
+};
+
+// PeriodicExponential (GPy): one lengthscale-dependent cosine pair, boundary order 1.
+class CPeriodicExpKern: public CPeriodicSpectralKern {
+ public:
+  CPeriodicExpKern();
+  CPeriodicExpKern(unsigned int inDim, unsigned int nFreq, double lower, double upper);
+  CPeriodicExpKern(const CPeriodicExpKern&);
+  ~CPeriodicExpKern();
+  CPeriodicExpKern* clone() const
+  {
+    return new CPeriodicExpKern(*this);
+  }
+
+ protected:
+  unsigned int _gramColumns() const;
+  double _coef(double ell, unsigned int j) const;
+  double _dcoef(double ell, unsigned int j) const;
+  double _gramScale(double ell) const;
+  double _dGramScale(double ell) const;
+  unsigned int _boundaryOrders() const;
+  double _boundaryWeight(double ell, unsigned int m, unsigned int n) const;
+  double _dBoundaryWeight(double ell, unsigned int m, unsigned int n) const;
+};
+
+// PeriodicMatern32 (GPy): three cosine terms and two boundary orders.
+class CPeriodicMatern32Kern: public CPeriodicSpectralKern {
+ public:
+  CPeriodicMatern32Kern();
+  CPeriodicMatern32Kern(unsigned int inDim, unsigned int nFreq, double lower, double upper);
+  CPeriodicMatern32Kern(const CPeriodicMatern32Kern&);
+  ~CPeriodicMatern32Kern();
+  CPeriodicMatern32Kern* clone() const
+  {
+    return new CPeriodicMatern32Kern(*this);
+  }
+
+ protected:
+  unsigned int _gramColumns() const;
+  double _coef(double ell, unsigned int j) const;
+  double _dcoef(double ell, unsigned int j) const;
+  double _gramScale(double ell) const;
+  double _dGramScale(double ell) const;
+  unsigned int _boundaryOrders() const;
+  double _boundaryWeight(double ell, unsigned int m, unsigned int n) const;
+  double _dBoundaryWeight(double ell, unsigned int m, unsigned int n) const;
+};
+
+// PeriodicMatern52 (GPy): four cosine terms and three boundary orders with off-diagonal weights.
+class CPeriodicMatern52Kern: public CPeriodicSpectralKern {
+ public:
+  CPeriodicMatern52Kern();
+  CPeriodicMatern52Kern(unsigned int inDim, unsigned int nFreq, double lower, double upper);
+  CPeriodicMatern52Kern(const CPeriodicMatern52Kern&);
+  ~CPeriodicMatern52Kern();
+  CPeriodicMatern52Kern* clone() const
+  {
+    return new CPeriodicMatern52Kern(*this);
+  }
+
+ protected:
+  unsigned int _gramColumns() const;
+  double _coef(double ell, unsigned int j) const;
+  double _dcoef(double ell, unsigned int j) const;
+  double _gramScale(double ell) const;
+  double _dGramScale(double ell) const;
+  unsigned int _boundaryOrders() const;
+  double _boundaryWeight(double ell, unsigned int m, unsigned int n) const;
+  double _dBoundaryWeight(double ell, unsigned int m, unsigned int n) const;
+};
+
 // Coregionalize Kernel --- GPy Coregionalize: B = W W' + diag(kappa), K_nm = B_{i_n,i_m}.
 // inputDim is 1; setActiveDims({q}) when X has the index in column q (CIP-000D).
 class CCoregionalizeKern: public CKern {

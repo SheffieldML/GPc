@@ -291,6 +291,30 @@ unsigned int partInputDim(const py::dict& d, const CMatrix& X)
   return X.getCols();
 }
 
+// Nested list of numbers (rows of a square matrix) to CMatrix; used for the
+// Fixed / Precomputed covariance (CIP-004A Phase 1).
+CMatrix matrixFromNested(const py::object& obj, const char* what)
+{
+  if(obj.is_none())
+    throw ndlexceptions::Error(std::string(what) + " must be given as a list of rows");
+  py::sequence rows = py::reinterpret_borrow<py::sequence>(obj);
+  const ssize_t nr = py::len(rows);
+  if(nr == 0)
+    throw ndlexceptions::Error(std::string(what) + " must be non-empty");
+  py::sequence first = py::reinterpret_borrow<py::sequence>(rows[0]);
+  const ssize_t nc = py::len(first);
+  CMatrix M(static_cast<unsigned int>(nr), static_cast<unsigned int>(nc));
+  for(ssize_t r = 0; r < nr; ++r)
+  {
+    py::sequence row = py::reinterpret_borrow<py::sequence>(rows[r]);
+    if(py::len(row) != nc)
+      throw ndlexceptions::Error(std::string(what) + " rows must all have the same length");
+    for(ssize_t c = 0; c < nc; ++c)
+      M.setVal(py::cast<double>(row[c]), static_cast<unsigned int>(r), static_cast<unsigned int>(c));
+  }
+  return M;
+}
+
 void applyActiveDims(CKern& k, const py::dict& d)
 {
   if(!d.contains("active_dims"))
@@ -329,8 +353,56 @@ void applyAtomicParams(CKern& k, const py::dict& d)
     k.setByPath("period", dictGet(d, "period", 1.0));
     return;
   }
+  if(isType(type, {"periodicexp", "PeriodicExponential", "periodicmatern32", "PeriodicMatern32",
+                   "periodicmatern52", "PeriodicMatern52"}))
+  {
+    k.setByPath("variance", dictGet(d, "variance", 1.0));
+    k.setByPath("lengthscale", dictGet(d, "lengthscale", 1.0));
+    k.setByPath("period", dictGet(d, "period", 2.0 * M_PI));
+    return;
+  }
+  if(isType(type, {"linfull", "LinearFull", "linear_full"}))
+  {
+    // W (input_dim x rank) and kappa (input_dim) are set through the typed API; the
+    // defaults (all ones) come from setInitParam.
+    CLinearFullKern* lf = dynamic_cast<CLinearFullKern*>(&k);
+    if(!lf)
+      throw ndlexceptions::Error("applyAtomicParams: expected a LinearFull kernel");
+    const unsigned int inDim = lf->getInputDim();
+    const unsigned int rank = lf->getRank();
+    if(d.contains("W") && !d["W"].is_none())
+    {
+      py::sequence rows = py::reinterpret_borrow<py::sequence>(d["W"]);
+      if(static_cast<unsigned int>(py::len(rows)) != inDim)
+        throw ndlexceptions::Error("LinearFull W must have input_dim rows");
+      CMatrix W(inDim, rank);
+      for(ssize_t r = 0; r < py::len(rows); ++r)
+      {
+        py::sequence cols = py::reinterpret_borrow<py::sequence>(rows[r]);
+        if(static_cast<unsigned int>(py::len(cols)) != rank)
+          throw ndlexceptions::Error("LinearFull W must have rank columns");
+        for(ssize_t c = 0; c < py::len(cols); ++c)
+          W.setVal(py::cast<double>(cols[c]), static_cast<unsigned int>(r), static_cast<unsigned int>(c));
+      }
+      lf->setW(W);
+    }
+    if(d.contains("kappa") && !d["kappa"].is_none())
+    {
+      py::sequence vals = py::reinterpret_borrow<py::sequence>(d["kappa"]);
+      if(static_cast<unsigned int>(py::len(vals)) != inDim)
+        throw ndlexceptions::Error("LinearFull kappa must have input_dim entries");
+      CMatrix kappa(1, inDim);
+      for(ssize_t j = 0; j < py::len(vals); ++j)
+        kappa.setVal(py::cast<double>(vals[j]), 0, static_cast<unsigned int>(j));
+      lf->setKappa(kappa);
+    }
+    return;
+  }
   if(isWhiteKernelName(type) || isBiasKernelName(type)
-     || isType(type, {"brownian", "Brownian"}))
+     || isType(type, {"brownian", "Brownian"})
+     || isType(type, {"wienervelocity", "WienerVelocity"})
+     || isType(type, {"fixed", "Fixed"})
+     || isType(type, {"precomputed", "Precomputed"}))
   {
     k.setByPath("variance", dictGet(d, "variance", 1.0));
     return;
@@ -412,7 +484,7 @@ void applyAtomicParams(CKern& k, const py::dict& d)
     }
     return;
   }
-  if(isType(type, {"indexwhite", "IndexWhite"}))
+  if(isType(type, {"indexwhite", "IndexWhite", "whitehetero", "WhiteHeteroscedastic", "white_hetero"}))
   {
     if(d.contains("variances"))
     {
@@ -449,7 +521,15 @@ makeAtomicKernFromPart(const CMatrix& X, const py::dict& d)
   std::unique_ptr<CKern> k;
   std::string label;
 
-  if(isType(type, {"coregionalize", "Coregionalize", "coregion"}))
+  if(isType(type, {"linfull", "LinearFull", "linear_full"}))
+  {
+    const unsigned int rank = dictGetUInt(d, "rank", 1);
+    if(rank < 1)
+      throw ndlexceptions::Error("LinearFull requires rank >= 1");
+    k = std::make_unique<CLinearFullKern>(inDim, rank);
+    label = "linfull";
+  }
+  else if(isType(type, {"coregionalize", "Coregionalize", "coregion"}))
   {
     const unsigned int outputDim = dictGetUInt(d, "output_dim", 1);
     const unsigned int rank = dictGetUInt(d, "rank", 1);
@@ -564,6 +644,34 @@ makeAtomicKernFromPart(const CMatrix& X, const py::dict& d)
       k = std::make_unique<CRatQuadKern>(inDim);
     label = ard ? "ratquadard" : "ratquad";
   }
+  else if(isType(type, {"periodicexp", "PeriodicExponential", "periodicmatern32", "PeriodicMatern32",
+                        "periodicmatern52", "PeriodicMatern52"}))
+  {
+    const bool matern32 = isType(type, {"periodicmatern32", "PeriodicMatern32"});
+    const bool matern52 = isType(type, {"periodicmatern52", "PeriodicMatern52"});
+    const char* family = matern52 ? "PeriodicMatern52"
+                       : (matern32 ? "PeriodicMatern32" : "PeriodicExponential");
+    if(inDim != 1)
+      throw ndlexceptions::Error(std::string(family) + " requires 1-D inputs (input_dim == 1).");
+    const unsigned int nFreq = dictGetUInt(d, "n_freq", 10);
+    const double lower = dictGet(d, "lower", 0.0);
+    const double upper = dictGet(d, "upper", 4.0 * M_PI);
+    if(matern52)
+    {
+      k = std::make_unique<CPeriodicMatern52Kern>(inDim, nFreq, lower, upper);
+      label = "periodicmatern52";
+    }
+    else if(matern32)
+    {
+      k = std::make_unique<CPeriodicMatern32Kern>(inDim, nFreq, lower, upper);
+      label = "periodicmatern32";
+    }
+    else
+    {
+      k = std::make_unique<CPeriodicExpKern>(inDim, nFreq, lower, upper);
+      label = "periodicexp";
+    }
+  }
   else if(isType(type, {"stdperiodic", "std_periodic", "StdPeriodic"}))
   {
     k = std::make_unique<CStdPeriodicKern>(inDim);
@@ -580,6 +688,39 @@ makeAtomicKernFromPart(const CMatrix& X, const py::dict& d)
       throw ndlexceptions::Error("Brownian requires 1-D inputs (input_dim == 1).");
     k = std::make_unique<CBrownianKern>(inDim);
     label = "brownian";
+  }
+  else if(isType(type, {"wienervelocity", "WienerVelocity"}))
+  {
+    if(inDim != 1)
+      throw ndlexceptions::Error("WienerVelocity requires 1-D inputs (input_dim == 1).");
+    k = std::make_unique<CWienerVelocityKern>(inDim);
+    label = "wienervelocity";
+  }
+  else if(isType(type, {"fixed", "Fixed"}))
+  {
+    if(!d.contains("covariance"))
+      throw ndlexceptions::Error("Fixed requires 'covariance' (square list of rows).");
+    CMatrix C = matrixFromNested(py::object(d["covariance"]), "Fixed covariance");
+    k = std::make_unique<CFixedKern>(inDim, C);
+    label = "fixed";
+  }
+  else if(isType(type, {"precomputed", "Precomputed"}))
+  {
+    if(!d.contains("covariance"))
+      throw ndlexceptions::Error("Precomputed requires 'covariance' (square list of rows).");
+    CMatrix C = matrixFromNested(py::object(d["covariance"]), "Precomputed covariance");
+    k = std::make_unique<CPrecomputedKern>(inDim, C);
+    label = "precomputed";
+  }
+  else if(isType(type, {"whitehetero", "WhiteHeteroscedastic", "white_hetero"}))
+  {
+    unsigned int numData = dictGetUInt(d, "num_data", 0);
+    if(numData == 0 && d.contains("variances"))
+      numData = static_cast<unsigned int>(py::len(d["variances"]));
+    if(numData < 1)
+      throw ndlexceptions::Error("WhiteHeteroscedastic requires num_data >= 1 (or a 'variances' list).");
+    k = std::make_unique<CWhiteHeteroscedasticKern>(inDim, numData);
+    label = "whitehetero";
   }
   else if(isType(type, {"lin", "linear", "Linear", "linard"}))
   {
@@ -760,6 +901,39 @@ std::pair<py::array_t<double>, py::array_t<double>> predictImpl(
 
 // Evaluate covariance from a façade parts list without building a GP
 // (backlog 2026-11-22_cip001D-kern-K-and-plot / GPy k.K).
+// Parameter gradients of sum(covGrad .* K(X, X2)) for a gpc.kern parts list (no priors).
+// Returns a 1 x P array in the same parameter order as the compound kernel.
+py::array_t<double> kern_grad_params(
+    py::object partsObj,
+    py::array_t<double, py::array::c_style | py::array::forcecast> Xin,
+    py::object X2in,
+    py::array_t<double, py::array::c_style | py::array::forcecast> covIn)
+{
+  if(!kernelIsPartsList(partsObj))
+    throw ndlexceptions::Error("kern_grad_params expects a parts list from gpc.kern.to_parts()");
+  py::list parts = py::reinterpret_borrow<py::list>(partsObj);
+  CMatrix X = matrixFromNumpy(Xin);
+  if(X.getRows() < 1 || X.getCols() < 1)
+    throw ndlexceptions::Error("X must have positive shape");
+
+  CCmpndKern kern(X);
+  addPartsCompound(kern, X, parts);
+  kern.updateX(X);
+
+  CMatrix X2 = X;
+  if(!X2in.is_none())
+  {
+    X2 = matrixFromNumpy(
+        py::cast<py::array_t<double, py::array::c_style | py::array::forcecast>>(X2in));
+    if(X2.getCols() != X.getCols())
+      throw ndlexceptions::Error("X2 input dimension does not match X");
+  }
+  CMatrix cov = matrixFromNumpy(covIn);
+  CMatrix g(1, kern.getNumParams());
+  kern.getGradParams(g, X, X2, cov, false);
+  return matrixToNumpy(g);
+}
+
 py::array_t<double> kern_K(
     py::object partsObj,
     py::array_t<double, py::array::c_style | py::array::forcecast> Xin,
@@ -2035,4 +2209,13 @@ void bind_gp(py::module_& m)
       py::arg("X2") = py::none(),
       "Evaluate covariance K(X) or K(X, X2) from a gpc.kern parts list.\n\n"
       "Builds a temporary CCmpndKern (no GP / likelihood). Used by Kern.K.");
+  m.def(
+      "kern_grad_params",
+      &kern_grad_params,
+      py::arg("parts"),
+      py::arg("X"),
+      py::arg("X2"),
+      py::arg("cov"),
+      "Gradient of sum(cov * K(X, X2)) with respect to kernel parameters (1 x P).\n\n"
+      "Builds a temporary CCmpndKern from a gpc.kern parts list. Used by Kern._grad_params.");
 }

@@ -15,6 +15,9 @@ from __future__ import annotations
 from typing import Any, Sequence
 
 import copy
+import math
+
+import numpy as np
 
 
 class Kern:
@@ -77,6 +80,25 @@ class Kern:
             if X2a.ndim == 1:
                 X2a = X2a[:, None]
         return kern_K(self.to_parts(), Xa, X2a)
+
+    def _grad_params(self, X: Any, cov: Any, X2: Any | None = None) -> Any:
+        """Gradient of ``sum(cov * K(X, X2))`` with respect to the parameters (1-D array).
+
+        Parameter order follows ``to_parts()``. Used to check gradients against GPy;
+        not a public API. ``cov`` has shape ``(n, n2)``.
+        """
+        import numpy as np
+
+        from ._gpc import kern_grad_params
+
+        def as_2d(A: Any) -> Any:
+            A = np.asarray(A, dtype=float)
+            return A[:, None] if A.ndim == 1 else A
+
+        Xa = np.ascontiguousarray(as_2d(X))
+        X2a = None if X2 is None else np.ascontiguousarray(as_2d(X2))
+        cova = np.ascontiguousarray(np.asarray(cov, dtype=float))
+        return np.ravel(kern_grad_params(self.to_parts(), Xa, X2a, cova))
 
     def plot(self, *args: Any, **kwargs: Any) -> Any:
         """Thin GPy-style kernel plot (requires ``gpc[plot]`` / matplotlib)."""
@@ -517,6 +539,117 @@ class StdPeriodic(_Atomic):
         )
 
 
+class PeriodicExponential(_Atomic):
+    """Periodic exponential kernel (GPy ``PeriodicExponential``).
+
+    Implemented as a finite spectral (cosine) basis with ``n_freq`` frequencies
+    on the interval ``[lower, upper]``, following GPy's periodic.py. Requires
+    ``input_dim == 1``. Parameter gradients port GPy's ``update_gradients_full``
+    (CIP-004A Phase 2b).
+    """
+
+    _type = "periodicexp"
+
+    def __init__(
+        self,
+        input_dim: int = 1,
+        variance: float = 1.0,
+        lengthscale: float = 1.0,
+        period: float = 2.0 * math.pi,
+        n_freq: int = 10,
+        lower: float = 0.0,
+        upper: float = 4.0 * math.pi,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        """Create a PeriodicExponential descriptor (requires ``input_dim == 1``)."""
+        if int(input_dim) != 1:
+            raise ValueError("PeriodicExponential requires input_dim == 1")
+        super().__init__(
+            input_dim,
+            variance=variance,
+            lengthscale=lengthscale,
+            period=period,
+            n_freq=n_freq,
+            lower=lower,
+            upper=upper,
+            active_dims=active_dims,
+        )
+
+
+class PeriodicMatern32(_Atomic):
+    """Periodic Matern 3/2 kernel (GPy ``PeriodicMatern32``).
+
+    The same spectral construction as :class:`PeriodicExponential` (GPy
+    periodic.py) with the Matern 3/2 spectral density. Requires ``input_dim == 1``.
+    Parameter gradients port GPy's ``update_gradients_full`` (CIP-004A Phase 2c).
+    """
+
+    _type = "periodicmatern32"
+
+    def __init__(
+        self,
+        input_dim: int = 1,
+        variance: float = 1.0,
+        lengthscale: float = 1.0,
+        period: float = 2.0 * math.pi,
+        n_freq: int = 10,
+        lower: float = 0.0,
+        upper: float = 4.0 * math.pi,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        """Create a PeriodicMatern32 descriptor (requires ``input_dim == 1``)."""
+        if int(input_dim) != 1:
+            raise ValueError("PeriodicMatern32 requires input_dim == 1")
+        super().__init__(
+            input_dim,
+            variance=variance,
+            lengthscale=lengthscale,
+            period=period,
+            n_freq=n_freq,
+            lower=lower,
+            upper=upper,
+            active_dims=active_dims,
+        )
+
+
+class PeriodicMatern52(_Atomic):
+    """Periodic Matern 5/2 kernel (GPy ``PeriodicMatern52``).
+
+    The same spectral construction as :class:`PeriodicExponential` and
+    :class:`PeriodicMatern32` (GPy periodic.py) with the Matern 5/2 spectral
+    density; its Gram matrix couples the first three derivative bases through
+    the boundary terms. Requires ``input_dim == 1``. Parameter gradients port
+    GPy's ``update_gradients_full`` (CIP-004A Phase 2d).
+    """
+
+    _type = "periodicmatern52"
+
+    def __init__(
+        self,
+        input_dim: int = 1,
+        variance: float = 1.0,
+        lengthscale: float = 1.0,
+        period: float = 2.0 * math.pi,
+        n_freq: int = 10,
+        lower: float = 0.0,
+        upper: float = 4.0 * math.pi,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        """Create a PeriodicMatern52 descriptor (requires ``input_dim == 1``)."""
+        if int(input_dim) != 1:
+            raise ValueError("PeriodicMatern52 requires input_dim == 1")
+        super().__init__(
+            input_dim,
+            variance=variance,
+            lengthscale=lengthscale,
+            period=period,
+            n_freq=n_freq,
+            lower=lower,
+            upper=upper,
+            active_dims=active_dims,
+        )
+
+
 class Cosine(_Atomic):
     """Cosine stationary kernel (GPy ``Cosine``)."""
 
@@ -552,6 +685,28 @@ class Brownian(_Atomic):
         """Create a Brownian descriptor (requires ``input_dim == 1``)."""
         if int(input_dim) != 1:
             raise ValueError("Brownian requires input_dim == 1")
+        super().__init__(input_dim, variance=variance, active_dims=active_dims)
+
+
+class WienerVelocity(_Atomic):
+    """Wiener-velocity kernel on a 1-D index (GPy ``WienerVelocity``, CIP-004A).
+
+    Same covariance as :class:`IntegratedBrownian`: for same-signed inputs
+    ``k(t, t') = variance * (m**3 / 3 + |t - t'| * m**2 / 2)`` with
+    ``m = min(|t|, |t'|)``; ``Kdiag = variance * |t|**3 / 3``.
+    """
+
+    _type = "wienervelocity"
+
+    def __init__(
+        self,
+        input_dim: int = 1,
+        variance: float = 1.0,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        """Create a WienerVelocity descriptor (requires ``input_dim == 1``)."""
+        if int(input_dim) != 1:
+            raise ValueError("WienerVelocity requires input_dim == 1")
         super().__init__(input_dim, variance=variance, active_dims=active_dims)
 
 
@@ -644,6 +799,75 @@ class ExpQuadCosine(_Atomic):
             period=period,
             active_dims=active_dims,
         )
+
+
+class LinearFull(Kern):
+    """Full-rank linear kernel K = X (W W^T + diag(kappa)) X2^T (GPy ``LinearFull``).
+
+    ``W`` has shape ``(input_dim, rank)`` and ``kappa`` has length ``input_dim``. Both
+    default to ones. Parameter order is W (row-major) followed by kappa, which is the
+    order used by ``getParam`` and by the gradients returned from ``_grad_params``.
+    """
+
+    def __init__(
+        self,
+        input_dim: int,
+        rank: int = 1,
+        *,
+        W: Any | None = None,
+        kappa: Sequence[float] | None = None,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        """Create a LinearFull descriptor (``W`` is input_dim x rank, ``kappa`` input_dim)."""
+        if int(input_dim) < 1:
+            raise ValueError("input_dim must be >= 1")
+        if int(rank) < 1:
+            raise ValueError("rank must be >= 1")
+        self.input_dim = int(input_dim)
+        self.rank = int(rank)
+        if W is not None:
+            w = np.asarray(W, dtype=float)
+            if w.shape != (self.input_dim, self.rank):
+                raise ValueError(
+                    f"W must have shape ({self.input_dim}, {self.rank}), got {w.shape}"
+                )
+            self.W: list[list[float]] | None = w.tolist()
+        else:
+            self.W = None
+        if kappa is not None:
+            kap = np.asarray(kappa, dtype=float).ravel()
+            if kap.shape != (self.input_dim,):
+                raise ValueError(
+                    f"kappa must have length {self.input_dim}, got {kap.shape[0]}"
+                )
+            self.kappa: list[float] | None = kap.tolist()
+        else:
+            self.kappa = None
+        self.active_dims = (
+            [int(d) for d in active_dims] if active_dims is not None else None
+        )
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part: dict[str, Any] = {
+            "type": "linfull",
+            "input_dim": self.input_dim,
+            "rank": self.rank,
+        }
+        if self.W is not None:
+            part["W"] = self.W
+        if self.kappa is not None:
+            part["kappa"] = self.kappa
+        if self.active_dims is not None:
+            part["active_dims"] = list(self.active_dims)
+        return [part]
+
+    def __repr__(self) -> str:
+        dims = (
+            f", active_dims={self.active_dims!r}"
+            if self.active_dims is not None
+            else ""
+        )
+        return f"LinearFull({self.input_dim}, rank={self.rank}{dims})"
 
 
 class Coregionalize(Kern):
@@ -753,6 +977,141 @@ class IndexWhite(Kern):
             else ""
         )
         return f"IndexWhite({self.input_dim}, output_dim={self.output_dim}{dims})"
+
+
+def _nested_covariance(covariance_matrix: Any, what: str) -> list[list[float]]:
+    """Validate a square covariance given as nested lists (or any ``.tolist()`` array)."""
+    rows = covariance_matrix.tolist() if hasattr(covariance_matrix, "tolist") else covariance_matrix
+    rows = [[float(x) for x in row] for row in rows]
+    n = len(rows)
+    if n < 1 or any(len(row) != n for row in rows):
+        raise ValueError(f"{what} must be a non-empty square matrix")
+    return rows
+
+
+class Fixed(Kern):
+    """Fixed covariance on a training set (GPy ``Fixed``, CIP-004A).
+
+    Evaluates ``K = variance * covariance_matrix`` on the training inputs the matrix
+    was built for. Cross-covariances are zero, so this term only makes sense as a
+    sum with other kernels fitted on that same training set. It is not allowed
+    inside a tensor product.
+    """
+
+    _type = "fixed"
+
+    def __init__(
+        self,
+        input_dim: int,
+        covariance_matrix: Any,
+        variance: float = 1.0,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        """Create a Fixed descriptor from a square covariance matrix."""
+        if int(input_dim) < 1:
+            raise ValueError("input_dim must be >= 1")
+        self.input_dim = int(input_dim)
+        self.covariance_matrix = _nested_covariance(covariance_matrix, "covariance_matrix")
+        self.variance = float(variance)
+        self.active_dims = (
+            [int(d) for d in active_dims] if active_dims is not None else None
+        )
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part: dict[str, Any] = {
+            "type": self._type,
+            "input_dim": self.input_dim,
+            "variance": self.variance,
+            "covariance": [list(row) for row in self.covariance_matrix],
+        }
+        if self.active_dims is not None:
+            part["active_dims"] = list(self.active_dims)
+        return [part]
+
+    def __repr__(self) -> str:
+        n = len(self.covariance_matrix)
+        dims = (
+            f", active_dims={self.active_dims!r}"
+            if self.active_dims is not None
+            else ""
+        )
+        return f"{type(self).__name__}({self.input_dim}, covariance {n}x{n}, variance={self.variance}{dims})"
+
+
+class Precomputed(Fixed):
+    """Precomputed kernel on a 1-D integer index (GPy ``Precomputed``, CIP-004A).
+
+    ``K(x, x') = variance * covariance_matrix[idx(x), idx(x')]`` where ``idx`` reads
+    the integer index from the single active column of the inputs.
+    """
+
+    _type = "precomputed"
+
+    def __init__(
+        self,
+        input_dim: int,
+        covariance_matrix: Any,
+        variance: float = 1.0,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        """Create a Precomputed descriptor (requires ``input_dim == 1``)."""
+        if int(input_dim) != 1:
+            raise ValueError("Precomputed requires input_dim == 1")
+        super().__init__(
+            input_dim, covariance_matrix, variance=variance, active_dims=active_dims
+        )
+
+
+class WhiteHeteroscedastic(Kern):
+    """Heteroscedastic white noise: one nugget per training point (GPy ``WhiteHeteroscedastic``).
+
+    ``variances`` is either a scalar (broadcast to all ``num_data`` points) or a
+    list of length ``num_data``. The diagonal is nonzero only when evaluated on the
+    training set (``num_data`` rows); cross-covariances are zero.
+    """
+
+    def __init__(
+        self,
+        input_dim: int,
+        num_data: int,
+        variance: float | Sequence[float] = 1.0,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        """Create a WhiteHeteroscedastic descriptor."""
+        if int(input_dim) < 1:
+            raise ValueError("input_dim must be >= 1")
+        if int(num_data) < 1:
+            raise ValueError("num_data must be >= 1")
+        self.input_dim = int(input_dim)
+        self.num_data = int(num_data)
+        if isinstance(variance, (int, float)):
+            self.variances = [float(variance)] * self.num_data
+        else:
+            self.variances = [float(v) for v in variance]
+            if len(self.variances) != self.num_data:
+                raise ValueError("variance length must equal num_data")
+        self.active_dims = (
+            [int(d) for d in active_dims] if active_dims is not None else None
+        )
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part: dict[str, Any] = {
+            "type": "whitehetero",
+            "input_dim": self.input_dim,
+            "num_data": self.num_data,
+            "variances": list(self.variances),
+        }
+        if self.active_dims is not None:
+            part["active_dims"] = list(self.active_dims)
+        return [part]
+
+    def __repr__(self) -> str:
+        dims = (
+            f", active_dims={self.active_dims!r}"
+            if self.active_dims is not None
+            else ""
+        )
+        return f"WhiteHeteroscedastic({self.input_dim}, num_data={self.num_data}{dims})"
 
 
 class Sim(Kern):
@@ -1066,14 +1425,22 @@ __all__ = [
     "OU",
     "RatQuad",
     "StdPeriodic",
+    "PeriodicExponential",
+    "PeriodicMatern32",
+    "PeriodicMatern52",
+    "LinearFull",
     "Cosine",
     "Brownian",
+    "WienerVelocity",
     "Linear",
     "Poly",
     "Sinc",
     "ExpQuadCosine",
     "Coregionalize",
     "IndexWhite",
+    "Fixed",
+    "Precomputed",
+    "WhiteHeteroscedastic",
     "Sim",
     "EQ_ODE1",
     "Lfm",

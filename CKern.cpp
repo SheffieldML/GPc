@@ -114,6 +114,22 @@ bool typesCompatible(const string& type, const string& name)
     return true;
   if(type=="coregionalize" && name=="coregionalize")
     return true;
+  if(type=="wienervelocity" && (name=="WienerVelocity" || name=="wienervelocity"))
+    return true;
+  if(type=="fixed" && (name=="fixed" || name=="Fixed"))
+    return true;
+  if(type=="precomputed" && (name=="precomputed" || name=="Precomputed"))
+    return true;
+  if(type=="whitehetero" && (name=="white_hetero" || name=="whitehetero"))
+    return true;
+  if(type=="periodicexp" && (name=="PeriodicExponential" || name=="periodic_exponential"))
+    return true;
+  if(type=="periodicmatern32" && (name=="PeriodicMatern32" || name=="periodic_matern32"))
+    return true;
+  if(type=="periodicmatern52" && (name=="PeriodicMatern52" || name=="periodic_matern52"))
+    return true;
+  if(type=="linfull" && (name=="LinearFull" || name=="linear_full"))
+    return true;
   return false;
 }
 
@@ -133,6 +149,12 @@ string CKern::gpyComponentName() const
   if(t=="expquadcosine") return "ExpQuadCosine";
   if(t=="brownian") return "Brownian";
   if(t=="ibrownian" || t=="integratedbrownian") return "IntegratedBrownian";
+  if(t=="wienervelocity") return "WienerVelocity";
+  if(t=="whitehetero") return "white_hetero";
+  if(t=="periodicexp") return "PeriodicExponential";
+  if(t=="periodicmatern32") return "PeriodicMatern32";
+  if(t=="periodicmatern52") return "PeriodicMatern52";
+  if(t=="linfull") return "LinearFull";
   if(t=="sim") return "eq_ode1";
   if(t=="lfm") return "eq_ode2";
   if(t=="rbfard") return "rbf";
@@ -1126,9 +1148,9 @@ unsigned int CTensorKern::addKern(const CKern* kern)
     throw ndlexceptions::Error("Components of a tensor kernel should not contain white noise");
 
   }
-  if(kern->getType()=="indexwhite")
+  if(kern->getType()=="indexwhite" || kern->getType()=="fixed" || kern->getType()=="whitehetero")
   {
-    throw ndlexceptions::Error("indexwhite must be summed outside a tensor (CIP-000D), not multiplied inside it");
+    throw ndlexceptions::Error("indexwhite, fixed and whitehetero must be summed outside a tensor (CIP-000D, CIP-004A), not multiplied inside it");
   }
   return CComponentKern::addKern(kern);
 }
@@ -1138,9 +1160,9 @@ unsigned int CTensorKern::addKern(std::unique_ptr<CKern> kern)
   {
     throw ndlexceptions::Error("Components of a tensor kernel should not contain white noise");
   }
-  if(kern->getType()=="indexwhite")
+  if(kern->getType()=="indexwhite" || kern->getType()=="fixed" || kern->getType()=="whitehetero")
   {
-    throw ndlexceptions::Error("indexwhite must be summed outside a tensor (CIP-000D), not multiplied inside it");
+    throw ndlexceptions::Error("indexwhite, fixed and whitehetero must be summed outside a tensor (CIP-000D, CIP-004A), not multiplied inside it");
   }
   return CComponentKern::addKern(std::move(kern));
 }
@@ -10279,6 +10301,1646 @@ void CIndexWhiteKern::readParamsFromStream(istream& in)
   readPriorsFromStream(in, numPriors);
 }
 
+// ---------------------------------------------------------------------------
+// CIP-004A Phase 1: GPy-parity static and precomputed covariances.
+// ---------------------------------------------------------------------------
+
+// WienerVelocity: CIntegratedBrownianKern under GPy's name.
+CWienerVelocityKern::CWienerVelocityKern() : CIntegratedBrownianKern()
+{
+  _initName();
+}
+CWienerVelocityKern::CWienerVelocityKern(unsigned int inDim) : CIntegratedBrownianKern(inDim)
+{
+  _initName();
+}
+CWienerVelocityKern::CWienerVelocityKern(const CMatrix& X) : CIntegratedBrownianKern(X)
+{
+  _initName();
+}
+CWienerVelocityKern::CWienerVelocityKern(const CWienerVelocityKern& kern)
+  : CIntegratedBrownianKern(kern)
+{
+  _initName();
+}
+CWienerVelocityKern::~CWienerVelocityKern()
+{
+}
+void CWienerVelocityKern::_initName()
+{
+  setType("wienervelocity");
+  setName("WienerVelocity");
+}
+
+// Fixed: K = variance*C on the n training points that C was built for.
+CFixedKern::CFixedKern() : CKern(), variance(1.0)
+{
+  _init();
+  setInputDim(1);
+}
+CFixedKern::CFixedKern(unsigned int inDim, const CMatrix& K)
+  : CKern(), variance(1.0), covariance(K)
+{
+  if(!K.isSquare())
+    throw ndlexceptions::Error("Fixed kernel covariance must be square.");
+  _init();
+  setInputDim(inDim);
+}
+CFixedKern::CFixedKern(const CFixedKern& kern)
+  : CKern(kern), variance(kern.variance), covariance(kern.covariance)
+{
+  _init();
+  setInputDim(kern.getInputDim());  // resets variance to 1 via setInitParam ...
+  activeDims = kern.activeDims;
+  variance = kern.variance;         // ... so restore it
+}
+CFixedKern::~CFixedKern()
+{
+}
+void CFixedKern::_init()
+{
+  nParams = 1;
+  setType("fixed");
+  setName("fixed");
+  setStationary(false);
+  paramNames.clear();
+  clearTransforms();
+  setParamName("variance", 0);
+  addTransform(CTransform::defaultPositive(), 0);
+}
+void CFixedKern::_checkTrainingRows(const CMatrix& X) const
+{
+  if(X.getRows()!=covariance.getRows())
+    throw ndlexceptions::Error("Fixed kernel: covariance is " + ndlstrutil::itoa(covariance.getRows())
+                               + " x " + ndlstrutil::itoa(covariance.getCols()) + " but X has "
+                               + ndlstrutil::itoa(X.getRows()) + " rows. Fixed applies only to the "
+                               + "training set it was built for (GPy Fixed).");
+}
+double CFixedKern::getVariance() const
+{
+  return variance;
+}
+void CFixedKern::setVariance(double val)
+{
+  variance = val;
+}
+void CFixedKern::setInitParam()
+{
+  variance = 1.0;
+}
+double CFixedKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  _checkTrainingRows(X);
+  return variance*covariance.getVal(index, index);
+}
+void CFixedKern::setParam(double val, unsigned int paramNo)
+{
+  if(paramNo!=0)
+    throw ndlexceptions::Error("CFixedKern: parameter index out of range.");
+  variance = val;
+}
+double CFixedKern::getParam(unsigned int paramNo) const
+{
+  if(paramNo!=0)
+    throw ndlexceptions::Error("CFixedKern: parameter index out of range.");
+  return variance;
+}
+void CFixedKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  DIMENSIONMATCH(gX.getRows()==X2.getRows());
+  DIMENSIONMATCH(X.getCols()==X2.getCols());
+  if(!addG)
+    gX.zeros();
+}
+void CFixedKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  if(!addG)
+    gX.zeros();
+}
+double CFixedKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                  const CMatrix& X2, unsigned int index2) const
+{
+  if(index1>=covariance.getRows() || index2>=covariance.getCols())
+    throw ndlexceptions::Error("CFixedKern: index out of range of the stored covariance.");
+  return variance*covariance.getVal(index1, index2);
+}
+void CFixedKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  _checkTrainingRows(X);
+  DIMENSIONMATCH(K.getRows()==covariance.getRows());
+  DIMENSIONMATCH(K.getCols()==covariance.getCols());
+  for(unsigned int i=0; i<covariance.getRows(); i++)
+    for(unsigned int j=0; j<covariance.getCols(); j++)
+      K.setVal(variance*covariance.getVal(i, j), i, j);
+  K.setSymmetric(true);
+}
+void CFixedKern::compute(CMatrix& K, const CMatrix& X, const vector<unsigned int> indices) const
+{
+  _checkTrainingRows(X);
+  DIMENSIONMATCH(K.getRows()==indices.size());
+  DIMENSIONMATCH(K.getCols()==indices.size());
+  for(unsigned int a=0; a<indices.size(); a++)
+  {
+    for(unsigned int b=0; b<indices.size(); b++)
+    {
+      if(indices[a]>=covariance.getRows() || indices[b]>=covariance.getCols())
+        throw ndlexceptions::Error("CFixedKern: index out of range of the stored covariance.");
+      K.setVal(variance*covariance.getVal(indices[a], indices[b]), a, b);
+    }
+  }
+}
+void CFixedKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  // GPy Fixed: cross-covariances are zero.
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==X2.getRows());
+  K.zeros();
+}
+void CFixedKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==1);
+  K.zeros();
+}
+void CFixedKern::compute(CMatrix& K, const CMatrix& X1, const vector<unsigned int> indices1,
+                         const CMatrix& X2, const vector<unsigned int> indices2) const
+{
+  DIMENSIONMATCH(K.getRows()==indices1.size());
+  DIMENSIONMATCH(K.getCols()==indices2.size());
+  K.zeros();
+}
+double CFixedKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& covGrad) const
+{
+  if(index!=0)
+    throw ndlexceptions::Error("CFixedKern: parameter index out of range.");
+  return 0.0;
+}
+double CFixedKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& covGrad) const
+{
+  if(index!=0)
+    throw ndlexceptions::Error("CFixedKern: parameter index out of range.");
+  _checkTrainingRows(X);
+  DIMENSIONMATCH(covGrad.getRows()==covariance.getRows());
+  DIMENSIONMATCH(covGrad.getCols()==covariance.getCols());
+  double g = 0.0;
+  for(unsigned int i=0; i<covariance.getRows(); i++)
+    for(unsigned int j=0; j<covariance.getCols(); j++)
+      g += covGrad.getVal(i, j)*covariance.getVal(i, j);
+  return g;
+}
+void CFixedKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "numParams", getNumParams());
+  CMatrix par(1, getNumParams());
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "covarianceSize", covariance.getRows());
+  covariance.toStream(out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CFixedKern::readParamsFromStream(istream& in)
+{
+  setInputDim(readIntFromStream(in, "inputDim"));
+  unsigned int nPars = readIntFromStream(in, "numParams");
+  _init();
+  if(nPars!=getNumParams())
+    throw ndlexceptions::StreamFormatError("numParams", "Listed number of parameters does not match computed number of parameters.");
+  CMatrix par(1, nPars);
+  par.fromStream(in);
+  setParams(par);
+  unsigned int n = readIntFromStream(in, "covarianceSize");
+  covariance.resize(n, n);
+  covariance.fromStream(in);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
+// Precomputed: K(x,x') = variance*C(idx(x), idx(x')), idx read from the active 1-D index column.
+CPrecomputedKern::CPrecomputedKern() : CKern(), variance(1.0)
+{
+  _init();
+  setInputDim(1);
+}
+CPrecomputedKern::CPrecomputedKern(unsigned int inDim, const CMatrix& K)
+  : CKern(), variance(1.0), covariance(K)
+{
+  if(!K.isSquare())
+    throw ndlexceptions::Error("Precomputed kernel covariance must be square.");
+  if(inDim!=1)
+    throw ndlexceptions::Error("Precomputed is defined on a 1-D index (GPy Precomputed).");
+  _init();
+  setInputDim(inDim);
+}
+CPrecomputedKern::CPrecomputedKern(const CPrecomputedKern& kern)
+  : CKern(kern), variance(kern.variance), covariance(kern.covariance)
+{
+  _init();
+  setInputDim(kern.getInputDim());
+  activeDims = kern.activeDims;
+}
+CPrecomputedKern::~CPrecomputedKern()
+{
+}
+void CPrecomputedKern::_init()
+{
+  nParams = 1;
+  setType("precomputed");
+  setName("precomputed");
+  setStationary(false);
+  paramNames.clear();
+  clearTransforms();
+  setParamName("variance", 0);
+  addTransform(CTransform::defaultPositive(), 0);
+}
+unsigned int CPrecomputedKern::_indexOf(const CMatrix& X, unsigned int row) const
+{
+  if(activeDims.size()!=1)
+    throw ndlexceptions::Error("CPrecomputedKern: expects exactly one active dimension holding the index.");
+  const unsigned int col = activeDims[0];
+  if(col>=X.getCols())
+    throw ndlexceptions::Error("CPrecomputedKern: index column out of range of X.");
+  return indexFromDouble(X.getVal(row, col), covariance.getRows());
+}
+double CPrecomputedKern::getVariance() const
+{
+  return variance;
+}
+void CPrecomputedKern::setVariance(double val)
+{
+  variance = val;
+}
+void CPrecomputedKern::setInitParam()
+{
+  variance = 1.0;
+}
+double CPrecomputedKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  const unsigned int u = _indexOf(X, index);
+  return variance*covariance.getVal(u, u);
+}
+void CPrecomputedKern::setParam(double val, unsigned int paramNo)
+{
+  if(paramNo!=0)
+    throw ndlexceptions::Error("CPrecomputedKern: parameter index out of range.");
+  variance = val;
+}
+double CPrecomputedKern::getParam(unsigned int paramNo) const
+{
+  if(paramNo!=0)
+    throw ndlexceptions::Error("CPrecomputedKern: parameter index out of range.");
+  return variance;
+}
+void CPrecomputedKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  DIMENSIONMATCH(gX.getRows()==X2.getRows());
+  DIMENSIONMATCH(X.getCols()==X2.getCols());
+  if(!addG)
+    gX.zeros();
+}
+void CPrecomputedKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  if(!addG)
+    gX.zeros();
+}
+double CPrecomputedKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                        const CMatrix& X2, unsigned int index2) const
+{
+  const unsigned int u = _indexOf(X1, index1);
+  const unsigned int v = _indexOf(X2, index2);
+  return variance*covariance.getVal(u, v);
+}
+double CPrecomputedKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& covGrad) const
+{
+  if(index!=0)
+    throw ndlexceptions::Error("CPrecomputedKern: parameter index out of range.");
+  DIMENSIONMATCH(covGrad.getRows()==X.getRows());
+  DIMENSIONMATCH(covGrad.getCols()==X2.getRows());
+  vector<unsigned int> u(X.getRows()), v(X2.getRows());
+  for(unsigned int i=0; i<X.getRows(); i++)
+    u[i] = _indexOf(X, i);
+  for(unsigned int j=0; j<X2.getRows(); j++)
+    v[j] = _indexOf(X2, j);
+  double g = 0.0;
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int j=0; j<X2.getRows(); j++)
+      g += covGrad.getVal(i, j)*covariance.getVal(u[i], v[j]);
+  return g;
+}
+double CPrecomputedKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& covGrad) const
+{
+  return getGradParam(index, X, X, covGrad);
+}
+void CPrecomputedKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "numParams", getNumParams());
+  CMatrix par(1, getNumParams());
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "covarianceSize", covariance.getRows());
+  covariance.toStream(out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CPrecomputedKern::readParamsFromStream(istream& in)
+{
+  setInputDim(readIntFromStream(in, "inputDim"));
+  unsigned int nPars = readIntFromStream(in, "numParams");
+  _init();
+  if(nPars!=getNumParams())
+    throw ndlexceptions::StreamFormatError("numParams", "Listed number of parameters does not match computed number of parameters.");
+  CMatrix par(1, nPars);
+  par.fromStream(in);
+  setParams(par);
+  unsigned int n = readIntFromStream(in, "covarianceSize");
+  covariance.resize(n, n);
+  covariance.fromStream(in);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
+// WhiteHeteroscedastic: one nugget variance per training point (diagonal only).
+CWhiteHeteroscedasticKern::CWhiteHeteroscedasticKern() : CKern(), numData(1)
+{
+  _init();
+  setInputDim(1);
+}
+CWhiteHeteroscedasticKern::CWhiteHeteroscedasticKern(unsigned int inDim, unsigned int n)
+  : CKern(), numData(n)
+{
+  if(numData<1)
+    throw ndlexceptions::Error("WhiteHeteroscedastic requires numData >= 1.");
+  _init();
+  setInputDim(inDim);
+}
+CWhiteHeteroscedasticKern::CWhiteHeteroscedasticKern(const CWhiteHeteroscedasticKern& kern)
+  : CKern(kern), numData(kern.numData), variances(kern.variances)
+{
+  _init();
+  setInputDim(kern.getInputDim());
+  activeDims = kern.activeDims;
+  variances = kern.variances;
+}
+CWhiteHeteroscedasticKern::~CWhiteHeteroscedasticKern()
+{
+}
+void CWhiteHeteroscedasticKern::_init()
+{
+  nParams = numData;
+  setType("whitehetero");
+  setName("white_hetero");
+  setStationary(false);
+  variances.resize(1, numData);
+  paramNames.clear();
+  clearTransforms();
+  for(unsigned int i=0; i<nParams; i++)
+  {
+    setParamName("variance_" + ndlstrutil::itoa(i), i);
+    addTransform(CTransform::defaultPositive(), i);
+  }
+}
+double CWhiteHeteroscedasticKern::getVariance() const
+{
+  double s = 0.0;
+  for(unsigned int d=0; d<numData; d++)
+    s += variances.getVal(d);
+  return s/static_cast<double>(numData);
+}
+void CWhiteHeteroscedasticKern::setVariance(double val)
+{
+  for(unsigned int d=0; d<numData; d++)
+    variances.setVal(val, d);
+}
+void CWhiteHeteroscedasticKern::setInitParam()
+{
+  variances.setVals(1.0);
+}
+double CWhiteHeteroscedasticKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  // GPy WhiteHeteroscedastic: the diagonal is zero unless X is the training set.
+  if(X.getRows()!=numData)
+    return 0.0;
+  return variances.getVal(index);
+}
+void CWhiteHeteroscedasticKern::setParam(double val, unsigned int paramNo)
+{
+  if(paramNo>=nParams)
+    throw ndlexceptions::Error("CWhiteHeteroscedasticKern: parameter index out of range.");
+  variances.setVal(val, paramNo);
+}
+double CWhiteHeteroscedasticKern::getParam(unsigned int paramNo) const
+{
+  if(paramNo>=nParams)
+    throw ndlexceptions::Error("CWhiteHeteroscedasticKern: parameter index out of range.");
+  return variances.getVal(paramNo);
+}
+void CWhiteHeteroscedasticKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  DIMENSIONMATCH(gX.getRows()==X2.getRows());
+  DIMENSIONMATCH(X.getCols()==X2.getCols());
+  if(!addG)
+    gX.zeros();
+}
+void CWhiteHeteroscedasticKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  if(!addG)
+    gX.zeros();
+}
+double CWhiteHeteroscedasticKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                                 const CMatrix& X2, unsigned int index2) const
+{
+  return 0.0;
+}
+double CWhiteHeteroscedasticKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& covGrad) const
+{
+  BOUNDCHECK(index<nParams);
+  return 0.0;
+}
+double CWhiteHeteroscedasticKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& covGrad) const
+{
+  BOUNDCHECK(index<nParams);
+  if(X.getRows()!=numData)
+    return 0.0;
+  return covGrad.getVal(index, index);
+}
+void CWhiteHeteroscedasticKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "numData", numData);
+  writeToStream(out, "numParams", getNumParams());
+  CMatrix par(1, getNumParams());
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CWhiteHeteroscedasticKern::readParamsFromStream(istream& in)
+{
+  setInputDim(readIntFromStream(in, "inputDim"));
+  numData = readIntFromStream(in, "numData");
+  if(numData<1)
+    throw ndlexceptions::StreamFormatError("numData", "WhiteHeteroscedastic requires numData >= 1.");
+  _init();
+  unsigned int nPars = readIntFromStream(in, "numParams");
+  if(nPars!=getNumParams())
+    throw ndlexceptions::StreamFormatError("numParams", "Listed number of parameters does not match computed number of parameters.");
+  CMatrix par(1, nPars);
+  par.fromStream(in);
+  setParams(par);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
+// ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// CIP-004A Phase 3: LinearFull (GPy linear.py LinearFull). K = X P X'^T with P = W W^T + diag(kappa).
+// Parameter gradients: d/dkappa_j = sum_ik c_ik X_ij X'_kj and
+// d/dW_jr = sum_ik c_ik (X_ij (X'W)_kr + X'_kj (XW)_ir), for cross and self covariance alike.
+// ---------------------------------------------------------------------------
+CLinearFullKern::CLinearFullKern() : CKern(), rank(1)
+{
+  _init();
+  setInputDim(1);
+}
+CLinearFullKern::CLinearFullKern(unsigned int inDim, unsigned int r) : CKern(), rank(r)
+{
+  if(inDim<1)
+    throw ndlexceptions::Error("LinearFull requires inputDim >= 1.");
+  if(r<1)
+    throw ndlexceptions::Error("LinearFull requires rank >= 1.");
+  _init();
+  setInputDim(inDim);
+}
+CLinearFullKern::CLinearFullKern(const CLinearFullKern& kern)
+  : CKern(kern), rank(kern.rank)
+{
+  _init();
+  setInputDim(kern.getInputDim());  // resets W and kappa via setInitParam ...
+  activeDims = kern.activeDims;
+  W = kern.W;                       // ... so restore them
+  kappa = kern.kappa;
+}
+CLinearFullKern::~CLinearFullKern()
+{
+}
+void CLinearFullKern::_init()
+{
+  setType("linfull");
+  setName("LinearFull");
+  setStationary(false);
+}
+// Sizes, names and positivity transforms for the current inputDim and rank. Values are not touched.
+void CLinearFullKern::_initParams()
+{
+  const unsigned int d = getInputDim();
+  if(d<1)
+    throw ndlexceptions::Error("LinearFull requires inputDim >= 1.");
+  if(W.getRows()!=d || W.getCols()!=rank)
+    W.resize(d, rank);
+  if(kappa.getRows()!=1 || kappa.getCols()!=d)
+    kappa.resize(1, d);
+  nParams = d*rank + d;
+  paramNames.clear();
+  clearTransforms();
+  for(unsigned int i=0; i<nParams; i++)
+  {
+    if(i<d*rank)
+      setParamName("W", i);
+    else
+    {
+      setParamName("kappa", i);
+      addTransform(CTransform::defaultPositive(), i);
+    }
+  }
+}
+double CLinearFullKern::getVariance() const
+{
+  const CMatrix P = _P();
+  double s = 0.0;
+  for(unsigned int j=0; j<getInputDim(); j++)
+    s += P.getVal(j, j);
+  return s;
+}
+void CLinearFullKern::setVariance(double /*val*/)
+{
+  throw ndlexceptions::Error("LinearFull has no single variance; set W and kappa instead.");
+}
+void CLinearFullKern::setInitParam()
+{
+  _initParams();
+  for(unsigned int i=0; i<W.getRows(); i++)
+    for(unsigned int m=0; m<W.getCols(); m++)
+      W.setVal(1.0, i, m);
+  for(unsigned int j=0; j<kappa.getCols(); j++)
+    kappa.setVal(1.0, 0, j);
+}
+void CLinearFullKern::setW(const CMatrix& newW)
+{
+  DIMENSIONMATCH(newW.getRows()==getInputDim());
+  DIMENSIONMATCH(newW.getCols()==rank);
+  W = newW;
+}
+void CLinearFullKern::setKappa(const CMatrix& newKappa)
+{
+  DIMENSIONMATCH(newKappa.getRows()==1);
+  DIMENSIONMATCH(newKappa.getCols()==getInputDim());
+  kappa = newKappa;
+}
+CMatrix CLinearFullKern::_P() const
+{
+  const unsigned int d = getInputDim();
+  CMatrix P(d, d);
+  for(unsigned int i=0; i<d; i++)
+    for(unsigned int j=0; j<d; j++)
+    {
+      double s = (i==j) ? kappa.getVal(0, i) : 0.0;
+      for(unsigned int m=0; m<rank; m++)
+        s += W.getVal(i, m)*W.getVal(j, m);
+      P.setVal(s, i, j);
+    }
+  return P;
+}
+double CLinearFullKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  return computeElement(X, index, X, index);
+}
+void CLinearFullKern::setParam(double val, unsigned int paramNo)
+{
+  BOUNDCHECK(paramNo<nParams);
+  const unsigned int d = getInputDim();
+  if(paramNo<d*rank)
+    W.setVal(val, paramNo/rank, paramNo%rank);
+  else
+    kappa.setVal(val, 0, paramNo-d*rank);
+}
+double CLinearFullKern::getParam(unsigned int paramNo) const
+{
+  BOUNDCHECK(paramNo<nParams);
+  const unsigned int d = getInputDim();
+  if(paramNo<d*rank)
+    return W.getVal(paramNo/rank, paramNo%rank);
+  return kappa.getVal(0, paramNo-d*rank);
+}
+// Active columns of X (full input width) in the kernel's own order. Other kernels in this file read
+// X through activeDims; LinearFull does the same so that it works on sub-spaces (e.g. ICM slices).
+CMatrix CLinearFullKern::_gather(const CMatrix& X) const
+{
+  const unsigned int d = getInputDim();
+  for(unsigned int a=0; a<d; a++)
+    if(activeDims[a] >= X.getCols())
+      throw ndlexceptions::Error("LinearFull: active dimension exceeds the number of input columns.");
+  CMatrix Y(X.getRows(), d);
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int a=0; a<d; a++)
+      Y.setVal(X.getVal(i, activeDims[a]), i, a);
+  return Y;
+}
+void CLinearFullKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  // d K(X[row], X2[k]) / d X[row] = P X2[k]^T, one row per X2 point; scattered to the active columns.
+  const unsigned int d = getInputDim();
+  BOUNDCHECK(row<X.getRows());
+  DIMENSIONMATCH(gX.getRows()==X2.getRows());
+  DIMENSIONMATCH(gX.getCols()==X2.getCols());
+  const CMatrix P = _P();
+  const CMatrix X2a = _gather(X2);
+  if(!addG)
+    for(unsigned int k=0; k<gX.getRows(); k++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, k, c);
+  for(unsigned int k=0; k<X2.getRows(); k++)
+    for(unsigned int j=0; j<d; j++)
+    {
+      double val = 0.0;
+      for(unsigned int b=0; b<d; b++)
+        val += P.getVal(j, b)*X2a.getVal(k, b);
+      gX.addVal(val, k, activeDims[j]);
+    }
+}
+void CLinearFullKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  // d K(x_i, x_i) / d x_i = 2 P x_i, scattered to the active columns.
+  const unsigned int d = getInputDim();
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  const CMatrix P = _P();
+  const CMatrix Xa = _gather(X);
+  if(!addG)
+    for(unsigned int i=0; i<gX.getRows(); i++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, i, c);
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int j=0; j<d; j++)
+    {
+      double val = 0.0;
+      for(unsigned int b=0; b<d; b++)
+        val += 2.0*P.getVal(j, b)*Xa.getVal(i, b);
+      gX.addVal(val, i, activeDims[j]);
+    }
+}
+double CLinearFullKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                       const CMatrix& X2, unsigned int index2) const
+{
+  const unsigned int d = getInputDim();
+  const CMatrix P = _P();
+  double s = 0.0;
+  for(unsigned int a=0; a<d; a++)
+  {
+    double pa = 0.0;
+    for(unsigned int b=0; b<d; b++)
+      pa += P.getVal(a, b)*X2.getVal(index2, activeDims[b]);
+    s += X1.getVal(index1, activeDims[a])*pa;
+  }
+  return s;
+}
+void CLinearFullKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  const unsigned int d = getInputDim();
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==X2.getRows());
+  const CMatrix Xa = _gather(X);
+  const CMatrix X2a = _gather(X2);
+  CMatrix XP(Xa.getRows(), d);
+  XP.gemm(Xa, _P(), 1.0, 0.0, "n", "n");
+  K.gemm(XP, X2a, 1.0, 0.0, "n", "t");
+}
+void CLinearFullKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  MATRIXPROPERTIES(K.isSquare());
+  compute(K, X, X);
+  K.setSymmetric(true);
+}
+void CLinearFullKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  // K(i, 0) = k(X[i], X2[row]).
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==1);
+  const unsigned int d = getInputDim();
+  const CMatrix P = _P();
+  const CMatrix Xa = _gather(X);
+  const CMatrix X2a = _gather(X2);
+  vector<double> pv(d, 0.0);
+  for(unsigned int a=0; a<d; a++)
+    for(unsigned int b=0; b<d; b++)
+      pv[a] += P.getVal(a, b)*X2a.getVal(row, b);
+  for(unsigned int i=0; i<Xa.getRows(); i++)
+  {
+    double s = 0.0;
+    for(unsigned int a=0; a<d; a++)
+      s += Xa.getVal(i, a)*pv[a];
+    K.setVal(s, i, 0);
+  }
+}
+vector<double> CLinearFullKern::_gradVector(const CMatrix& Xfull, const CMatrix& X2full, const CMatrix& cvGrd) const
+{
+  const unsigned int d = getInputDim();
+  const CMatrix X = _gather(Xfull);
+  const CMatrix X2 = _gather(X2full);
+  const unsigned int n = X.getRows(), mm = X2.getRows();
+  DIMENSIONMATCH(cvGrd.getRows()==n);
+  DIMENSIONMATCH(cvGrd.getCols()==mm);
+  // XW = X W and X2W = X2 W (row-major, rank columns).
+  vector<double> XW(n*rank, 0.0), X2W(mm*rank, 0.0);
+  for(unsigned int i=0; i<n; i++)
+    for(unsigned int r=0; r<rank; r++)
+      for(unsigned int j=0; j<d; j++)
+        XW[i*rank+r] += X.getVal(i, j)*W.getVal(j, r);
+  for(unsigned int k=0; k<mm; k++)
+    for(unsigned int r=0; r<rank; r++)
+      for(unsigned int j=0; j<d; j++)
+        X2W[k*rank+r] += X2.getVal(k, j)*W.getVal(j, r);
+  vector<double> g(nParams, 0.0);
+  for(unsigned int i=0; i<n; i++)
+    for(unsigned int k=0; k<mm; k++)
+    {
+      const double c = cvGrd.getVal(i, k);
+      for(unsigned int j=0; j<d; j++)
+      {
+        const double xij = X.getVal(i, j), x2kj = X2.getVal(k, j);
+        g[d*rank + j] += c*xij*x2kj;  // kappa_j
+        for(unsigned int r=0; r<rank; r++)
+          g[j*rank + r] += c*(xij*X2W[k*rank+r] + x2kj*XW[i*rank+r]);  // W_jr
+      }
+    }
+  return g;
+}
+double CLinearFullKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  return _gradVector(X, X2, cvGrd)[index];
+}
+double CLinearFullKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  DIMENSIONMATCH(X.rowsMatch(cvGrd));
+  return _gradVector(X, X, cvGrd)[index];
+}
+void CLinearFullKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows()==1);
+  DIMENSIONMATCH(g.getCols()==nParams);
+  const vector<double> v = _gradVector(X, X2, cvGrd);
+  for(unsigned int i=0; i<nParams; i++)
+    g.setVal(v[i], i);
+  if(regularise)
+    addPriorGrad(g);
+}
+void CLinearFullKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  getGradParams(g, X, X, cvGrd, regularise);
+}
+void CLinearFullKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "rank", rank);
+  writeToStream(out, "numParams", getNumParams());
+  CMatrix par(1, getNumParams());
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CLinearFullKern::readParamsFromStream(istream& in)
+{
+  const unsigned int d = readIntFromStream(in, "inputDim");
+  rank = readIntFromStream(in, "rank");
+  if(rank<1)
+    throw ndlexceptions::StreamFormatError("rank", "LinearFull requires rank >= 1.");
+  setInputDim(d);
+  unsigned int nPars = readIntFromStream(in, "numParams");
+  if(nPars!=getNumParams())
+    throw ndlexceptions::StreamFormatError("numParams", "Listed number of parameters does not match computed number of parameters.");
+  CMatrix par(1, nPars);
+  par.fromStream(in);
+  setParams(par);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
+// CIP-004A Phase 2: GPy spectral periodic kernels (GPy periodic.py).
+// Value path (K, Kdiag), analytic parameter gradients (port of GPy's update_gradients_full) and
+// input gradients (an addition over GPy). Checked by finite differences in testGpyPhase2Kern and
+// against GPy in python/tests/test_cip004a_phase2_gpy_parity.py.
+// ---------------------------------------------------------------------------
+namespace {
+
+// Dense row-major matrix for the periodic spectral algebra.
+struct PDense
+{
+  unsigned int rows, cols;
+  std::vector<double> v;
+  PDense(unsigned int r, unsigned int c) : rows(r), cols(c), v(static_cast<size_t>(r) * c, 0.0) {}
+  double& at(unsigned int i, unsigned int j) { return v[static_cast<size_t>(i) * cols + j]; }
+  double at(unsigned int i, unsigned int j) const { return v[static_cast<size_t>(i) * cols + j]; }
+};
+
+// A (n x k) * B (k x m)
+PDense pdMul(const PDense& A, const PDense& B)
+{
+  PDense C(A.rows, B.cols);
+  for(unsigned int i = 0; i < A.rows; i++)
+    for(unsigned int p = 0; p < A.cols; p++)
+      for(unsigned int j = 0; j < B.cols; j++)
+        C.at(i, j) += A.at(i, p) * B.at(p, j);
+  return C;
+}
+
+// A (n x k) * B^T with B (m x k)
+PDense pdMulT(const PDense& A, const PDense& B)
+{
+  PDense C(A.rows, B.rows);
+  for(unsigned int i = 0; i < A.rows; i++)
+    for(unsigned int j = 0; j < B.rows; j++)
+    {
+      double s = 0.0;
+      for(unsigned int p = 0; p < A.cols; p++)
+        s += A.at(i, p) * B.at(j, p);
+      C.at(i, j) = s;
+    }
+  return C;
+}
+
+// GPy _cos_factorization: sum_j amp_kj cos(phase_kj) + i sum_j amp_kj sin(phase_kj) = r_k exp(i psi_k).
+// psi = atan2(r2, r1) agrees with GPy's arctan form modulo 2 pi, which leaves every cos/sin of psi unchanged.
+void cosFactor(const PDense& amp, const PDense& phase, vector<double>& r, vector<double>& psi)
+{
+  r.assign(amp.rows, 0.0);
+  psi.assign(amp.rows, 0.0);
+  for(unsigned int k = 0; k < amp.rows; k++)
+  {
+    double r1 = 0.0, r2 = 0.0;
+    for(unsigned int j = 0; j < amp.cols; j++)
+    {
+      r1 += amp.at(k, j) * cos(phase.at(k, j));
+      r2 += amp.at(k, j) * sin(phase.at(k, j));
+    }
+    r[k] = sqrt(r1 * r1 + r2 * r2);
+    psi[k] = atan2(r2, r1);
+  }
+}
+
+// GPy _int_computation: G_kl = r1_k r2_l / 2 * I_kl, where I_kl is the integral over [lower, upper]
+// of cos(om1_k x + ph1_k) cos(om2_l x + ph2_l) (sum/difference split), falling back to the
+// alternative closed form where the general formula is NaN (equal frequencies).
+PDense intComp(const vector<double>& r1, const vector<double>& om1, const vector<double>& ph1,
+               const vector<double>& r2, const vector<double>& om2, const vector<double>& ph2,
+               double lower, double upper)
+{
+  PDense G(static_cast<unsigned int>(r1.size()), static_cast<unsigned int>(r2.size()));
+  for(size_t i = 0; i < r1.size(); i++)
+    for(size_t j = 0; j < r2.size(); j++)
+    {
+      const double sp = om1[i] + om2[j];
+      const double sm = om1[i] - om2[j];
+      const double pp = ph1[i] + ph2[j];
+      const double pm = ph1[i] - ph2[j];
+      const double plusPart = 1.0 / sp * (sin(sp * upper + pp) - sin(sp * lower + pp));
+      const double minusPart = 1.0 / sm * (sin(sm * upper + pm) - sin(sm * lower + pm));
+      const double gint1 = plusPart + minusPart;
+      const double gint2 = plusPart + cos(pm) * (upper - lower);
+      const double gint = std::isnan(gint1) ? gint2 : gint1;
+      G.at(static_cast<unsigned int>(i), static_cast<unsigned int>(j)) = r1[i] * r2[j] / 2.0 * gint;
+    }
+  return G;
+}
+
+// GPy IPPprim and IPPint (integration-by-parts terms of dGint/dperiod), with the GPy fallbacks:
+// IPPprim uses the second form when the first is NaN or inf; IPPint uses the second when the first is NaN.
+void ippTerms(const vector<double>& om, const vector<double>& ph,
+              const vector<double>& om1, const vector<double>& ph1,
+              double lower, double upper, PDense& prim, PDense& integ)
+{
+  prim = PDense(static_cast<unsigned int>(om.size()), static_cast<unsigned int>(om1.size()));
+  integ = prim;
+  for(size_t i = 0; i < om.size(); i++)
+    for(size_t j = 0; j < om1.size(); j++)
+    {
+      const double sp = om[i] + om1[j];
+      const double sm = om[i] - om1[j];
+      const double pp = ph[i] + ph1[j];
+      const double pm = ph[i] - ph1[j];
+      const double isp = 1.0 / sp;
+      const double ism = 1.0 / sm;
+      const double isp2 = 1.0 / (sp * sp);
+      const double ism2 = 1.0 / (sm * sm);
+      const unsigned int ii = static_cast<unsigned int>(i), jj = static_cast<unsigned int>(j);
+
+      double p1 = upper * (isp * cos(sp * upper + pp - 0.5 * M_PI) + ism * cos(sm * upper + pm - 0.5 * M_PI));
+      p1 -= lower * (isp * cos(sp * lower + pp - 0.5 * M_PI) + ism * cos(sm * lower + pm - 0.5 * M_PI));
+      double p2 = upper * (isp * cos(sp * upper + pp - 0.5 * M_PI) + upper * cos(pm));
+      p2 -= lower * (isp * cos(sp * lower + pp - 0.5 * M_PI) + lower * cos(pm));
+      prim.at(ii, jj) = std::isfinite(p1) ? p1 : p2;
+
+      double i1 = isp2 * cos(sp * upper + pp - M_PI) + ism2 * cos(sm * upper + pm - M_PI);
+      i1 -= isp2 * cos(sp * lower + pp - M_PI) + ism2 * cos(sm * lower + pm - M_PI);
+      double i2 = isp2 * cos(sp * upper + pp - M_PI) + 0.5 * upper * upper * cos(pm);
+      i2 -= isp2 * cos(sp * lower + pp - M_PI) + 0.5 * lower * lower * cos(pm);
+      integ.at(ii, jj) = std::isnan(i1) ? i2 : i1;
+    }
+}
+
+// Basis derivatives at the lower limit: row m holds F^(m)_k(lower) = omega_k^m cos(omega_k lower + phi_k + m pi/2).
+vector<vector<double>> lowerDerivs(const vector<double>& om, const vector<double>& ph, double lower, unsigned int M)
+{
+  vector<vector<double>> F(M, vector<double>(om.size()));
+  for(unsigned int m = 0; m < M; m++)
+    for(size_t k = 0; k < om.size(); k++)
+      F[m][k] = pow(om[k], m) * cos(om[k] * lower + ph[k] + 0.5 * M_PI * m);
+  return F;
+}
+
+// d/dperiod of F^(m)_k(lower). With omega = 2 pi n / period and theta = omega lower + phi + m pi/2:
+// d/dperiod [omega^m cos theta] = -(m omega^m / period) cos theta + (lower omega^(m+1) / period) sin theta.
+vector<vector<double>> lowerDerivsDPeriod(const vector<double>& om, const vector<double>& ph, double lower,
+                                          double period, unsigned int M)
+{
+  vector<vector<double>> dF(M, vector<double>(om.size()));
+  for(unsigned int m = 0; m < M; m++)
+    for(size_t k = 0; k < om.size(); k++)
+    {
+      const double theta = om[k] * lower + ph[k] + 0.5 * M_PI * m;
+      dF[m][k] = -(m * pow(om[k], m) / period) * cos(theta)
+                 + (lower * pow(om[k], m + 1) / period) * sin(theta);
+    }
+  return dF;
+}
+
+}  // namespace
+
+// Shared machinery. The Gram matrix and its derivatives are built from the family hooks; the
+// spectral integrals are the GPy _int_computation / IPP forms applied to the J-term factorisation.
+CPeriodicSpectralKern::CPeriodicSpectralKern(unsigned int inDim, unsigned int nFreqIn, double lowerIn,
+                                             double upperIn, const char* family)
+  : CKern(), nFreq(nFreqIn), lower(lowerIn), upper(upperIn), variance(1.0), lengthscale(1.0), period(2.0*M_PI)
+{
+  const std::string name(family);
+  if(inDim != 1)
+    throw ndlexceptions::Error(name + " is defined for input_dim == 1 (GPy).");
+  if(nFreq < 1)
+    throw ndlexceptions::Error(name + " requires n_freq >= 1.");
+  if(!(upper > lower))
+    throw ndlexceptions::Error(name + " requires upper > lower.");
+}
+CPeriodicSpectralKern::CPeriodicSpectralKern(const CPeriodicSpectralKern& kern)
+  : CKern(kern), nFreq(kern.nFreq), lower(kern.lower), upper(kern.upper),
+    variance(kern.variance), lengthscale(kern.lengthscale), period(kern.period),
+    basisOmega(kern.basisOmega), basisPhase(kern.basisPhase), Ginv(kern.Ginv)
+{
+  // CKern's copy does not carry the transforms; restore the three positive transforms.
+  clearTransforms();
+  addTransform(CTransform::defaultPositive(), 0);
+  addTransform(CTransform::defaultPositive(), 1);
+  addTransform(CTransform::defaultPositive(), 2);
+}
+CPeriodicSpectralKern::~CPeriodicSpectralKern()
+{
+}
+void CPeriodicSpectralKern::_initSpectral(const std::string& type, const std::string& name)
+{
+  nParams = 3;
+  setType(type);
+  setName(name);
+  setStationary(false);
+  paramNames.clear();
+  clearTransforms();
+  setParamName("variance", 0);
+  setParamName("lengthscale", 1);
+  setParamName("period", 2);
+  addTransform(CTransform::defaultPositive(), 0);
+  addTransform(CTransform::defaultPositive(), 1);
+  addTransform(CTransform::defaultPositive(), 2);
+  _updateGram();
+}
+void CPeriodicSpectralKern::_updateGram()
+{
+  const unsigned int nB = 2*nFreq;
+  basisOmega.assign(nB, 0.0);
+  basisPhase.assign(nB, 0.0);
+  for(unsigned int k = 0; k < nB; k++)
+  {
+    // Frequency index m = floor(k/2)+1, cos/sin pair per frequency (GPy basis_omega / basis_phi).
+    const unsigned int m = k/2 + 1;
+    basisOmega[k] = 2.0*M_PI*static_cast<double>(m)/period;
+    basisPhase[k] = (k%2 == 0) ? -0.5*M_PI : 0.0;
+  }
+  const unsigned int J = _gramColumns();
+  PDense amp(nB, J), phase(nB, J);
+  for(unsigned int k = 0; k < nB; k++)
+    for(unsigned int j = 0; j < J; j++)
+    {
+      amp.at(k, j) = _coef(lengthscale, j) * pow(basisOmega[k], j);
+      phase.at(k, j) = basisPhase[k] + 0.5 * M_PI * j;
+    }
+  vector<double> r, psi;
+  cosFactor(amp, phase, r, psi);
+  PDense Gint = intComp(r, basisOmega, psi, r, basisOmega, psi, lower, upper);
+  const unsigned int M = _boundaryOrders();
+  vector<vector<double>> F = lowerDerivs(basisOmega, basisPhase, lower, M);
+  CMatrix G(nB, nB);
+  for(unsigned int k = 0; k < nB; k++)
+    for(unsigned int l = 0; l < nB; l++)
+    {
+      double bnd = 0.0;
+      for(unsigned int m = 0; m < M; m++)
+        for(unsigned int n = 0; n < M; n++)
+          bnd += _boundaryWeight(lengthscale, m, n) * F[m][k] * F[n][l];
+      G.setVal((_gramScale(lengthscale) * Gint.at(k, l) + bnd) / variance, k, l);
+    }
+  Ginv = inv(G);
+}
+// dG/dtheta for theta = lengthscale (index 1) or period (index 2), including the 1/variance factor,
+// so that dK = F (-Ginv dG Ginv) F2^T plus, for the period, the basis-derivative terms.
+void CPeriodicSpectralKern::_gramDerivative(unsigned int index, CMatrix& dGOut) const
+{
+  const unsigned int nB = 2*nFreq;
+  const unsigned int J = _gramColumns();
+  const unsigned int M = _boundaryOrders();
+  const vector<double>& om = basisOmega;
+  const vector<double>& ph = basisPhase;
+  const double ell = lengthscale;
+
+  PDense amp(nB, J), phase(nB, J);
+  for(unsigned int k = 0; k < nB; k++)
+    for(unsigned int j = 0; j < J; j++)
+    {
+      amp.at(k, j) = _coef(ell, j) * pow(om[k], j);
+      phase.at(k, j) = ph[k] + 0.5 * M_PI * j;
+    }
+  vector<double> r, psi;
+  cosFactor(amp, phase, r, psi);
+  PDense Gint = intComp(r, om, psi, r, om, psi, lower, upper);
+  vector<vector<double>> F = lowerDerivs(om, ph, lower, M);
+
+  PDense dG(nB, nB);
+  if(index == 1)
+  {
+    // d amp_j / d lengthscale = dcoef_j(lengthscale) omega^j, with the same phases.
+    PDense damp(nB, J);
+    for(unsigned int k = 0; k < nB; k++)
+      for(unsigned int j = 0; j < J; j++)
+        damp.at(k, j) = _dcoef(ell, j) * pow(om[k], j);
+    vector<double> r1, psi1;
+    cosFactor(damp, phase, r1, psi1);
+    PDense T = intComp(r1, om, psi1, r, om, psi, lower, upper);
+    for(unsigned int k = 0; k < nB; k++)
+      for(unsigned int l = 0; l < nB; l++)
+      {
+        const double dGintLen = T.at(k, l) + T.at(l, k);
+        double bnd = 0.0;
+        for(unsigned int m = 0; m < M; m++)
+          for(unsigned int n = 0; n < M; n++)
+            bnd += _dBoundaryWeight(ell, m, n) * F[m][k] * F[n][l];
+        dG.at(k, l) = (_dGramScale(ell) * Gint.at(k, l) + _gramScale(ell) * dGintLen + bnd) / variance;
+      }
+  }
+  else
+  {
+    // Period: d amp_j / d period = -coef_j omega^(j+1) / period with phases phi + (j+1) pi/2 (first
+    // factor), and -j coef_j omega^j / period with phases phi + j pi/2 for j >= 1 (second factor).
+    PDense dAmp(nB, J), dPhase(nB, J);
+    for(unsigned int k = 0; k < nB; k++)
+      for(unsigned int j = 0; j < J; j++)
+      {
+        dAmp.at(k, j) = -_coef(ell, j) * pow(om[k], j + 1) / period;
+        dPhase.at(k, j) = ph[k] + 0.5 * M_PI * (j + 1);
+      }
+    vector<double> rP, psiP;
+    cosFactor(dAmp, dPhase, rP, psiP);
+    PDense prim(nB, nB), integ(nB, nB);
+    ippTerms(om, psi, om, psiP, lower, upper, prim, integ);
+    PDense Ssum(nB, nB);
+    for(unsigned int k = 0; k < nB; k++)
+      for(unsigned int l = 0; l < nB; l++)
+        Ssum.at(k, l) = r[k] * rP[l] / 2.0 * (prim.at(k, l) - integ.at(k, l));
+    if(J > 1)
+    {
+      PDense dAmp2(nB, J - 1), dPhase2(nB, J - 1);
+      for(unsigned int k = 0; k < nB; k++)
+        for(unsigned int j = 1; j < J; j++)
+        {
+          dAmp2.at(k, j - 1) = -static_cast<double>(j) * _coef(ell, j) * pow(om[k], j) / period;
+          dPhase2.at(k, j - 1) = ph[k] + 0.5 * M_PI * j;
+        }
+      vector<double> r2, psi2;
+      cosFactor(dAmp2, dPhase2, r2, psi2);
+      PDense T = intComp(r2, om, psi2, r, om, psi, lower, upper);
+      for(unsigned int k = 0; k < nB; k++)
+        for(unsigned int l = 0; l < nB; l++)
+          Ssum.at(k, l) += T.at(k, l);
+    }
+    vector<vector<double>> dF = lowerDerivsDPeriod(om, ph, lower, period, M);
+    for(unsigned int k = 0; k < nB; k++)
+      for(unsigned int l = 0; l < nB; l++)
+      {
+        const double dGintPer = Ssum.at(k, l) + Ssum.at(l, k);
+        double bnd = 0.0;
+        for(unsigned int m = 0; m < M; m++)
+          for(unsigned int n = 0; n < M; n++)
+            bnd += _boundaryWeight(ell, m, n) * (dF[m][k] * F[n][l] + F[m][k] * dF[n][l]);
+        dG.at(k, l) = (_gramScale(ell) * dGintPer + bnd) / variance;
+      }
+  }
+  for(unsigned int k = 0; k < nB; k++)
+    for(unsigned int l = 0; l < nB; l++)
+      dGOut.setVal(dG.at(k, l), k, l);
+}
+double CPeriodicSpectralKern::getVariance() const
+{
+  return variance;
+}
+void CPeriodicSpectralKern::setVariance(double val)
+{
+  setParam(val, 0);
+}
+void CPeriodicSpectralKern::setInitParam()
+{
+  variance = 1.0;
+  lengthscale = 1.0;
+  period = 2.0*M_PI;
+  _updateGram();
+}
+void CPeriodicSpectralKern::setParam(double val, unsigned int paramNum)
+{
+  if(paramNum > 2)
+    throw ndlexceptions::Error("Periodic kernel: parameter index out of range.");
+  if(!(val > 0.0))
+    throw ndlexceptions::Error("Periodic kernel parameters must be positive.");
+  switch(paramNum)
+  {
+    case 0: variance = val; break;
+    case 1: lengthscale = val; break;
+    default: period = val; break;
+  }
+  _updateGram();
+}
+double CPeriodicSpectralKern::getParam(unsigned int paramNum) const
+{
+  switch(paramNum)
+  {
+    case 0: return variance;
+    case 1: return lengthscale;
+    case 2: return period;
+    default: throw ndlexceptions::Error("Periodic kernel: parameter index out of range.");
+  }
+}
+double CPeriodicSpectralKern::_input(const CMatrix& X, unsigned int row) const
+{
+  if(activeDims.size() != 1)
+    throw ndlexceptions::Error("Periodic kernel: expects exactly one active dimension.");
+  const unsigned int col = activeDims[0];
+  if(col >= X.getCols())
+    throw ndlexceptions::Error("Periodic kernel: input column out of range of X.");
+  return X.getVal(row, col);
+}
+void CPeriodicSpectralKern::_basisRow(double x, std::vector<double>& F) const
+{
+  const unsigned int nB = 2*nFreq;
+  F.resize(nB);
+  for(unsigned int k=0; k<nB; k++)
+    F[k] = cos(basisOmega[k]*x + basisPhase[k]);
+}
+double CPeriodicSpectralKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                             const CMatrix& X2, unsigned int index2) const
+{
+  std::vector<double> F1, F2;
+  _basisRow(_input(X1, index1), F1);
+  _basisRow(_input(X2, index2), F2);
+  const unsigned int nB = 2*nFreq;
+  double s = 0.0;
+  for(unsigned int p=0; p<nB; p++)
+    for(unsigned int q=0; q<nB; q++)
+      s += F1[p]*Ginv.getVal(p, q)*F2[q];
+  return s;
+}
+double CPeriodicSpectralKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  return computeElement(X, index, X, index);
+}
+void CPeriodicSpectralKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  DIMENSIONMATCH(K.getRows()==X.getRows());
+  DIMENSIONMATCH(K.getCols()==X2.getRows());
+  const unsigned int nB = 2*nFreq;
+  std::vector<double> F;
+  // A = F(X) Ginv, one row per point of X; K = A F(X2)^T.
+  CMatrix A(X.getRows(), nB);
+  for(unsigned int i=0; i<X.getRows(); i++)
+  {
+    _basisRow(_input(X, i), F);
+    for(unsigned int q=0; q<nB; q++)
+    {
+      double s = 0.0;
+      for(unsigned int p=0; p<nB; p++)
+        s += F[p]*Ginv.getVal(p, q);
+      A.setVal(s, i, q);
+    }
+  }
+  for(unsigned int j=0; j<X2.getRows(); j++)
+  {
+    _basisRow(_input(X2, j), F);
+    for(unsigned int i=0; i<X.getRows(); i++)
+    {
+      double s = 0.0;
+      for(unsigned int q=0; q<nB; q++)
+        s += A.getVal(i, q)*F[q];
+      K.setVal(s, i, j);
+    }
+  }
+}
+void CPeriodicSpectralKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  compute(K, X, X);
+  K.setSymmetric(true);
+}
+// Input gradients (CIP-004A Phase 2). K(x, x') = F(x) Ginv F(x')^T with F_p(x) = cos(omega_p x + phi_p),
+// so dF_p/dx = -omega_p sin(omega_p x + phi_p). Only the active input column enters the kernel, so the
+// gradient is zero in every other column. GPy 1.16rc2 defines no input gradient for periodic kernels;
+// this is an addition, checked against finite differences in testGpyPhase2Kern.
+void CPeriodicSpectralKern::getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG) const
+{
+  DIMENSIONMATCH(g.getRows() == X2.getRows());
+  DIMENSIONMATCH(g.getCols() == X2.getCols());
+  DIMENSIONMATCH(X.getCols() == X2.getCols());
+  BOUNDCHECK(pointNo < X.getRows());
+  const unsigned int nB = 2*nFreq;
+  const double x = _input(X, pointNo);
+  const unsigned int col = activeDims[0];
+
+  // dK(x, x2_k)/dx = sum_pq dF_p(x) Ginv_pq F_q(x2_k) = sum_q dFG_q F_q(x2_k), with dFG = dF^T Ginv.
+  vector<double> dF(nB), dFG(nB, 0.0), F2(nB);
+  for(unsigned int p = 0; p < nB; p++)
+    dF[p] = -basisOmega[p] * sin(basisOmega[p] * x + basisPhase[p]);
+  for(unsigned int q = 0; q < nB; q++)
+    for(unsigned int p = 0; p < nB; p++)
+      dFG[q] += dF[p] * Ginv.getVal(p, q);
+
+  for(unsigned int k = 0; k < X2.getRows(); k++)
+  {
+    _basisRow(_input(X2, k), F2);
+    double val = 0.0;
+    for(unsigned int q = 0; q < nB; q++)
+      val += dFG[q] * F2[q];
+    for(unsigned int j = 0; j < X2.getCols(); j++)
+    {
+      const double v = (j == col) ? val : 0.0;
+      if(addG)
+        g.addVal(v, k, j);
+      else
+        g.setVal(v, k, j);
+    }
+  }
+}
+void CPeriodicSpectralKern::getDiagGradX(CMatrix& g, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(g.dimensionsMatch(X));
+  if(!addG)
+    g.zeros();
+  const unsigned int nB = 2*nFreq;
+  vector<double> dF(nB), F(nB);
+  for(unsigned int i = 0; i < X.getRows(); i++)
+  {
+    const double x = _input(X, i);  // validates activeDims before it is read below
+    _basisRow(x, F);
+    for(unsigned int p = 0; p < nB; p++)
+      dF[p] = -basisOmega[p] * sin(basisOmega[p] * x + basisPhase[p]);
+    // d/dx [F(x) Ginv F(x)^T] = dF Ginv F^T + F Ginv dF^T.
+    double val = 0.0;
+    for(unsigned int p = 0; p < nB; p++)
+      for(unsigned int q = 0; q < nB; q++)
+        val += dF[p] * Ginv.getVal(p, q) * F[q] + F[p] * Ginv.getVal(p, q) * dF[q];
+    g.addVal(val, i, activeDims[0]);
+  }
+}
+double CPeriodicSpectralKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& covGrad) const
+{
+  if(index > 2)
+    throw ndlexceptions::Error("Periodic kernel: parameter index out of range.");
+  DIMENSIONMATCH(covGrad.getRows()==X.getRows());
+  DIMENSIONMATCH(covGrad.getCols()==X2.getRows());
+  const unsigned int nB = 2*nFreq;
+  const unsigned int n = X.getRows(), m = X2.getRows();
+
+  // Basis matrices F(X), F(X2) and, for the period, their derivatives with respect to period:
+  // d/dperiod cos(omega x + phi) = (x omega / period) sin(omega x + phi).
+  PDense F(n, nB), F2(m, nB), dF(n, nB), dF2(m, nB);
+  for(unsigned int i = 0; i < n; i++)
+  {
+    const double x = _input(X, i);
+    for(unsigned int k = 0; k < nB; k++)
+    {
+      F.at(i, k) = cos(basisOmega[k] * x + basisPhase[k]);
+      if(index == 2)
+        dF.at(i, k) = x * basisOmega[k] / period * sin(basisOmega[k] * x + basisPhase[k]);
+    }
+  }
+  for(unsigned int j = 0; j < m; j++)
+  {
+    const double x = _input(X2, j);
+    for(unsigned int k = 0; k < nB; k++)
+    {
+      F2.at(j, k) = cos(basisOmega[k] * x + basisPhase[k]);
+      if(index == 2)
+        dF2.at(j, k) = x * basisOmega[k] / period * sin(basisOmega[k] * x + basisPhase[k]);
+    }
+  }
+
+  PDense Gi(nB, nB);
+  for(unsigned int p = 0; p < nB; p++)
+    for(unsigned int q = 0; q < nB; q++)
+      Gi.at(p, q) = Ginv.getVal(p, q);
+
+  // dK = F M F2^T with M = d(Ginv)/dtheta.
+  PDense M(nB, nB);
+  if(index == 0)
+  {
+    // G is proportional to 1/variance, so dGinv/dvariance = Ginv / variance.
+    for(unsigned int p = 0; p < nB; p++)
+      for(unsigned int q = 0; q < nB; q++)
+        M.at(p, q) = Gi.at(p, q) / variance;
+  }
+  else
+  {
+    CMatrix dGm(nB, nB);
+    _gramDerivative(index, dGm);
+    PDense dG(nB, nB);
+    for(unsigned int p = 0; p < nB; p++)
+      for(unsigned int q = 0; q < nB; q++)
+        dG.at(p, q) = dGm.getVal(p, q);
+    M = pdMul(pdMul(Gi, dG), Gi);
+    for(unsigned int p = 0; p < nB; p++)
+      for(unsigned int q = 0; q < nB; q++)
+        M.at(p, q) = -M.at(p, q);
+  }
+  PDense dK = pdMulT(pdMul(F, M), F2);
+  if(index == 2)
+  {
+    PDense extra1 = pdMulT(pdMul(dF, Gi), F2);
+    PDense extra2 = pdMulT(pdMul(F, Gi), dF2);
+    for(unsigned int i = 0; i < n; i++)
+      for(unsigned int j = 0; j < m; j++)
+        dK.at(i, j) += extra1.at(i, j) + extra2.at(i, j);
+  }
+
+  double g = 0.0;
+  for(unsigned int i = 0; i < n; i++)
+    for(unsigned int j = 0; j < m; j++)
+      g += covGrad.getVal(i, j) * dK.at(i, j);
+  return g;
+}
+double CPeriodicSpectralKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& covGrad) const
+{
+  return getGradParam(index, X, X, covGrad);
+}
+void CPeriodicSpectralKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "numParams", getNumParams());
+  CMatrix par(1, getNumParams());
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "nFreq", nFreq);
+  writeToStream(out, "lower", lower);
+  writeToStream(out, "upper", upper);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CPeriodicSpectralKern::readParamsFromStream(istream& in)
+{
+  setInputDim(readIntFromStream(in, "inputDim"));
+  unsigned int nPars = readIntFromStream(in, "numParams");
+  if(nPars != 3)
+    throw ndlexceptions::StreamFormatError("numParams", "Periodic spectral kernels have 3 parameters.");
+  CMatrix par(1, nPars);
+  par.fromStream(in);
+  nFreq = readIntFromStream(in, "nFreq");
+  lower = readDoubleFromStream(in, "lower");
+  upper = readDoubleFromStream(in, "upper");
+  if(nFreq < 1 || !(upper > lower))
+    throw ndlexceptions::StreamFormatError("nFreq", "Periodic spectral kernels require n_freq >= 1 and upper > lower.");
+  _updateGram();
+  setParams(par);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
+// PeriodicExponential (GPy): factor terms (1/lengthscale, 1) times omega^j; Gram scale lengthscale/2;
+// one boundary term b_0 = 1.
+CPeriodicExpKern::CPeriodicExpKern()
+  : CPeriodicSpectralKern(1, 10, 0.0, 4.0*M_PI, "PeriodicExponential")
+{
+  _initSpectral("periodicexp", "PeriodicExponential");
+  setInputDim(1);
+}
+CPeriodicExpKern::CPeriodicExpKern(unsigned int inDim, unsigned int nFreqIn, double lowerIn, double upperIn)
+  : CPeriodicSpectralKern(inDim, nFreqIn, lowerIn, upperIn, "PeriodicExponential")
+{
+  _initSpectral("periodicexp", "PeriodicExponential");
+  setInputDim(inDim);
+}
+CPeriodicExpKern::CPeriodicExpKern(const CPeriodicExpKern& kern)
+  : CPeriodicSpectralKern(kern)
+{
+}
+CPeriodicExpKern::~CPeriodicExpKern()
+{
+}
+unsigned int CPeriodicExpKern::_gramColumns() const
+{
+  return 2;
+}
+double CPeriodicExpKern::_coef(double ell, unsigned int j) const
+{
+  return (j == 0) ? 1.0/ell : 1.0;
+}
+double CPeriodicExpKern::_dcoef(double ell, unsigned int j) const
+{
+  return (j == 0) ? -1.0/(ell*ell) : 0.0;
+}
+double CPeriodicExpKern::_gramScale(double ell) const
+{
+  return ell/2.0;
+}
+double CPeriodicExpKern::_dGramScale(double ell) const
+{
+  return 0.5;
+}
+unsigned int CPeriodicExpKern::_boundaryOrders() const
+{
+  return 1;
+}
+double CPeriodicExpKern::_boundaryWeight(double ell, unsigned int m, unsigned int n) const
+{
+  return (m == 0 && n == 0) ? 1.0 : 0.0;
+}
+double CPeriodicExpKern::_dBoundaryWeight(double ell, unsigned int m, unsigned int n) const
+{
+  return 0.0;
+}
+
+// PeriodicMatern32 (GPy): coefficients (3/l^2, 2 sqrt(3)/l, 1) times omega^j; Gram scale l^3/(12 sqrt 3);
+// boundary terms b_0 = 1 and b_1 = l^2/3 on the first basis derivative at the lower limit.
+CPeriodicMatern32Kern::CPeriodicMatern32Kern()
+  : CPeriodicSpectralKern(1, 10, 0.0, 4.0*M_PI, "PeriodicMatern32")
+{
+  _initSpectral("periodicmatern32", "PeriodicMatern32");
+  setInputDim(1);
+}
+CPeriodicMatern32Kern::CPeriodicMatern32Kern(unsigned int inDim, unsigned int nFreqIn, double lowerIn, double upperIn)
+  : CPeriodicSpectralKern(inDim, nFreqIn, lowerIn, upperIn, "PeriodicMatern32")
+{
+  _initSpectral("periodicmatern32", "PeriodicMatern32");
+  setInputDim(inDim);
+}
+CPeriodicMatern32Kern::CPeriodicMatern32Kern(const CPeriodicMatern32Kern& kern)
+  : CPeriodicSpectralKern(kern)
+{
+}
+CPeriodicMatern32Kern::~CPeriodicMatern32Kern()
+{
+}
+unsigned int CPeriodicMatern32Kern::_gramColumns() const
+{
+  return 3;
+}
+double CPeriodicMatern32Kern::_coef(double ell, unsigned int j) const
+{
+  switch(j)
+  {
+    case 0: return 3.0/(ell*ell);
+    case 1: return 2.0*sqrt(3.0)/ell;
+    default: return 1.0;
+  }
+}
+double CPeriodicMatern32Kern::_dcoef(double ell, unsigned int j) const
+{
+  switch(j)
+  {
+    case 0: return -6.0/(ell*ell*ell);
+    case 1: return -2.0*sqrt(3.0)/(ell*ell);
+    default: return 0.0;
+  }
+}
+double CPeriodicMatern32Kern::_gramScale(double ell) const
+{
+  return ell*ell*ell/(12.0*sqrt(3.0));
+}
+double CPeriodicMatern32Kern::_dGramScale(double ell) const
+{
+  return ell*ell/(4.0*sqrt(3.0));
+}
+unsigned int CPeriodicMatern32Kern::_boundaryOrders() const
+{
+  return 2;
+}
+double CPeriodicMatern32Kern::_boundaryWeight(double ell, unsigned int m, unsigned int n) const
+{
+  if(m != n)
+    return 0.0;
+  return (m == 0) ? 1.0 : ell*ell/3.0;
+}
+double CPeriodicMatern32Kern::_dBoundaryWeight(double ell, unsigned int m, unsigned int n) const
+{
+  if(m != n)
+    return 0.0;
+  return (m == 0) ? 0.0 : 2.0*ell/3.0;
+}
+
+// PeriodicMatern52 (GPy): coefficients (5 sqrt5/l^3, 15/l^2, 3 sqrt5/l, 1) times omega^j, Gram scale
+// 3 l^5 / (400 sqrt5), and the boundary weights of GPy's Gram_matrix: B_00 = 9/8, B_11 = 3 l^2/5,
+// B_22 = 9 l^4/200, B_02 = B_20 = 3 l^2/40 (the cross pair pairs F_0 with the second derivative F_2).
+CPeriodicMatern52Kern::CPeriodicMatern52Kern()
+  : CPeriodicSpectralKern(1, 10, 0.0, 4.0*M_PI, "PeriodicMatern52")
+{
+  _initSpectral("periodicmatern52", "PeriodicMatern52");
+  setInputDim(1);
+}
+CPeriodicMatern52Kern::CPeriodicMatern52Kern(unsigned int inDim, unsigned int nFreqIn, double lowerIn, double upperIn)
+  : CPeriodicSpectralKern(inDim, nFreqIn, lowerIn, upperIn, "PeriodicMatern52")
+{
+  _initSpectral("periodicmatern52", "PeriodicMatern52");
+  setInputDim(inDim);
+}
+CPeriodicMatern52Kern::CPeriodicMatern52Kern(const CPeriodicMatern52Kern& kern)
+  : CPeriodicSpectralKern(kern)
+{
+}
+CPeriodicMatern52Kern::~CPeriodicMatern52Kern()
+{
+}
+unsigned int CPeriodicMatern52Kern::_gramColumns() const
+{
+  return 4;
+}
+double CPeriodicMatern52Kern::_coef(double ell, unsigned int j) const
+{
+  switch(j)
+  {
+    case 0: return 5.0*sqrt(5.0)/(ell*ell*ell);
+    case 1: return 15.0/(ell*ell);
+    case 2: return 3.0*sqrt(5.0)/ell;
+    default: return 1.0;
+  }
+}
+double CPeriodicMatern52Kern::_dcoef(double ell, unsigned int j) const
+{
+  switch(j)
+  {
+    case 0: return -15.0*sqrt(5.0)/(ell*ell*ell*ell);
+    case 1: return -30.0/(ell*ell*ell);
+    case 2: return -3.0*sqrt(5.0)/(ell*ell);
+    default: return 0.0;
+  }
+}
+double CPeriodicMatern52Kern::_gramScale(double ell) const
+{
+  return 3.0*ell*ell*ell*ell*ell/(400.0*sqrt(5.0));
+}
+double CPeriodicMatern52Kern::_dGramScale(double ell) const
+{
+  return 15.0*ell*ell*ell*ell/(400.0*sqrt(5.0));
+}
+unsigned int CPeriodicMatern52Kern::_boundaryOrders() const
+{
+  return 3;
+}
+double CPeriodicMatern52Kern::_boundaryWeight(double ell, unsigned int m, unsigned int n) const
+{
+  if(m == 0 && n == 0)
+    return 9.0/8.0;
+  if(m == 1 && n == 1)
+    return 3.0*ell*ell/5.0;
+  if(m == 2 && n == 2)
+    return 9.0*ell*ell*ell*ell/200.0;
+  if((m == 0 && n == 2) || (m == 2 && n == 0))
+    return 3.0*ell*ell/40.0;
+  return 0.0;
+}
+double CPeriodicMatern52Kern::_dBoundaryWeight(double ell, unsigned int m, unsigned int n) const
+{
+  if(m == 1 && n == 1)
+    return 6.0*ell/5.0;
+  if(m == 2 && n == 2)
+    return 9.0*ell*ell*ell/50.0;
+  if((m == 0 && n == 2) || (m == 2 && n == 0))
+    return 3.0*ell/20.0;
+  return 0.0;
+}
+
 CTensorKern* createIcmKern(const CKern& spatial, unsigned int numOutputs, unsigned int rank)
 {
   unsigned int q = spatial.getInputDim();
@@ -10447,6 +12109,22 @@ CKern* readKernFromStream(istream& in)
     pkern = new CTensorKern();
   else if(type=="conv")
     pkern = new CConvKern();
+  else if(type=="wienervelocity")
+    pkern = new CWienerVelocityKern();
+  else if(type=="fixed")
+    pkern = new CFixedKern();
+  else if(type=="precomputed")
+    pkern = new CPrecomputedKern();
+  else if(type=="whitehetero")
+    pkern = new CWhiteHeteroscedasticKern();
+  else if(type=="periodicexp")
+    pkern = new CPeriodicExpKern();
+  else if(type=="periodicmatern32")
+    pkern = new CPeriodicMatern32Kern();
+  else if(type=="periodicmatern52")
+    pkern = new CPeriodicMatern52Kern();
+  else if(type=="linfull")
+    pkern = new CLinearFullKern();
   else
     throw ndlexceptions::StreamFormatError("type", "Unknown kernel type " + type);
   pkern->readParamsFromStream(in);  

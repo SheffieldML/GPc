@@ -19,8 +19,12 @@
 #endif
 #ifdef _MSC_VER
 #define __DBL_MIN__ 2.2250738585072014e-308
+// MSVC 2013+ (_MSC_VER >= 1800) provides standard std::isnan / std::isinf in <cmath>;
+// defining them as macros breaks std::isnan(...) and std::isinf(...) calls.
+#if _MSC_VER < 1800
 #define isnan(x) _isnan(x)
 #define isinf(x) !_finite(x)
+#endif
 #pragma warning(disable:4018) // < signed/unsigned mismatch
 #pragma warning(disable:4267) // conversion from size_t to int
 #pragma warning(disable:4800) // forcing double to bool (performance warning)

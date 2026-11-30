@@ -153,6 +153,13 @@ CKern* makeKernComponent(const string& type, unsigned int q,
     mlp->setInitParam();
     k = mlp;
   }
+  else if(allowNonPsi && (type == "relu" || type == "reluard"))
+  {
+    // CIP-0043: ReLU in the MLP parameterisation; SVI only (no psi statistics).
+    CKern* rk = (type == "relu") ? (CKern*)new CReluKern(q) : (CKern*)new CReluardKern(q);
+    rk->setInitParam();
+    k = rk;
+  }
   else if(allowNonPsi && (type == "arccos" || type == "arccosine"))
   {
     CArcCosineKern* ak = new CArcCosineKern(q);
@@ -163,7 +170,7 @@ CKern* makeKernComponent(const string& type, unsigned int q,
     throw ndlexceptions::Error(
       allowNonPsi
         ? ("Unknown kernel for SVI Bayesian GPLVM: " + type
-           + ". Use rbf, rbfard, lin, bias, white, mlp, mlpard, arccos.")
+           + ". Use rbf, rbfard, lin, bias, white, mlp, mlpard, relu, reluard, arccos.")
         : ("Unknown or unsupported kernel for Bayesian GPLVM (need psi): " + type
            + ". Use rbf, rbfard, lin, bias, white."));
   return k;
@@ -390,10 +397,16 @@ void CClbgplvm::learn()
           exitError("MLP-ARD needs --inference svi (no psi for mlpard).");
         ktype = "mlpard";
       }
+      else if(ktype == "relu")
+      {
+        if(!useSvi)
+          exitError("ReLU-ARD needs --inference svi (no psi for reluard).");
+        ktype = "reluard";
+      }
       else if(ktype == "lin" || ktype == "linear")
         exitError("Linear-ARD psi is not implemented; use -k rbfard (or -k rbf -i true).");
-      else if(ktype != "rbfard" && ktype != "mlpard")
-        exitError("Input-select (-i) applies to rbf→rbfard or mlp→mlpard (SVI).");
+      else if(ktype != "rbfard" && ktype != "mlpard" && ktype != "reluard")
+        exitError("Input-select (-i) applies to rbf→rbfard, mlp→mlpard or relu→reluard (SVI).");
     }
     CKern* comp = makeKernComponent(ktype, (unsigned int)latentDim,
                                     rbfInvWidths[i], variances[i], useSvi);
@@ -858,8 +871,8 @@ void CClbgplvm::helpInfo()
     helpArgument("-?, -h, --help", "This help.");
     helpArgument("-x, --latent-dim int", "Latent dimension q (default 2).");
     helpArgument("-M, --num-inducing int", "Inducing points M (default min(10,N)).");
-    helpArgument("-k, --kernel string", "Kernel: rbf, rbfard, lin, bias, white (psi). SVI also: mlp, mlpard, arccos. Repeatable. Default: rbfard.");
-    helpArgument("-i, --input-select bool", "After -k rbf → rbfard; after -k mlp (SVI) → mlpard.");
+    helpArgument("-k, --kernel string", "Kernel: rbf, rbfard, lin, bias, white (psi). SVI also: mlp, mlpard, relu, reluard, arccos. Repeatable. Default: rbfard.");
+    helpArgument("-i, --input-select bool", "After -k rbf → rbfard; after -k mlp (SVI) → mlpard, after -k relu → reluard.");
     helpArgument("-g, --gamma float", "RBF/RBF-ARD gamma as in ./gplvm (inverseWidth=2*gamma). Follows -k.");
     helpArgument("-v, --variance float", "Kernel variance; follows -k.");
     helpArgument("-#, --#iterations int", "Optimiser iterations (default 100).");

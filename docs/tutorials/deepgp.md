@@ -45,7 +45,7 @@ Finite-network mode (Nyström residual off — a bound on a different model):
 | `-L N` | Number of GP layers (default 2) |
 | `--hidden D` | Width of intermediate representations (default \(D_\mathrm{in}\)) |
 | `-M M` or `-M M1,M2,…` | Inducing count per layer |
-| `--inducing …` | `points` \| `weightspace` \| `hermite` (needs `-k mlp`) |
+| `--inducing …` | `points` \| `weightspace` \| `hermite` (needs `-k mlp`, `relu` or `reluard`) |
 | `--residual on\|off` | Keep (default) or drop Nyström residual \(k-\mathbf a^\top\mathbf a\) |
 | `--batch B` | Minibatch size (default \(N\)) |
 | `--samples K` | Reparameterisation samples per point |
@@ -57,7 +57,7 @@ Stream type is `deepgp`.
 
 ## Hermite windows (`inducing='hermite'`)
 
-`inducing='hermite'` replaces the inducing points with a fixed family of Hermite ridge windows, \(\psi_{v,k}(\omega)=\mathrm{He}_k(v\cdot\omega)/\sqrt{k!}\,\sqrt{N(\omega)}\) with odd degrees \(k\le 9\) (CIP-003D). It needs `kernel='mlp'`.
+`inducing='hermite'` replaces the inducing points with a fixed family of Hermite ridge windows, \(\psi_{v,k}(\omega)=\mathrm{He}_k(v\cdot\omega)/\sqrt{k!}\,\sqrt{N(\omega)}\) with odd degrees \(k\le 9\) (CIP-003D) for the `mlp` kernels; the `relu` kernels use degrees 0, 1 and the even degrees (CIP-0043), because the ReLU feature is not odd. It needs `kernel='mlp'`, `'mlpard'`, `'relu'` or `'reluard'`.
 
 What changes compared with Gaussian ridges (`inducing='weightspace'`):
 
@@ -77,7 +77,7 @@ Each case below either raises or warns, so the layout you asked for is never sil
 | Code | Condition | Outcome |
 |---|---|---|
 | E1 | `num_inducing` (or the rows of `Z`) exceeds the capacity | raises, naming both numbers |
-| E2 | the kernel is not `mlp` | raises |
+| E2 | the kernel is not `mlp`, `mlpard`, `relu` or `reluard` | raises |
 | E3 | `window_width` or `learn_window_width(s)` given | raises (the windows have no width) |
 | E4 | `inducing_fixed=False` given to `SparseGPRegression` | raises |
 | W1 | \(\kappa(K_{uu})>10^4\) | `UserWarning` |

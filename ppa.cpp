@@ -372,7 +372,7 @@ void CClppa::learn()
 	      if(kernelTypes.size()==0)
 		exitError("`Weight variance' parameter specification must come after kernel type is specified.");
 	      if(kernelTypes[kernelTypes.size()-1]!="poly" 
-		 && kernelTypes[kernelTypes.size()-1]!="mlp")
+		 && kernelTypes[kernelTypes.size()-1]!="mlp" && kernelTypes[kernelTypes.size()-1]!="relu" && kernelTypes[kernelTypes.size()-1]!="reluard")
 		exitError("`Weight variance' parameter only valid for polynomial and MLP kernel.");
 	      weightVariances[weightVariances.size()-1]=getDoubleFromCurrentArgument(); 
 	      break;
@@ -383,7 +383,7 @@ void CClppa::learn()
 	      if(kernelTypes.size()==0)
 		exitError("`Bias variance' parameter specification must come after kernel type is specified.");
 	      if(kernelTypes[kernelTypes.size()-1]!="poly" 
-		 && kernelTypes[kernelTypes.size()-1]!="mlp")
+		 && kernelTypes[kernelTypes.size()-1]!="mlp" && kernelTypes[kernelTypes.size()-1]!="relu" && kernelTypes[kernelTypes.size()-1]!="reluard")
 		exitError("`Bias variance' parameter only valid for polynomial and MLP kernel.");
 	      biasVariances[biasVariances.size()-1]=getDoubleFromCurrentArgument(); 
 	      break;
@@ -631,9 +631,12 @@ void CClppa::learn()
 	  if(missingData)	
 	    kernels[i]->addPrior(prior, 1);// place L1 regulariser on variance for ncnm model.
 	}
-      else if(kernelTypes[i] == "mlp")
+      else if(kernelTypes[i] == "mlp" || kernelTypes[i] == "relu" || kernelTypes[i] == "reluard")
 	{
-	  if(selectInputs[i])
+	  if(kernelTypes[i] == "relu" || kernelTypes[i] == "reluard")
+	    kernels.push_back((selectInputs[i] || kernelTypes[i] == "reluard")
+	                      ? (CKern*)new CReluardKern(X) : (CKern*)new CReluKern(X));
+	  else if(selectInputs[i])
 	    kernels.push_back(new CMlpardKern(X));
 	  else
 	    kernels.push_back(new CMlpKern(X));
@@ -1478,11 +1481,11 @@ void CClppa::helpInfo()
   else if(command=="kern")
     {
       cout << endl << "Kernel options:" << endl;
-      helpArgument("-k, --kernel string", "Type of kernel function. Currently available options are lin (linear), poly (polynomial -- not recommended), rbf (radial basis function) and mlp (multi-layer perceptron otherwise known as arcsin).");
+      helpArgument("-k, --kernel string", "Type of kernel function. Currently available options are lin (linear), poly (polynomial -- not recommended), rbf (radial basis function) mlp (multi-layer perceptron otherwise known as arcsin) and relu / reluard (ReLU).");
       helpArgument("-g, --gamma float", "Inverse width parameter in RBF kernel.");
       helpArgument("-v, --variance float", "Variance parameter for kernel.");
-      helpArgument("-w, --weight float", "Weight parameter for polynomial and MLP kernel.");
-      helpArgument("-b, --bias float", "Bias parameter for polynomial and MLP kernel.");
+      helpArgument("-w, --weight float", "Weight parameter for polynomial, MLP and ReLU kernel.");
+      helpArgument("-b, --bias float", "Bias parameter for polynomial, MLP and ReLU kernel.");
       helpArgument("-d, --degree int", "Degree parameter for polynomial kernel.");
     }    
   else if(command=="test")

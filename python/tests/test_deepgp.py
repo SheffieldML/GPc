@@ -346,9 +346,10 @@ def test_ard_kernels_per_layer_describe_and_roundtrip(name, tmp_path):
 
 
 def test_ard_rejected_for_weightspace_and_unknown_names():
+    # CIP-0043: the check is a capability query; mlpard now has ridge windows, rbfard does not.
     X, Y = _sinc_toy(20)
-    with pytest.raises(Exception, match="requires kernel='mlp'"):
-        gpc.models.DeepGP(X, Y, layers=1, kernel="mlpard", inducing="weightspace")
+    with pytest.raises(Exception, match="inducing='weightspace' requires a ridge kernel"):
+        gpc.models.DeepGP(X, Y, layers=1, kernel="rbfard", inducing="weightspace")
     with pytest.raises(Exception, match="rbfard"):
         gpc.models.DeepGP(X, Y, layers=1, kernel="matern")
 
@@ -465,3 +466,59 @@ def test_jacobian_spread_signature_and_posterior_mode():
     assert m.jacobian_stats(n_probe=2, probe_seed=2, prior=False) == (s_post, ml_post)
     with pytest.raises(Exception, match="n_probe"):
         m.jacobian_stats(n_probe=0)
+
+
+# ---- CIP-0043 Phase 3: ReLU layers --------------------------------------------------------
+
+
+@pytest.mark.filterwarnings("ignore:Warning .CIP-003D W4")
+@pytest.mark.parametrize("name", ["relu", "reluard"])
+@pytest.mark.parametrize("inducing", ["points", "weightspace", "hermite"])
+def test_relu_deepgp_fits_and_roundtrips(name, inducing, tmp_path):
+    X, Y = _sinc_toy(40)
+    X2 = np.hstack([X, 0.3 * np.cos(3 * X)])
+    m = gpc.models.DeepGP(X2, Y, layers=2, hidden=2, num_inducing=6, kernel=name,
+                          inducing=inducing)
+    assert m.kernel_type == name
+    e0 = m.elbo()
+    m.optimize(iters=40, batch_size=20, adam_lr=0.03, seed=2)
+    assert np.isfinite(m.elbo())
+    assert m.elbo() > e0
+    path = tmp_path / "relu.model"
+    m.save(str(path))
+    m2 = gpc.models.DeepGP.load(str(path))
+    assert np.allclose(m.predict(X2)[0], m2.predict(X2)[0], atol=1e-6)
+
+
+def test_relu_aliases_and_mixed_per_layer():
+    X, Y = _sinc_toy(30)
+    a = gpc.models.DeepGP(X, Y, layers=2, hidden=2, num_inducing=6, kernel="ReLU")
+    assert a.kernel_type == "relu"
+    b = gpc.models.DeepGP(X, Y, layers=2, hidden=2, num_inducing=6, kernel="relu_ard")
+    assert b.kernel_type == "reluard"
+    m = gpc.models.DeepGP(X, Y, layers=2, hidden=2, num_inducing=6,
+                          kernel=["relu", "rbf"], inducing=["weightspace", "points"])
+    assert m.kernel_type == "relu,rbf"
+    m.optimize(iters=5, batch_size=15, seed=0)
+    assert np.isfinite(m.elbo())
+    # ARD layers list their scales in describe().
+    c = gpc.models.DeepGP(X, Y, layers=2, hidden=2, num_inducing=6, kernel=["reluard", "rbf"])
+    assert any(l.startswith("layer 0 reluard") for l in c.describe().header_lines)
+
+
+def test_relu_mlp_init_scaled_refused_with_option_named():
+    X, Y = _sinc_toy(20)
+    with pytest.raises(Exception, match=r"mlp_init='scaled' requires kernel='mlp' \(got 'relu'\)"):
+        gpc.models.DeepGP(X, Y, layers=1, kernel="relu", mlp_init="scaled")
+    with pytest.raises(Exception, match="positively homogeneous"):
+        gpc.models.DeepGP(X, Y, layers=1, kernel="reluard", mlp_init="scaled")
+
+
+def test_mlpard_windows_now_admitted_and_rbf_hermite_still_refused():
+    X, Y = _sinc_toy(30)
+    for ind in ("weightspace", "hermite"):
+        m = gpc.models.DeepGP(X, Y, layers=1, num_inducing=6, kernel="mlpard", inducing=ind)
+        m.optimize(iters=3, batch_size=15, seed=0)
+        assert np.isfinite(m.elbo())
+    with pytest.raises(Exception, match="E2"):
+        gpc.models.DeepGP(X, Y, layers=1, num_inducing=6, kernel="rbf", inducing="hermite")

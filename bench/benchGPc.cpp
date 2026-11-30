@@ -145,7 +145,7 @@ void perturbFromBase(CMatrix& p, const CMatrix& p0, unsigned int rep)
 int main(int argc, char** argv)
 {
   string kind = "ftc";
-  string kernName = "rbf";  // CIP-002D QW8: rbf (default) or mlp
+  string kernName = "rbf";  // CIP-002D QW8: rbf (default), mlp or relu
   string sparseLinalg = "lq";  // CoE 2026-11-22: lq (default) | stable | legacy
   string dataDir;
   unsigned int N = 1000;
@@ -198,12 +198,12 @@ int main(int argc, char** argv)
       diagSamples = (unsigned)atoi(argv[++i]);
     else if(!strcmp(argv[i], "--help"))
     {
-      cout << "Usage: benchGPc [--kind ftc|dtcvar|fitc|svgp|deepgp|convgp] [--kern rbf|mlp]\n"
+      cout << "Usage: benchGPc [--kind ftc|dtcvar|fitc|svgp|deepgp|convgp] [--kern rbf|mlp|relu]\n"
            << "                [--sparse-linalg lq|stable|legacy]\n"
            << "                [--N N] [--q q] [--M M] [--reps R]\n"
            << "                [--data-dir DIR] [--inducing-fixed]\n"
            << "  deepgp: [--layers L] [--hidden H] [--batch B] [--out D]\n"
-           << "          [--inducing points|weightspace]  (kernel via --kern rbf|mlp)\n"
+           << "          [--inducing points|weightspace]  (kernel via --kern rbf|mlp|relu)\n"
            << "  convgp: [--q side^2] [--patch p] [--stride t] [--diag-samples S] [--hidden H] [--batch B]\n"
            << "Checked-build timings: make CHECKS=full bench && ./benchGPc ...\n"
            << "  (gpc_checks=on|off is printed; RELEASE=1 is the competitive path)\n";
@@ -309,6 +309,8 @@ int main(int argc, char** argv)
       CKern* k;
       if(kernName == "mlp")
         k = new CMlpKern(dims[l]);
+      else if(kernName == "relu")
+        k = new CReluKern(dims[l]);
       else
         k = new CRbfKern(dims[l]);
       kerns.push_back(k);
@@ -401,9 +403,18 @@ int main(int argc, char** argv)
     kern.setByPath("mlp.variance", 1.0);
     kern.setByPath("white.variance", 0.01);
   }
+  else if(kernName == "relu")
+  {
+    kern.addKern(new CReluKern(X));
+    kern.addKern(new CWhiteKern(X));
+    kern.setByPath("relu.weightVariance", 1.0);
+    kern.setByPath("relu.biasVariance", 1.0);
+    kern.setByPath("relu.variance", 1.0);
+    kern.setByPath("white.variance", 0.01);
+  }
   else
   {
-    cerr << "benchGPc: unknown --kern " << kernName << " (want rbf|mlp)" << endl;
+    cerr << "benchGPc: unknown --kern " << kernName << " (want rbf|mlp|relu)" << endl;
     return 2;
   }
 

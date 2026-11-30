@@ -360,6 +360,39 @@ class MLP(_Atomic):
         )
 
 
+class ReLU(_Atomic):
+    """ReLU covariance (CIP-0043): the Cho-Saul arc-cosine kernel of order 1 in the MLP parameterisation.
+
+    The parameters are those of :class:`MLP` (``variance``, ``weight_variance``,
+    ``bias_variance``, optional ARD input scales). ``ReLU(d)`` with all three
+    variances 1 equals ``0.5 * ArcCosine(d, order=1)`` on the augmented input.
+    The weight scale is absorbed by ``variance`` (a flat direction of the
+    parameterisation), so there is no ``mlp_init='scaled'`` analogue.
+    """
+
+    _type = "relu"
+    _ard_type = "reluard"
+
+    def __init__(
+        self,
+        input_dim: int,
+        variance: float = 1.0,
+        weight_variance: float = 1.0,
+        bias_variance: float = 1.0,
+        ARD: bool = False,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        """Create a ReLU kernel descriptor (``relu.*`` paths)."""
+        super().__init__(
+            input_dim,
+            ARD=ARD,
+            variance=variance,
+            weight_variance=weight_variance,
+            bias_variance=bias_variance,
+            active_dims=active_dims,
+        )
+
+
 class ArcCosine(_Atomic):
     """Cho–Saul arc-cosine kernel (order 0 or 1)."""
 
@@ -1353,8 +1386,18 @@ def normalize_kernel_arg(kernel: object) -> str | list[dict[str, Any]]:
     if isinstance(kernel, Kern):
         return kernel.to_parts()
     if isinstance(kernel, Sequence) and not isinstance(kernel, (str, bytes)):
-        # Already a parts list of dicts
-        return list(kernel)  # type: ignore[arg-type]
+        items = list(kernel)
+        if any(isinstance(p, Kern) for p in items):
+            raise TypeError(
+                "Pass compound kernels using '+' or '*' (e.g. k1 + k2), "
+                "not a list of gpc.kern.Kern objects"
+            )
+        if not all(isinstance(p, dict) for p in items):
+            raise TypeError(
+                "A kernel parts list must contain dicts; "
+                "use gpc.kern objects combined with '+' or '*'"
+            )
+        return items  # type: ignore[return-value]
     raise TypeError(
         "kernel must be a string name, a gpc.kern.Kern, or a parts list; "
         f"got {type(kernel)!r}"
@@ -1372,6 +1415,7 @@ __all__ = [
     "White",
     "Bias",
     "MLP",
+    "ReLU",
     "ArcCosine",
     "Matern32",
     "Mat32",

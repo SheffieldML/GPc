@@ -66,6 +66,8 @@ OPENBLAS_NUM_THREADS=4 ./benchGPc --kind deepgp --kern mlp --inducing weightspac
 python3 bench/run_timing_cases.py          # the deepgp_* cases in bench/timing_cases.json
 ```
 
+ReLU layers (CIP-0043) run through the same path with `--kern relu` (points, weight-space and Hermite windows; `relu` and `reluard` on the command line and in `DeepGP`). No ReLU timings are tabulated yet: the development machine was saturated by other jobs when they were attempted, and the run-to-run spread (RBF 685 and 1529 ms/step on consecutive runs) was larger than any difference between kernels. Re-measure on an idle machine before quoting a figure.
+
 `run_timing_cases.py` fixes `OPENBLAS_NUM_THREADS=1`, so its numbers are single-thread and not comparable to the table.
 
 The step cost is dominated by \(M^2B\)-scale BLAS work per layer and, for the MLP kernels, by kernel and gradient evaluation. The weight-space ridge path costs about the same as the point path once its work is in GEMMs.

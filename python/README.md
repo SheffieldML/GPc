@@ -159,14 +159,17 @@ m.optimize(iters=50)
 
 Runnable sketch: [`examples/expquad_regression.py`](examples/expquad_regression.py). Same \(K_of_r\) as RBF; storage remains `inverseWidth` under the hood ([docs/param-paths.md](../docs/param-paths.md)).
 
-### MLP / arc-cosine (CIP-001D Phase F)
+### MLP / ReLU / arc-cosine (CIP-001D Phase F, CIP-0043)
 
-Williams infinite-MLP (arcsin) and Cho–Saul arc-cosine:
+Williams infinite-MLP (arcsin), the ReLU covariance and Cho–Saul arc-cosine:
 
 ```python
 m = gpc.GPRegression(X, Y, kernel="mlp")       # mlp.weight_variance, bias_variance, variance
+m = gpc.GPRegression(X, Y, kernel="relu")      # relu.weight_variance, bias_variance, variance
 m = gpc.GPRegression(X, Y, kernel="arccos", arccos_order=0)  # or 1
 ```
+
+`gpc.kern.ReLU(d, ARD=True)` is the ARD form. At unit parameters `ReLU` equals `0.5 * ArcCosine(order=1)`; the weight scale is absorbed by `variance`, so `weight_variance` and `variance` trade off. `kernel="relu"` is also accepted by `SparseGPRegression` (points, `weightspace`, `hermite`), `GPLVM` and `DeepGP` (per layer, including `reluard`). It has no psi statistics, so `BayesianGPLVM` (collapsed) refuses it with a typed error; use the SVI GP-LVM from the `bgplvm` CLI.
 
 Defaults match GPy (`weight_variance=bias_variance=variance=1`). Large-magnitude inputs need an explicit scale (or standardised `X`); see [`examples/mlp_olympic.ipynb`](examples/mlp_olympic.ipynb).
 
@@ -177,7 +180,7 @@ Z = np.linspace(0.05, 0.95, 8)[:, None]
 m = gpc.SparseGPRegression(X, Y, Z)                 # approx="dtcvar" (default)
 m = gpc.SparseGPRegression(X, Y, Z, approx="fitc")  # also "dtc"
 m = gpc.SparseGPRegression(X, Y, Z, kernel="mlp")   # point inducing + MLP
-# CIP-0028 weight-space ridges (MLP / arccos only; Z rows = M):
+# CIP-0028 weight-space ridges (MLP / ReLU / arccos; Z rows = M):
 m = gpc.SparseGPRegression(
     X, Y, Z, kernel="mlp", inducing="weightspace", window_width=0.55
 )

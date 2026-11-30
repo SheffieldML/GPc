@@ -361,7 +361,7 @@ struct HermiteLayoutReport
 {
   unsigned int numInducing;                // delivered M
   unsigned int weightDim;                  // D' = d + 1
-  std::vector<unsigned int> degrees;       // 1, 3, 5, ... kmax
+  std::vector<unsigned int> degrees;       // ODD family: 1, 3, 5, ... ; RELU family: 0, 1, 2, 4, ...
   std::vector<unsigned int> count;         // windows allocated per degree
   std::vector<unsigned int> capacity;      // capacity per degree
   unsigned int totalCapacity;              // sum of capacity (saturates at UINT_MAX)
@@ -378,14 +378,15 @@ struct HermiteLayoutReport
 
 // CIP-003D: fixed Hermite ridge windows (odd degrees), no width, no offset, no
 // learnable parameters. K_uu = delta_{kl} (v_m . v_n)^k is kernel-free.
-// Phases 1-2: layout, capacity, audit, K_uu, K_uf / K_ux (MLP kernels only,
+// Phases 1-2: layout, capacity, audit, K_uu, K_uf / K_ux (MLP and ReLU kernels,
 // error E2 otherwise). Phase 3 adds kernel-parameter and data-X gradients.
 class CInducingHermite : public CInducing
 {
  public:
   // V is M x D' with unit rows; ks has M odd degrees >= 1. Audited here
   // (error E5): shapes, odd degrees, unit norm, K_uu block positive definite.
-  CInducingHermite(const CMatrix& VIn, const std::vector<unsigned int>& ksIn);
+  CInducingHermite(const CMatrix& VIn, const std::vector<unsigned int>& ksIn,
+                   HermiteDegreeFamily family = HERMITE_DEGREES_ODD);
   virtual ~CInducingHermite() {}
 
   unsigned int numInducing() const { return V.getRows(); }
@@ -444,19 +445,28 @@ class CInducingHermite : public CInducing
   // Windows are fixed (error E4 territory): refuse rather than ignore.
   void setCentres(const CMatrix& Z);
 
-  // Capacity rule (CIP-003D, kept fixed): degree 1 holds D' windows; odd
-  // degree k >= 3 holds floor(C(D'+k-1, k)/2). Saturates at UINT_MAX.
-  static unsigned int degreeCapacity(unsigned int weightDim, unsigned int k);
-  static unsigned int totalCapacity(unsigned int weightDim, unsigned int kmax = 9);
+  // Capacity rule (CIP-003D, kept fixed): degree 1 holds D' windows; degree k >= 3 holds
+  // floor(C(D'+k-1, k)/2); (CIP-0043) degree 0 holds exactly one window. Saturates at UINT_MAX.
+  // `family` says which degrees are legal (default: odd k >= 1, as for the MLP kernels).
+  static bool degreeValid(unsigned int k, HermiteDegreeFamily family = HERMITE_DEGREES_ODD);
+  // Legal degrees up to kmax in layout order (degree 1 is always first among the non-zero ones).
+  static std::vector<unsigned int> degreeList(unsigned int kmax,
+                                              HermiteDegreeFamily family = HERMITE_DEGREES_ODD);
+  static unsigned int degreeCapacity(unsigned int weightDim, unsigned int k,
+                                     HermiteDegreeFamily family = HERMITE_DEGREES_ODD);
+  static unsigned int totalCapacity(unsigned int weightDim, unsigned int kmax = 9,
+                                    HermiteDegreeFamily family = HERMITE_DEGREES_ODD);
 
   // Layout of M windows for inputDim d (D' = d+1): degree 1 takes min(D', M)
-  // with an orthonormal frame; the rest are dealt round-robin to degrees
-  // 3, 5, ..., kmax up to capacity, with random unit directions. Throws
-  // (error E1) if M exceeds totalCapacity, and (E5) if what was built differs
-  // from what was asked. Deterministic for a given seed.
+  // with an orthonormal frame; the rest are dealt round-robin to the other legal degrees
+  // (ODD: 3, 5, ..., kmax; RELU: 0, 2, 4, ..., kmax) up to capacity, with random unit
+  // directions. Throws (error E1) if M exceeds totalCapacity, and (E5) if what was built
+  // differs from what was asked. Deterministic for a given seed.
   static void makeLayout(CMatrix& VOut, std::vector<unsigned int>& ksOut,
                          unsigned int M, unsigned int inputDim,
-                         unsigned int rngSeed = 7u, unsigned int kmax = 9);
+                         unsigned int rngSeed = 7u, unsigned int kmax = 9,
+                         HermiteDegreeFamily family = HERMITE_DEGREES_ODD);
+  HermiteDegreeFamily degreeFamily() const { return family; }
 
   static double kappaWarnThreshold() { return 1e4; }       // CIP-0028 budget
   static double nearCapacityFraction() { return 0.9; }
@@ -467,7 +477,8 @@ class CInducingHermite : public CInducing
   void audit();
 
   CMatrix V;                         // M x D', unit rows
-  std::vector<unsigned int> ks;      // M odd degrees
+  std::vector<unsigned int> ks;      // M degrees, legal for `family`
+  HermiteDegreeFamily family;
   HermiteLayoutReport layoutReport;
   mutable CMatrix Kfu; // N x M scratch for computeKuf/Kux
   mutable CMatrix gKfu; // N x M scratch for gradFromKuuKuf

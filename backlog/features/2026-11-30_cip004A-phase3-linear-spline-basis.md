@@ -1,7 +1,7 @@
 ---
 id: "2026-11-30_cip004A-phase3-linear-spline-basis"
 title: "CIP-004A Phase 3: Implement LinearFull, TruncLinear*, Spline, and BasisFuncKernel family"
-status: "In Progress"
+status: "Completed"
 priority: "Medium"
 created: "2026-11-30"
 last_updated: "2026-11-30"

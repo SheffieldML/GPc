@@ -403,6 +403,35 @@ void applyAtomicParams(CKern& k, const py::dict& d)
       gk->setLengthscales(ls);
     return;
   }
+  if(isType(type, {"integral", "Integral"}))
+  {
+    CIntegralKern* ik = dynamic_cast<CIntegralKern*>(&k);
+    if(!ik)
+      throw ndlexceptions::Error("applyAtomicParams: expected an Integral kernel");
+    ik->setVariance(dictGet(d, "variance", 1.0));
+    ik->setLengthscale(dictGet(d, "lengthscale", 1.0));
+    return;
+  }
+  if(isType(type, {"integrallimits", "Integral_Limits"}))
+  {
+    CIntegralLimitsKern* ik = dynamic_cast<CIntegralLimitsKern*>(&k);
+    if(!ik)
+      throw ndlexceptions::Error("applyAtomicParams: expected an Integral_Limits kernel");
+    ik->setVariance(dictGet(d, "variance", 1.0));
+    ik->setLengthscale(dictGet(d, "lengthscale", 1.0));
+    return;
+  }
+  if(isType(type, {"mdintegrallimits", "Multidimensional_Integral_Limits"}))
+  {
+    CMultiDimIntegralLimitsKern* ik = dynamic_cast<CMultiDimIntegralLimitsKern*>(&k);
+    if(!ik)
+      throw ndlexceptions::Error("applyAtomicParams: expected a Multidimensional_Integral_Limits kernel");
+    ik->setVariance(dictGet(d, "variance", 1.0));
+    std::vector<double> ls;
+    if(dictGetDoubleList(d, "lengthscales", ls))
+      ik->setLengthscales(ls);
+    return;
+  }
   if(isType(type, {"trunclinear", "TruncLinear"}))
   {
     // variances and delta: one entry per input dimension when ARD, otherwise one shared entry.
@@ -624,6 +653,21 @@ makeAtomicKernFromPart(const CMatrix& X, const py::dict& d)
     const unsigned int origDims = dictGetUInt(d, "originalDimensions", 1);
     k = std::make_unique<CGridRbfKern>(inDim, origDims, ard);
     label = "gridrbf";
+  }
+  else if(isType(type, {"integral", "Integral"}))
+  {
+    k = std::make_unique<CIntegralKern>(inDim);
+    label = "integral";
+  }
+  else if(isType(type, {"integrallimits", "Integral_Limits"}))
+  {
+    k = std::make_unique<CIntegralLimitsKern>(inDim);
+    label = "integrallimits";
+  }
+  else if(isType(type, {"mdintegrallimits", "Multidimensional_Integral_Limits"}))
+  {
+    k = std::make_unique<CMultiDimIntegralLimitsKern>(inDim);
+    label = "mdintegrallimits";
   }
   else if(isType(type, {"trunclinear", "TruncLinear"}))
   {

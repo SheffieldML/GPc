@@ -152,6 +152,12 @@ bool typesCompatible(const string& type, const string& name)
     return true;
   if(type=="detime" && (name=="DEtime" || name=="DiffGenomeKern" || name=="detime"))
     return true;
+  if(type=="integral" && (name=="Integral" || name=="integral"))
+    return true;
+  if(type=="integrallimits" && (name=="Integral_Limits" || name=="integrallimits"))
+    return true;
+  if(type=="mdintegrallimits" && (name=="Multidimensional_Integral_Limits" || name=="mdintegrallimits"))
+    return true;
   if(type=="linfull" && (name=="LinearFull" || name=="linear_full"))
     return true;
   return false;
@@ -191,6 +197,9 @@ string CKern::gpyComponentName() const
   if(t=="gridrbf") return "GridRBF";
   if(t=="split") return "SplitKern";
   if(t=="detime") return "DEtime";
+  if(t=="integral") return "Integral";
+  if(t=="integrallimits") return "Integral_Limits";
+  if(t=="mdintegrallimits") return "Multidimensional_Integral_Limits";
   if(t=="sim") return "eq_ode1";
   if(t=="lfm") return "eq_ode2";
   if(t=="rbfard") return "rbf";
@@ -13651,6 +13660,683 @@ void CDeTimeKern::readParamsFromStream(istream& in)
   readPriorsFromStream(in, numPriors);
 }
 
+// ---------------------------------------------------------------------------
+// CIP-004A Phase 5a: Integral kernels (GPy integral.py, integral_limits.py,
+// multidimensional_integral_limits.py).
+// ---------------------------------------------------------------------------
+namespace {
+const double SQRT_PI = 1.7724538509055159;
+
+inline double integral_g(double z)
+{
+  return z * SQRT_PI * std::erf(z) + std::exp(-z * z);
+}
+inline double integral_h(double z)
+{
+  return 0.5 * z * SQRT_PI * std::erf(z) + std::exp(-z * z);
+}
+inline double integral_kxx_1d(double t, double tp, double l)
+{
+  return 0.5 * l * l * (integral_g(t / l) - integral_g((t - tp) / l) + integral_g(tp / l) - 1.0);
+}
+inline double integral_dkdl_1d(double t, double tp, double l)
+{
+  return l * (integral_h(t / l) - integral_h((t - tp) / l) + integral_h(tp / l) - 1.0);
+}
+inline double integral_kxf_1d(double t, double tp, double l)
+{
+  return 0.5 * SQRT_PI * l * (std::erf((t - tp) / l) + std::erf(tp / l));
+}
+inline double integral_kxx_lim(double t, double tp, double s, double sp, double l)
+{
+  return 0.5 * l * l * (integral_g((t - sp) / l) + integral_g((tp - s) / l)
+                        - integral_g((t - tp) / l) - integral_g((s - sp) / l));
+}
+inline double integral_dkdl_lim(double t, double tp, double s, double sp, double l)
+{
+  return l * (integral_h((t - sp) / l) - integral_h((t - tp) / l)
+              + integral_h((tp - s) / l) - integral_h((s - sp) / l));
+}
+inline double integral_kxf_lim(double t, double tp, double s, double l)
+{
+  return 0.5 * SQRT_PI * l * (std::erf((t - tp) / l) + std::erf((tp - s) / l));
+}
+}
+
+// --- CIntegralKern ---
+CIntegralKern::CIntegralKern() : CKern(), variance(1.0), lengthscale(1.0)
+{
+  _init();
+  setInputDim(1);
+}
+CIntegralKern::CIntegralKern(unsigned int inDim) : CKern(), variance(1.0), lengthscale(1.0)
+{
+  if(inDim<1)
+    throw ndlexceptions::Error("Integral requires inputDim >= 1.");
+  _init();
+  setInputDim(inDim);
+}
+CIntegralKern::CIntegralKern(const CIntegralKern& kern)
+  : CKern(kern), variance(kern.variance), lengthscale(kern.lengthscale)
+{
+  _init();
+  setInputDim(kern.getInputDim());
+  activeDims = kern.activeDims;
+  variance = kern.variance;
+  lengthscale = kern.lengthscale;
+}
+CIntegralKern::~CIntegralKern() {}
+void CIntegralKern::_init()
+{
+  setType("integral");
+  setName("Integral");
+  setStationary(false);
+}
+void CIntegralKern::setInitParam()
+{
+  nParams = 2;
+  paramNames.clear();
+  clearTransforms();
+  setParamName("variances", 0);
+  addTransform(CTransform::defaultPositive(), 0);
+  setParamName("lengthscale", 1);
+  addTransform(CTransform::defaultPositive(), 1);
+  variance = 1.0;
+  lengthscale = 1.0;
+}
+void CIntegralKern::setParam(double val, unsigned int paramNo)
+{
+  BOUNDCHECK(paramNo<nParams);
+  if(paramNo==0) variance = val;
+  else lengthscale = val;
+}
+double CIntegralKern::getParam(unsigned int paramNo) const
+{
+  BOUNDCHECK(paramNo<nParams);
+  return (paramNo==0) ? variance : lengthscale;
+}
+double CIntegralKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                     const CMatrix& X2, unsigned int index2) const
+{
+  requireActiveColumns(X1, activeDims, "Integral");
+  requireActiveColumns(X2, activeDims, "Integral");
+  return variance * integral_kxf_1d(X1.getVal(index1, activeDims[0]), X2.getVal(index2, activeDims[0]), lengthscale);
+}
+double CIntegralKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  requireActiveColumns(X, activeDims, "Integral");
+  BOUNDCHECK(index<X.getRows());
+  return variance;
+}
+void CIntegralKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  MATRIXPROPERTIES(K.isSquare());
+  requireActiveColumns(X, activeDims, "Integral");
+  const unsigned int c0 = activeDims[0];
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int j=0; j<X.getRows(); j++)
+      K.setVal(variance * integral_kxx_1d(X.getVal(i, c0), X.getVal(j, c0), lengthscale), i, j);
+  K.setSymmetric(true);
+}
+void CIntegralKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==X2.getRows());
+  requireActiveColumns(X, activeDims, "Integral");
+  requireActiveColumns(X2, activeDims, "Integral");
+  const unsigned int c0 = activeDims[0];
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int j=0; j<X2.getRows(); j++)
+      K.setVal(variance * integral_kxf_1d(X.getVal(i, c0), X2.getVal(j, c0), lengthscale), i, j);
+}
+void CIntegralKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==1);
+  BOUNDCHECK(row<X2.getRows());
+  for(unsigned int i=0; i<X.getRows(); i++)
+    K.setVal(computeElement(X, i, X2, row), i, 0);
+}
+void CIntegralKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  BOUNDCHECK(row<X.getRows());
+  DIMENSIONMATCH(gX.getRows()==X2.getRows());
+  DIMENSIONMATCH(gX.getCols()==X2.getCols());
+  requireActiveColumns(X, activeDims, "Integral");
+  requireActiveColumns(X2, activeDims, "Integral");
+  if(!addG)
+    for(unsigned int k=0; k<gX.getRows(); k++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, k, c);
+  const unsigned int c0 = activeDims[0];
+  const double t = X.getVal(row, c0);
+  for(unsigned int k=0; k<X2.getRows(); k++)
+  {
+    const double z = (t - X2.getVal(k, c0)) / lengthscale;
+    gX.addVal(variance * std::exp(-z * z), k, c0);
+  }
+}
+void CIntegralKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  if(!addG)
+    for(unsigned int i=0; i<gX.getRows(); i++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, i, c);
+}
+void CIntegralKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows()==1);
+  DIMENSIONMATCH(g.getCols()==nParams);
+  DIMENSIONMATCH(cvGrd.getRows()==X.getRows());
+  DIMENSIONMATCH(cvGrd.getCols()==X.getRows());
+  requireActiveColumns(X, activeDims, "Integral");
+  const unsigned int c0 = activeDims[0];
+  double gv = 0.0, gl = 0.0;
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int j=0; j<X.getRows(); j++)
+    {
+      const double c = cvGrd.getVal(i, j);
+      const double t = X.getVal(i, c0), tp = X.getVal(j, c0);
+      gv += c * integral_kxx_1d(t, tp, lengthscale);
+      gl += c * variance * integral_dkdl_1d(t, tp, lengthscale);
+    }
+  g.setVal(gv, 0);
+  g.setVal(gl, 1);
+  if(regularise)
+    addPriorGrad(g);
+}
+void CIntegralKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  if(&X == &X2 || (X.dimensionsMatch(X2) && X.equals(X2)))
+  {
+    getGradParams(g, X, cvGrd, regularise);
+    return;
+  }
+  throw ndlexceptions::NotImplementedError("Integral: parameter gradients for cross-covariance K_xf are not implemented.");
+}
+double CIntegralKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  CMatrix g(1, nParams);
+  getGradParams(g, X, X2, cvGrd, false);
+  return g.getVal(index);
+}
+double CIntegralKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  CMatrix g(1, nParams);
+  getGradParams(g, X, cvGrd, false);
+  return g.getVal(index);
+}
+void CIntegralKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "numParams", getNumParams());
+  CMatrix par(1, getNumParams());
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CIntegralKern::readParamsFromStream(istream& in)
+{
+  const unsigned int d = readIntFromStream(in, "inputDim");
+  setInputDim(d);
+  unsigned int nPars = readIntFromStream(in, "numParams");
+  if(nPars!=getNumParams())
+    throw ndlexceptions::StreamFormatError("numParams", "Listed number of parameters does not match computed number of parameters.");
+  CMatrix par(1, nPars);
+  par.fromStream(in);
+  setParams(par);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
+// --- CIntegralLimitsKern ---
+CIntegralLimitsKern::CIntegralLimitsKern() : CKern(), variance(1.0), lengthscale(1.0)
+{
+  _init();
+  setInputDim(2);
+}
+CIntegralLimitsKern::CIntegralLimitsKern(unsigned int inDim) : CKern(), variance(1.0), lengthscale(1.0)
+{
+  if(inDim<2)
+    throw ndlexceptions::Error("Integral_Limits requires inputDim >= 2.");
+  _init();
+  setInputDim(inDim);
+}
+CIntegralLimitsKern::CIntegralLimitsKern(const CIntegralLimitsKern& kern)
+  : CKern(kern), variance(kern.variance), lengthscale(kern.lengthscale)
+{
+  _init();
+  setInputDim(kern.getInputDim());
+  activeDims = kern.activeDims;
+  variance = kern.variance;
+  lengthscale = kern.lengthscale;
+}
+CIntegralLimitsKern::~CIntegralLimitsKern() {}
+void CIntegralLimitsKern::_init()
+{
+  setType("integrallimits");
+  setName("Integral_Limits");
+  setStationary(false);
+}
+void CIntegralLimitsKern::setInitParam()
+{
+  nParams = 2;
+  paramNames.clear();
+  clearTransforms();
+  setParamName("variances", 0);
+  addTransform(CTransform::defaultPositive(), 0);
+  setParamName("lengthscale", 1);
+  addTransform(CTransform::defaultPositive(), 1);
+  variance = 1.0;
+  lengthscale = 1.0;
+}
+void CIntegralLimitsKern::setParam(double val, unsigned int paramNo)
+{
+  BOUNDCHECK(paramNo<nParams);
+  if(paramNo==0) variance = val;
+  else lengthscale = val;
+}
+double CIntegralLimitsKern::getParam(unsigned int paramNo) const
+{
+  BOUNDCHECK(paramNo<nParams);
+  return (paramNo==0) ? variance : lengthscale;
+}
+double CIntegralLimitsKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                           const CMatrix& X2, unsigned int index2) const
+{
+  requireActiveColumns(X1, activeDims, "Integral_Limits");
+  requireActiveColumns(X2, activeDims, "Integral_Limits");
+  return variance * integral_kxf_lim(X1.getVal(index1, activeDims[0]), X2.getVal(index2, activeDims[0]),
+                                     X1.getVal(index1, activeDims[1]), lengthscale);
+}
+double CIntegralLimitsKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  requireActiveColumns(X, activeDims, "Integral_Limits");
+  BOUNDCHECK(index<X.getRows());
+  return variance;
+}
+void CIntegralLimitsKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  MATRIXPROPERTIES(K.isSquare());
+  requireActiveColumns(X, activeDims, "Integral_Limits");
+  const unsigned int c0 = activeDims[0], c1 = activeDims[1];
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int j=0; j<X.getRows(); j++)
+      K.setVal(variance * integral_kxx_lim(X.getVal(i, c0), X.getVal(j, c0), X.getVal(i, c1), X.getVal(j, c1), lengthscale), i, j);
+  K.setSymmetric(true);
+}
+void CIntegralLimitsKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==X2.getRows());
+  requireActiveColumns(X, activeDims, "Integral_Limits");
+  requireActiveColumns(X2, activeDims, "Integral_Limits");
+  const unsigned int c0 = activeDims[0], c1 = activeDims[1];
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int j=0; j<X2.getRows(); j++)
+      K.setVal(variance * integral_kxf_lim(X.getVal(i, c0), X2.getVal(j, c0), X.getVal(i, c1), lengthscale), i, j);
+}
+void CIntegralLimitsKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==1);
+  BOUNDCHECK(row<X2.getRows());
+  for(unsigned int i=0; i<X.getRows(); i++)
+    K.setVal(computeElement(X, i, X2, row), i, 0);
+}
+void CIntegralLimitsKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  BOUNDCHECK(row<X.getRows());
+  DIMENSIONMATCH(gX.getRows()==X2.getRows());
+  DIMENSIONMATCH(gX.getCols()==X2.getCols());
+  requireActiveColumns(X, activeDims, "Integral_Limits");
+  requireActiveColumns(X2, activeDims, "Integral_Limits");
+  if(!addG)
+    for(unsigned int k=0; k<gX.getRows(); k++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, k, c);
+  const unsigned int c0 = activeDims[0], c1 = activeDims[1];
+  const double t = X.getVal(row, c0), s = X.getVal(row, c1);
+  for(unsigned int k=0; k<X2.getRows(); k++)
+  {
+    const double tp = X2.getVal(k, c0);
+    const double zt = (t - tp) / lengthscale, zs = (tp - s) / lengthscale;
+    gX.addVal(variance * std::exp(-zt * zt), k, c0);
+    gX.addVal(-variance * std::exp(-zs * zs), k, c1);
+  }
+}
+void CIntegralLimitsKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  if(!addG)
+    for(unsigned int i=0; i<gX.getRows(); i++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, i, c);
+}
+void CIntegralLimitsKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows()==1);
+  DIMENSIONMATCH(g.getCols()==nParams);
+  DIMENSIONMATCH(cvGrd.getRows()==X.getRows());
+  DIMENSIONMATCH(cvGrd.getCols()==X.getRows());
+  requireActiveColumns(X, activeDims, "Integral_Limits");
+  const unsigned int c0 = activeDims[0], c1 = activeDims[1];
+  double gv = 0.0, gl = 0.0;
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int j=0; j<X.getRows(); j++)
+    {
+      const double c = cvGrd.getVal(i, j);
+      const double t = X.getVal(i, c0), tp = X.getVal(j, c0);
+      const double s = X.getVal(i, c1), sp = X.getVal(j, c1);
+      gv += c * integral_kxx_lim(t, tp, s, sp, lengthscale);
+      gl += c * variance * integral_dkdl_lim(t, tp, s, sp, lengthscale);
+    }
+  g.setVal(gv, 0);
+  g.setVal(gl, 1);
+  if(regularise)
+    addPriorGrad(g);
+}
+void CIntegralLimitsKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  if(&X == &X2 || (X.dimensionsMatch(X2) && X.equals(X2)))
+  {
+    getGradParams(g, X, cvGrd, regularise);
+    return;
+  }
+  throw ndlexceptions::NotImplementedError("Integral_Limits: parameter gradients for cross-covariance K_xf are not implemented.");
+}
+double CIntegralLimitsKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  CMatrix g(1, nParams);
+  getGradParams(g, X, X2, cvGrd, false);
+  return g.getVal(index);
+}
+double CIntegralLimitsKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  CMatrix g(1, nParams);
+  getGradParams(g, X, cvGrd, false);
+  return g.getVal(index);
+}
+void CIntegralLimitsKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "numParams", getNumParams());
+  CMatrix par(1, getNumParams());
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CIntegralLimitsKern::readParamsFromStream(istream& in)
+{
+  const unsigned int d = readIntFromStream(in, "inputDim");
+  setInputDim(d);
+  unsigned int nPars = readIntFromStream(in, "numParams");
+  if(nPars!=getNumParams())
+    throw ndlexceptions::StreamFormatError("numParams", "Listed number of parameters does not match computed number of parameters.");
+  CMatrix par(1, nPars);
+  par.fromStream(in);
+  setParams(par);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
+// --- CMultiDimIntegralLimitsKern ---
+CMultiDimIntegralLimitsKern::CMultiDimIntegralLimitsKern() : CKern(), variance(1.0)
+{
+  _init();
+  setInputDim(2);
+}
+CMultiDimIntegralLimitsKern::CMultiDimIntegralLimitsKern(unsigned int inDim) : CKern(), variance(1.0)
+{
+  if(inDim < 2 || (inDim % 2) != 0)
+    throw ndlexceptions::Error("Multidimensional_Integral_Limits requires an even inputDim >= 2.");
+  _init();
+  setInputDim(inDim);
+}
+CMultiDimIntegralLimitsKern::CMultiDimIntegralLimitsKern(const CMultiDimIntegralLimitsKern& kern)
+  : CKern(kern), variance(kern.variance), lengthscales(kern.lengthscales)
+{
+  _init();
+  setInputDim(kern.getInputDim());
+  activeDims = kern.activeDims;
+  variance = kern.variance;
+  lengthscales = kern.lengthscales;
+}
+CMultiDimIntegralLimitsKern::~CMultiDimIntegralLimitsKern() {}
+void CMultiDimIntegralLimitsKern::_init()
+{
+  setType("mdintegrallimits");
+  setName("Multidimensional_Integral_Limits");
+  setStationary(false);
+}
+void CMultiDimIntegralLimitsKern::setInitParam()
+{
+  const unsigned int nd = _nDim();
+  nParams = 1 + nd;
+  paramNames.clear();
+  clearTransforms();
+  setParamName("variances", 0);
+  addTransform(CTransform::defaultPositive(), 0);
+  for(unsigned int i=0; i<nd; i++)
+  {
+    setParamName("lengthscale", 1 + i);
+    addTransform(CTransform::defaultPositive(), 1 + i);
+  }
+  variance = 1.0;
+  lengthscales.assign(nd, 1.0);
+}
+void CMultiDimIntegralLimitsKern::setLengthscales(const vector<double>& newLs)
+{
+  if(newLs.size()!=_nDim())
+    throw ndlexceptions::Error("Multidimensional_Integral_Limits lengthscales must have inputDim/2 entries.");
+  lengthscales = newLs;
+}
+void CMultiDimIntegralLimitsKern::setParam(double val, unsigned int paramNo)
+{
+  BOUNDCHECK(paramNo<nParams);
+  if(paramNo==0) variance = val;
+  else lengthscales[paramNo-1] = val;
+}
+double CMultiDimIntegralLimitsKern::getParam(unsigned int paramNo) const
+{
+  BOUNDCHECK(paramNo<nParams);
+  return (paramNo==0) ? variance : lengthscales[paramNo-1];
+}
+double CMultiDimIntegralLimitsKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                                   const CMatrix& X2, unsigned int index2) const
+{
+  requireActiveColumns(X1, activeDims, "Multidimensional_Integral_Limits");
+  requireActiveColumns(X2, activeDims, "Multidimensional_Integral_Limits");
+  double prod = 1.0;
+  for(unsigned int q=0; q<_nDim(); q++)
+  {
+    const unsigned int c0 = activeDims[2*q], c1 = activeDims[2*q+1];
+    prod *= integral_kxf_lim(X1.getVal(index1, c0), X2.getVal(index2, c0), X1.getVal(index1, c1), lengthscales[q]);
+  }
+  return variance * prod;
+}
+double CMultiDimIntegralLimitsKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  requireActiveColumns(X, activeDims, "Multidimensional_Integral_Limits");
+  BOUNDCHECK(index<X.getRows());
+  return variance;
+}
+void CMultiDimIntegralLimitsKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  MATRIXPROPERTIES(K.isSquare());
+  requireActiveColumns(X, activeDims, "Multidimensional_Integral_Limits");
+  const unsigned int nd = _nDim();
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int j=0; j<X.getRows(); j++)
+    {
+      double prod = 1.0;
+      for(unsigned int q=0; q<nd; q++)
+      {
+        const unsigned int c0 = activeDims[2*q], c1 = activeDims[2*q+1];
+        prod *= integral_kxx_lim(X.getVal(i, c0), X.getVal(j, c0), X.getVal(i, c1), X.getVal(j, c1), lengthscales[q]);
+      }
+      K.setVal(variance * prod, i, j);
+    }
+  K.setSymmetric(true);
+}
+void CMultiDimIntegralLimitsKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==X2.getRows());
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int j=0; j<X2.getRows(); j++)
+      K.setVal(computeElement(X, i, X2, j), i, j);
+}
+void CMultiDimIntegralLimitsKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==1);
+  BOUNDCHECK(row<X2.getRows());
+  for(unsigned int i=0; i<X.getRows(); i++)
+    K.setVal(computeElement(X, i, X2, row), i, 0);
+}
+void CMultiDimIntegralLimitsKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  BOUNDCHECK(row<X.getRows());
+  DIMENSIONMATCH(gX.getRows()==X2.getRows());
+  DIMENSIONMATCH(gX.getCols()==X2.getCols());
+  requireActiveColumns(X, activeDims, "Multidimensional_Integral_Limits");
+  requireActiveColumns(X2, activeDims, "Multidimensional_Integral_Limits");
+  if(!addG)
+    for(unsigned int k=0; k<gX.getRows(); k++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, k, c);
+  const unsigned int nd = _nDim();
+  vector<double> f(nd);
+  for(unsigned int k=0; k<X2.getRows(); k++)
+  {
+    for(unsigned int q=0; q<nd; q++)
+    {
+      const unsigned int c0 = activeDims[2*q], c1 = activeDims[2*q+1];
+      f[q] = integral_kxf_lim(X.getVal(row, c0), X2.getVal(k, c0), X.getVal(row, c1), lengthscales[q]);
+    }
+    for(unsigned int q=0; q<nd; q++)
+    {
+      double other = variance;
+      for(unsigned int r=0; r<nd; r++)
+        if(r != q) other *= f[r];
+      const unsigned int c0 = activeDims[2*q], c1 = activeDims[2*q+1];
+      const double t = X.getVal(row, c0), s = X.getVal(row, c1), tp = X2.getVal(k, c0);
+      const double zt = (t - tp) / lengthscales[q], zs = (tp - s) / lengthscales[q];
+      gX.addVal(other * std::exp(-zt * zt), k, c0);
+      gX.addVal(-other * std::exp(-zs * zs), k, c1);
+    }
+  }
+}
+void CMultiDimIntegralLimitsKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  if(!addG)
+    for(unsigned int i=0; i<gX.getRows(); i++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, i, c);
+}
+void CMultiDimIntegralLimitsKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows()==1);
+  DIMENSIONMATCH(g.getCols()==nParams);
+  DIMENSIONMATCH(cvGrd.getRows()==X.getRows());
+  DIMENSIONMATCH(cvGrd.getCols()==X.getRows());
+  requireActiveColumns(X, activeDims, "Multidimensional_Integral_Limits");
+  const unsigned int nd = _nDim();
+  vector<double> gv(nParams, 0.0);
+  vector<double> kt(nd), dkt(nd);
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int j=0; j<X.getRows(); j++)
+    {
+      const double c = cvGrd.getVal(i, j);
+      double prod = 1.0;
+      for(unsigned int q=0; q<nd; q++)
+      {
+        const unsigned int c0 = activeDims[2*q], c1 = activeDims[2*q+1];
+        const double t = X.getVal(i, c0), tp = X.getVal(j, c0);
+        const double s = X.getVal(i, c1), sp = X.getVal(j, c1);
+        kt[q] = integral_kxx_lim(t, tp, s, sp, lengthscales[q]);
+        dkt[q] = integral_dkdl_lim(t, tp, s, sp, lengthscales[q]);
+        prod *= kt[q];
+      }
+      gv[0] += c * prod;
+      for(unsigned int q=0; q<nd; q++)
+      {
+        double dprod = variance * dkt[q];
+        for(unsigned int r=0; r<nd; r++)
+          if(r != q) dprod *= kt[r];
+        gv[1 + q] += c * dprod;
+      }
+    }
+  for(unsigned int p=0; p<nParams; p++)
+    g.setVal(gv[p], p);
+  if(regularise)
+    addPriorGrad(g);
+}
+void CMultiDimIntegralLimitsKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  if(&X == &X2 || (X.dimensionsMatch(X2) && X.equals(X2)))
+  {
+    getGradParams(g, X, cvGrd, regularise);
+    return;
+  }
+  throw ndlexceptions::NotImplementedError("Multidimensional_Integral_Limits: parameter gradients for cross-covariance K_xf are not implemented.");
+}
+double CMultiDimIntegralLimitsKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  CMatrix g(1, nParams);
+  getGradParams(g, X, X2, cvGrd, false);
+  return g.getVal(index);
+}
+double CMultiDimIntegralLimitsKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  CMatrix g(1, nParams);
+  getGradParams(g, X, cvGrd, false);
+  return g.getVal(index);
+}
+void CMultiDimIntegralLimitsKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "numParams", getNumParams());
+  CMatrix par(1, getNumParams());
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CMultiDimIntegralLimitsKern::readParamsFromStream(istream& in)
+{
+  const unsigned int d = readIntFromStream(in, "inputDim");
+  setInputDim(d);
+  unsigned int nPars = readIntFromStream(in, "numParams");
+  if(nPars!=getNumParams())
+    throw ndlexceptions::StreamFormatError("numParams", "Listed number of parameters does not match computed number of parameters.");
+  CMatrix par(1, nPars);
+  par.fromStream(in);
+  setParams(par);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
 // CIP-004A Phase 2: GPy spectral periodic kernels (GPy periodic.py).
 // Value path (K, Kdiag), analytic parameter gradients (port of GPy's update_gradients_full) and
 // input gradients (an addition over GPy). Checked by finite differences in testGpyPhase2Kern and
@@ -14670,6 +15356,12 @@ CKern* readKernFromStream(istream& in)
     pkern = new CSplitKern();
   else if(type=="detime")
     pkern = new CDeTimeKern();
+  else if(type=="integral")
+    pkern = new CIntegralKern();
+  else if(type=="integrallimits")
+    pkern = new CIntegralLimitsKern();
+  else if(type=="mdintegrallimits")
+    pkern = new CMultiDimIntegralLimitsKern();
   else
     throw ndlexceptions::StreamFormatError("type", "Unknown kernel type " + type);
   pkern->readParamsFromStream(in);  

@@ -1443,6 +1443,123 @@ class DEtime(Kern):
 DiffGenomeKern = DEtime
 
 
+class Integral(Kern):
+    """1D integral observation kernel (GPy ``Integral``).
+
+    ``K(X)`` is integral-to-integral covariance ``K_xx``; ``K(X, X2)`` is integral-to-latent
+    cross-covariance ``K_xf``. Parameter order: ``variances``, ``lengthscale``.
+    """
+
+    def __init__(
+        self,
+        input_dim: int = 1,
+        variances: float = 1.0,
+        lengthscale: float = 1.0,
+        *,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        if int(input_dim) < 1:
+            raise ValueError("input_dim must be >= 1")
+        self.input_dim = int(input_dim)
+        self.variance = float(np.asarray(variances, dtype=float).ravel()[0])
+        self.lengthscale = float(np.asarray(lengthscale, dtype=float).ravel()[0])
+        self.active_dims = (
+            [int(d) for d in active_dims] if active_dims is not None else None
+        )
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part: dict[str, Any] = {
+            "type": "integral",
+            "input_dim": self.input_dim,
+            "variance": self.variance,
+            "lengthscale": self.lengthscale,
+        }
+        if self.active_dims is not None:
+            part["active_dims"] = list(self.active_dims)
+        return [part]
+
+    def __repr__(self) -> str:
+        return f"Integral({self.input_dim}, variances={self.variance!r}, lengthscale={self.lengthscale!r})"
+
+
+class Integral_Limits(Kern):
+    """1D integral kernel with explicit ``[s, t]`` limits (GPy ``Integral_Limits``).
+
+    Columns 0 and 1 hold upper (``t``) and lower (``s``) bin limits. Parameter order:
+    ``variances``, ``lengthscale``.
+    """
+
+    def __init__(
+        self,
+        input_dim: int = 2,
+        variances: float = 1.0,
+        lengthscale: float = 1.0,
+        *,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        if int(input_dim) < 2:
+            raise ValueError("Integral_Limits requires input_dim >= 2")
+        self.input_dim = int(input_dim)
+        self.variance = float(np.asarray(variances, dtype=float).ravel()[0])
+        self.lengthscale = float(np.asarray(lengthscale, dtype=float).ravel()[0])
+        self.active_dims = (
+            [int(d) for d in active_dims] if active_dims is not None else None
+        )
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part: dict[str, Any] = {
+            "type": "integrallimits",
+            "input_dim": self.input_dim,
+            "variance": self.variance,
+            "lengthscale": self.lengthscale,
+        }
+        if self.active_dims is not None:
+            part["active_dims"] = list(self.active_dims)
+        return [part]
+
+    def __repr__(self) -> str:
+        return f"Integral_Limits({self.input_dim}, variances={self.variance!r}, lengthscale={self.lengthscale!r})"
+
+
+class Multidimensional_Integral_Limits(Kern):
+    """Multi-dimensional integral kernel with explicit bin limits (GPy ``Multidimensional_Integral_Limits``).
+
+    Each pair of input columns ``(2q, 2q+1)`` holds ``(t_q, s_q)`` for dimension ``q``.
+    Parameter order: ``variances``, followed by ``input_dim // 2`` ``lengthscales``.
+    """
+
+    def __init__(
+        self,
+        input_dim: int,
+        variances: float = 1.0,
+        lengthscale: Any = 1.0,
+        *,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        if int(input_dim) < 2 or int(input_dim) % 2 != 0:
+            raise ValueError("Multidimensional_Integral_Limits requires an even input_dim >= 2")
+        self.input_dim = int(input_dim)
+        self.variance = float(np.asarray(variances, dtype=float).ravel()[0])
+        self.lengthscales = _per_dimension(lengthscale, self.input_dim // 2, "lengthscale")
+        self.active_dims = (
+            [int(d) for d in active_dims] if active_dims is not None else None
+        )
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part: dict[str, Any] = {
+            "type": "mdintegrallimits",
+            "input_dim": self.input_dim,
+            "variance": self.variance,
+            "lengthscales": list(self.lengthscales),
+        }
+        if self.active_dims is not None:
+            part["active_dims"] = list(self.active_dims)
+        return [part]
+
+    def __repr__(self) -> str:
+        return f"Multidimensional_Integral_Limits({self.input_dim}, variances={self.variance!r})"
+
+
 class Coregionalize(Kern):
     """Output coregionalization B = W W^T + diag(kappa) (GPy ``Coregionalize``).
 
@@ -2015,6 +2132,9 @@ __all__ = [
     "SplitKern",
     "DEtime",
     "DiffGenomeKern",
+    "Integral",
+    "Integral_Limits",
+    "Multidimensional_Integral_Limits",
     "Cosine",
     "Brownian",
     "WienerVelocity",

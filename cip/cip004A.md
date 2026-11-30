@@ -3,7 +3,7 @@ author: "Neil Lawrence"
 created: "2026-11-30"
 id: "004A"
 last_updated: "2026-11-30"
-status: "Proposed"
+status: "In Progress"
 compressed: false
 related_requirements: ["0005", "000E", "0008", "0006", "001F"]
 related_cips: ["000C", "0014", "001D", "0038", "0048", "004B"]
@@ -24,8 +24,8 @@ title: "GPy 1.16rc covariance parity — complete remaining GPy.kern catalogue"
 ## Status
 
 - [x] Proposed - Initial idea documented
-- [ ] Accepted - Approved, ready to start work
-- [ ] In Progress - Actively being implemented
+- [x] Accepted - Approved, ready to start work (2026-11-30)
+- [x] In Progress - Actively being implemented (Phase 1 on branch `cip004A-gpy-covariance-parity`)
 - [ ] Implemented - Work complete, awaiting verification
 - [ ] Closed - Verified and complete
 - [ ] Rejected - Will not be implemented
@@ -65,7 +65,7 @@ Already implemented in C++ (`CKern.h`) and wrapped in `gpc.kern`:
 
 | GPy class | GPc C++ class | Stream `type` | Notes |
 |-----------|---------------|---------------|-------|
-| `WienerVelocity` | `CIntegratedBrownianKern` (exists) | `intbrownian` | Verify formula/scaling match with GPy `WienerVelocity`; wrap in `gpc.kern` |
+| `WienerVelocity` | `CWienerVelocityKern` (subclass of `CIntegratedBrownianKern`) | `wienervelocity` | Same formula and scaling as GPy `WienerVelocity` (verified); GPy name `WienerVelocity`; wrapped in `gpc.kern` |
 | `Fixed` | `CFixedKern` | `fixed` | Fixed Gram matrix \(K = \sigma^2 K_{\text{fixed}}\) |
 | `Precomputed` | `CPrecomputedKern` | `precomputed` | Precomputed covariance matrix lookup |
 | `WhiteHeteroscedastic` | `CWhiteHeteroscedasticKern` | `whitehetero` | Per-datum diagonal variance vector |
@@ -156,7 +156,7 @@ Already implemented in C++ (`CKern.h`) and wrapped in `gpc.kern`:
 
 ## Implementation Status
 
-- [ ] Phase 1: `WienerVelocity` wrap + `Fixed`, `Precomputed`, `WhiteHeteroscedastic`
+- [x] Phase 1: `WienerVelocity` wrap + `Fixed`, `Precomputed`, `WhiteHeteroscedastic` (C++ `testGpyPhase1Kern`, Python `tests/test_cip004a_phase1_gpy_parity.py`; not yet committed)
 - [ ] Phase 2: Spectral periodic kernels (`PeriodicExponential`, `PeriodicMatern32`, `PeriodicMatern52`)
 - [ ] Phase 3: `LinearFull`, `TruncLinear*`, `Spline`, and `BasisFuncKernel` family
 - [ ] Phase 4: `Symmetric`, `GridRBF`, `SplitKern`, `DEtime` / `DiffGenomeKern`

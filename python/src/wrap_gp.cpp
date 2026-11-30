@@ -262,6 +262,30 @@ unsigned int partInputDim(const py::dict& d, const CMatrix& X)
   return X.getCols();
 }
 
+// Nested list of numbers (rows of a square matrix) to CMatrix; used for the
+// Fixed / Precomputed covariance (CIP-004A Phase 1).
+CMatrix matrixFromNested(const py::object& obj, const char* what)
+{
+  if(obj.is_none())
+    throw ndlexceptions::Error(std::string(what) + " must be given as a list of rows");
+  py::sequence rows = py::reinterpret_borrow<py::sequence>(obj);
+  const ssize_t nr = py::len(rows);
+  if(nr == 0)
+    throw ndlexceptions::Error(std::string(what) + " must be non-empty");
+  py::sequence first = py::reinterpret_borrow<py::sequence>(rows[0]);
+  const ssize_t nc = py::len(first);
+  CMatrix M(static_cast<unsigned int>(nr), static_cast<unsigned int>(nc));
+  for(ssize_t r = 0; r < nr; ++r)
+  {
+    py::sequence row = py::reinterpret_borrow<py::sequence>(rows[r]);
+    if(py::len(row) != nc)
+      throw ndlexceptions::Error(std::string(what) + " rows must all have the same length");
+    for(ssize_t c = 0; c < nc; ++c)
+      M.setVal(py::cast<double>(row[c]), static_cast<unsigned int>(r), static_cast<unsigned int>(c));
+  }
+  return M;
+}
+
 void applyActiveDims(CKern& k, const py::dict& d)
 {
   if(!d.contains("active_dims"))
@@ -301,7 +325,10 @@ void applyAtomicParams(CKern& k, const py::dict& d)
     return;
   }
   if(isWhiteKernelName(type) || isBiasKernelName(type)
-     || isType(type, {"brownian", "Brownian"}))
+     || isType(type, {"brownian", "Brownian"})
+     || isType(type, {"wienervelocity", "WienerVelocity"})
+     || isType(type, {"fixed", "Fixed"})
+     || isType(type, {"precomputed", "Precomputed"}))
   {
     k.setByPath("variance", dictGet(d, "variance", 1.0));
     return;
@@ -383,7 +410,7 @@ void applyAtomicParams(CKern& k, const py::dict& d)
     }
     return;
   }
-  if(isType(type, {"indexwhite", "IndexWhite"}))
+  if(isType(type, {"indexwhite", "IndexWhite", "whitehetero", "WhiteHeteroscedastic", "white_hetero"}))
   {
     if(d.contains("variances"))
     {
@@ -543,6 +570,39 @@ makeAtomicKernFromPart(const CMatrix& X, const py::dict& d)
       throw ndlexceptions::Error("Brownian requires 1-D inputs (input_dim == 1).");
     k = std::make_unique<CBrownianKern>(inDim);
     label = "brownian";
+  }
+  else if(isType(type, {"wienervelocity", "WienerVelocity"}))
+  {
+    if(inDim != 1)
+      throw ndlexceptions::Error("WienerVelocity requires 1-D inputs (input_dim == 1).");
+    k = std::make_unique<CWienerVelocityKern>(inDim);
+    label = "wienervelocity";
+  }
+  else if(isType(type, {"fixed", "Fixed"}))
+  {
+    if(!d.contains("covariance"))
+      throw ndlexceptions::Error("Fixed requires 'covariance' (square list of rows).");
+    CMatrix C = matrixFromNested(py::object(d["covariance"]), "Fixed covariance");
+    k = std::make_unique<CFixedKern>(inDim, C);
+    label = "fixed";
+  }
+  else if(isType(type, {"precomputed", "Precomputed"}))
+  {
+    if(!d.contains("covariance"))
+      throw ndlexceptions::Error("Precomputed requires 'covariance' (square list of rows).");
+    CMatrix C = matrixFromNested(py::object(d["covariance"]), "Precomputed covariance");
+    k = std::make_unique<CPrecomputedKern>(inDim, C);
+    label = "precomputed";
+  }
+  else if(isType(type, {"whitehetero", "WhiteHeteroscedastic", "white_hetero"}))
+  {
+    unsigned int numData = dictGetUInt(d, "num_data", 0);
+    if(numData == 0 && d.contains("variances"))
+      numData = static_cast<unsigned int>(py::len(d["variances"]));
+    if(numData < 1)
+      throw ndlexceptions::Error("WhiteHeteroscedastic requires num_data >= 1 (or a 'variances' list).");
+    k = std::make_unique<CWhiteHeteroscedasticKern>(inDim, numData);
+    label = "whitehetero";
   }
   else if(isType(type, {"lin", "linear", "Linear", "linard"}))
   {

@@ -2240,6 +2240,141 @@ class CIntegratedBrownianKern: public CKern {
   double variance;
 };
 
+// WienerVelocity (GPy 1.16rc, CIP-004A Phase 1): the once-integrated Brownian covariance of
+// CIntegratedBrownianKern, exposed under GPy's name so parameter paths read WienerVelocity.variance.
+// GPy's K(t,t') = variance*(min^3/3 + |t-t'| min^2/2) for same-signed t,t' and zero otherwise,
+// which is the CIntegratedBrownianKern formula.
+class CWienerVelocityKern: public CIntegratedBrownianKern {
+ public:
+  CWienerVelocityKern();
+  CWienerVelocityKern(unsigned int inDim);
+  CWienerVelocityKern(const CMatrix& X);
+  ~CWienerVelocityKern();
+  CWienerVelocityKern(const CWienerVelocityKern&);
+  CWienerVelocityKern* clone() const
+  {
+    return new CWienerVelocityKern(*this);
+  }
+
+ private:
+  void _initName();
+};
+
+// Fixed covariance (GPy Fixed, CIP-004A Phase 1): K = variance*C on the n training points that C
+// was built for, so K(X,X) requires X to have n rows. Cross-covariances K(X,X2) are zero, as in GPy.
+// computeElement is the self element variance*C(i,j); every two-argument compute path returns zero.
+class CFixedKern: public CKern {
+ public:
+  CFixedKern();
+  CFixedKern(unsigned int inDim, const CMatrix& covariance);
+  CFixedKern(const CFixedKern&);
+  ~CFixedKern();
+  CFixedKern* clone() const
+  {
+    return new CFixedKern(*this);
+  }
+  const CMatrix& getCovariance() const { return covariance; }
+  double getVariance() const;
+  void setVariance(double val);
+  void setInitParam();
+  double diagComputeElement(const CMatrix& X, unsigned int index) const;
+  void setParam(double val, unsigned int paramNum);
+  double getParam(unsigned int paramNum) const;
+  void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
+  void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  double getWhite() const { return 0.0; }
+  double computeElement(const CMatrix& X1, unsigned int index1,
+                        const CMatrix& X2, unsigned int index2) const;
+  void compute(CMatrix& K, const CMatrix& X) const;
+  void compute(CMatrix& K, const CMatrix& X, const vector<unsigned int> indices) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const;
+  void compute(CMatrix& K, const CMatrix& X1, const vector<unsigned int> indices1,
+               const CMatrix& X2, const vector<unsigned int> indices2) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& covGrad) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& covGrad) const;
+  void writeParamsToStream(ostream& out) const;
+  void readParamsFromStream(istream& in);
+
+ private:
+  void _init();
+  void _checkTrainingRows(const CMatrix& X) const;
+  double variance;
+  CMatrix covariance;
+};
+
+// Precomputed covariance (GPy Precomputed, CIP-004A Phase 1): a 1-D index column selects rows and
+// columns of a stored matrix, K(x,x') = variance*C(x,x'). Unlike CFixedKern this is valid for
+// cross-covariances, because the index identifies the stored element.
+class CPrecomputedKern: public CKern {
+ public:
+  CPrecomputedKern();
+  CPrecomputedKern(unsigned int inDim, const CMatrix& covariance);
+  CPrecomputedKern(const CPrecomputedKern&);
+  ~CPrecomputedKern();
+  CPrecomputedKern* clone() const
+  {
+    return new CPrecomputedKern(*this);
+  }
+  const CMatrix& getCovariance() const { return covariance; }
+  double getVariance() const;
+  void setVariance(double val);
+  void setInitParam();
+  double diagComputeElement(const CMatrix& X, unsigned int index) const;
+  void setParam(double val, unsigned int paramNum);
+  double getParam(unsigned int paramNum) const;
+  void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
+  void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  double getWhite() const { return 0.0; }
+  double computeElement(const CMatrix& X1, unsigned int index1,
+                        const CMatrix& X2, unsigned int index2) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& covGrad) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& covGrad) const;
+  void writeParamsToStream(ostream& out) const;
+  void readParamsFromStream(istream& in);
+
+ private:
+  void _init();
+  unsigned int _indexOf(const CMatrix& X, unsigned int row) const;
+  double variance;
+  CMatrix covariance;
+};
+
+// Heteroscedastic white noise (GPy WhiteHeteroscedastic, CIP-004A Phase 1): one nugget variance per
+// training point. K(X,X) = diag(v) when X has numData rows, zero otherwise; cross-covariances are zero.
+class CWhiteHeteroscedasticKern: public CKern {
+ public:
+  CWhiteHeteroscedasticKern();
+  CWhiteHeteroscedasticKern(unsigned int inDim, unsigned int numData);
+  CWhiteHeteroscedasticKern(const CWhiteHeteroscedasticKern&);
+  ~CWhiteHeteroscedasticKern();
+  CWhiteHeteroscedasticKern* clone() const
+  {
+    return new CWhiteHeteroscedasticKern(*this);
+  }
+  unsigned int getNumData() const { return numData; }
+  double getVariance() const;
+  void setVariance(double val);
+  void setInitParam();
+  double diagComputeElement(const CMatrix& X, unsigned int index) const;
+  void setParam(double val, unsigned int paramNum);
+  double getParam(unsigned int paramNum) const;
+  void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
+  void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  double getWhite() const { return 0.0; }
+  double computeElement(const CMatrix& X1, unsigned int index1,
+                        const CMatrix& X2, unsigned int index2) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& covGrad) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& covGrad) const;
+  void writeParamsToStream(ostream& out) const;
+  void readParamsFromStream(istream& in);
+
+ private:
+  void _init();
+  unsigned int numData;
+  CMatrix variances;  // 1 x numData
+};
+
 // Coregionalize Kernel --- GPy Coregionalize: B = W W' + diag(kappa), K_nm = B_{i_n,i_m}.
 // inputDim is 1; setActiveDims({q}) when X has the index in column q (CIP-000D).
 class CCoregionalizeKern: public CKern {

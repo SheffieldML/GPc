@@ -112,6 +112,14 @@ bool typesCompatible(const string& type, const string& name)
     return true;
   if(type=="coregionalize" && name=="coregionalize")
     return true;
+  if(type=="wienervelocity" && (name=="WienerVelocity" || name=="wienervelocity"))
+    return true;
+  if(type=="fixed" && (name=="fixed" || name=="Fixed"))
+    return true;
+  if(type=="precomputed" && (name=="precomputed" || name=="Precomputed"))
+    return true;
+  if(type=="whitehetero" && (name=="white_hetero" || name=="whitehetero"))
+    return true;
   return false;
 }
 
@@ -131,6 +139,8 @@ string CKern::gpyComponentName() const
   if(t=="expquadcosine") return "ExpQuadCosine";
   if(t=="brownian") return "Brownian";
   if(t=="ibrownian" || t=="integratedbrownian") return "IntegratedBrownian";
+  if(t=="wienervelocity") return "WienerVelocity";
+  if(t=="whitehetero") return "white_hetero";
   if(t=="sim") return "eq_ode1";
   if(t=="lfm") return "eq_ode2";
   if(t=="rbfard") return "rbf";
@@ -1123,9 +1133,9 @@ unsigned int CTensorKern::addKern(const CKern* kern)
     throw ndlexceptions::Error("Components of a tensor kernel should not contain white noise");
 
   }
-  if(kern->getType()=="indexwhite")
+  if(kern->getType()=="indexwhite" || kern->getType()=="fixed" || kern->getType()=="whitehetero")
   {
-    throw ndlexceptions::Error("indexwhite must be summed outside a tensor (CIP-000D), not multiplied inside it");
+    throw ndlexceptions::Error("indexwhite, fixed and whitehetero must be summed outside a tensor (CIP-000D, CIP-004A), not multiplied inside it");
   }
   return CComponentKern::addKern(kern);
 }
@@ -1135,9 +1145,9 @@ unsigned int CTensorKern::addKern(std::unique_ptr<CKern> kern)
   {
     throw ndlexceptions::Error("Components of a tensor kernel should not contain white noise");
   }
-  if(kern->getType()=="indexwhite")
+  if(kern->getType()=="indexwhite" || kern->getType()=="fixed" || kern->getType()=="whitehetero")
   {
-    throw ndlexceptions::Error("indexwhite must be summed outside a tensor (CIP-000D), not multiplied inside it");
+    throw ndlexceptions::Error("indexwhite, fixed and whitehetero must be summed outside a tensor (CIP-000D, CIP-004A), not multiplied inside it");
   }
   return CComponentKern::addKern(std::move(kern));
 }
@@ -10276,6 +10286,506 @@ void CIndexWhiteKern::readParamsFromStream(istream& in)
   readPriorsFromStream(in, numPriors);
 }
 
+// ---------------------------------------------------------------------------
+// CIP-004A Phase 1: GPy-parity static and precomputed covariances.
+// ---------------------------------------------------------------------------
+
+// WienerVelocity: CIntegratedBrownianKern under GPy's name.
+CWienerVelocityKern::CWienerVelocityKern() : CIntegratedBrownianKern()
+{
+  _initName();
+}
+CWienerVelocityKern::CWienerVelocityKern(unsigned int inDim) : CIntegratedBrownianKern(inDim)
+{
+  _initName();
+}
+CWienerVelocityKern::CWienerVelocityKern(const CMatrix& X) : CIntegratedBrownianKern(X)
+{
+  _initName();
+}
+CWienerVelocityKern::CWienerVelocityKern(const CWienerVelocityKern& kern)
+  : CIntegratedBrownianKern(kern)
+{
+  _initName();
+}
+CWienerVelocityKern::~CWienerVelocityKern()
+{
+}
+void CWienerVelocityKern::_initName()
+{
+  setType("wienervelocity");
+  setName("WienerVelocity");
+}
+
+// Fixed: K = variance*C on the n training points that C was built for.
+CFixedKern::CFixedKern() : CKern(), variance(1.0)
+{
+  _init();
+  setInputDim(1);
+}
+CFixedKern::CFixedKern(unsigned int inDim, const CMatrix& K)
+  : CKern(), variance(1.0), covariance(K)
+{
+  if(!K.isSquare())
+    throw ndlexceptions::Error("Fixed kernel covariance must be square.");
+  _init();
+  setInputDim(inDim);
+}
+CFixedKern::CFixedKern(const CFixedKern& kern)
+  : CKern(kern), variance(kern.variance), covariance(kern.covariance)
+{
+  _init();
+  setInputDim(kern.getInputDim());
+  activeDims = kern.activeDims;
+}
+CFixedKern::~CFixedKern()
+{
+}
+void CFixedKern::_init()
+{
+  nParams = 1;
+  setType("fixed");
+  setName("fixed");
+  setStationary(false);
+  paramNames.clear();
+  clearTransforms();
+  setParamName("variance", 0);
+  addTransform(CTransform::defaultPositive(), 0);
+}
+void CFixedKern::_checkTrainingRows(const CMatrix& X) const
+{
+  if(X.getRows()!=covariance.getRows())
+    throw ndlexceptions::Error("Fixed kernel: covariance is " + ndlstrutil::itoa(covariance.getRows())
+                               + " x " + ndlstrutil::itoa(covariance.getCols()) + " but X has "
+                               + ndlstrutil::itoa(X.getRows()) + " rows. Fixed applies only to the "
+                               + "training set it was built for (GPy Fixed).");
+}
+double CFixedKern::getVariance() const
+{
+  return variance;
+}
+void CFixedKern::setVariance(double val)
+{
+  variance = val;
+}
+void CFixedKern::setInitParam()
+{
+  variance = 1.0;
+}
+double CFixedKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  _checkTrainingRows(X);
+  return variance*covariance.getVal(index, index);
+}
+void CFixedKern::setParam(double val, unsigned int paramNo)
+{
+  if(paramNo!=0)
+    throw ndlexceptions::Error("CFixedKern: parameter index out of range.");
+  variance = val;
+}
+double CFixedKern::getParam(unsigned int paramNo) const
+{
+  if(paramNo!=0)
+    throw ndlexceptions::Error("CFixedKern: parameter index out of range.");
+  return variance;
+}
+void CFixedKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  DIMENSIONMATCH(gX.getRows()==X2.getRows());
+  DIMENSIONMATCH(X.getCols()==X2.getCols());
+  if(!addG)
+    gX.zeros();
+}
+void CFixedKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  if(!addG)
+    gX.zeros();
+}
+double CFixedKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                  const CMatrix& X2, unsigned int index2) const
+{
+  if(index1>=covariance.getRows() || index2>=covariance.getCols())
+    throw ndlexceptions::Error("CFixedKern: index out of range of the stored covariance.");
+  return variance*covariance.getVal(index1, index2);
+}
+void CFixedKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  _checkTrainingRows(X);
+  DIMENSIONMATCH(K.getRows()==covariance.getRows());
+  DIMENSIONMATCH(K.getCols()==covariance.getCols());
+  for(unsigned int i=0; i<covariance.getRows(); i++)
+    for(unsigned int j=0; j<covariance.getCols(); j++)
+      K.setVal(variance*covariance.getVal(i, j), i, j);
+  K.setSymmetric(true);
+}
+void CFixedKern::compute(CMatrix& K, const CMatrix& X, const vector<unsigned int> indices) const
+{
+  _checkTrainingRows(X);
+  DIMENSIONMATCH(K.getRows()==indices.size());
+  DIMENSIONMATCH(K.getCols()==indices.size());
+  for(unsigned int a=0; a<indices.size(); a++)
+  {
+    for(unsigned int b=0; b<indices.size(); b++)
+    {
+      if(indices[a]>=covariance.getRows() || indices[b]>=covariance.getCols())
+        throw ndlexceptions::Error("CFixedKern: index out of range of the stored covariance.");
+      K.setVal(variance*covariance.getVal(indices[a], indices[b]), a, b);
+    }
+  }
+}
+void CFixedKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  // GPy Fixed: cross-covariances are zero.
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==X2.getRows());
+  K.zeros();
+}
+void CFixedKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==1);
+  K.zeros();
+}
+void CFixedKern::compute(CMatrix& K, const CMatrix& X1, const vector<unsigned int> indices1,
+                         const CMatrix& X2, const vector<unsigned int> indices2) const
+{
+  DIMENSIONMATCH(K.getRows()==indices1.size());
+  DIMENSIONMATCH(K.getCols()==indices2.size());
+  K.zeros();
+}
+double CFixedKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& covGrad) const
+{
+  if(index!=0)
+    throw ndlexceptions::Error("CFixedKern: parameter index out of range.");
+  return 0.0;
+}
+double CFixedKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& covGrad) const
+{
+  if(index!=0)
+    throw ndlexceptions::Error("CFixedKern: parameter index out of range.");
+  _checkTrainingRows(X);
+  DIMENSIONMATCH(covGrad.getRows()==covariance.getRows());
+  DIMENSIONMATCH(covGrad.getCols()==covariance.getCols());
+  double g = 0.0;
+  for(unsigned int i=0; i<covariance.getRows(); i++)
+    for(unsigned int j=0; j<covariance.getCols(); j++)
+      g += covGrad.getVal(i, j)*covariance.getVal(i, j);
+  return g;
+}
+void CFixedKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "numParams", getNumParams());
+  CMatrix par(1, getNumParams());
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "covarianceSize", covariance.getRows());
+  covariance.toStream(out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CFixedKern::readParamsFromStream(istream& in)
+{
+  setInputDim(readIntFromStream(in, "inputDim"));
+  unsigned int nPars = readIntFromStream(in, "numParams");
+  _init();
+  if(nPars!=getNumParams())
+    throw ndlexceptions::StreamFormatError("numParams", "Listed number of parameters does not match computed number of parameters.");
+  CMatrix par(1, nPars);
+  par.fromStream(in);
+  setParams(par);
+  unsigned int n = readIntFromStream(in, "covarianceSize");
+  covariance.resize(n, n);
+  covariance.fromStream(in);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
+// Precomputed: K(x,x') = variance*C(idx(x), idx(x')), idx read from the active 1-D index column.
+CPrecomputedKern::CPrecomputedKern() : CKern(), variance(1.0)
+{
+  _init();
+  setInputDim(1);
+}
+CPrecomputedKern::CPrecomputedKern(unsigned int inDim, const CMatrix& K)
+  : CKern(), variance(1.0), covariance(K)
+{
+  if(!K.isSquare())
+    throw ndlexceptions::Error("Precomputed kernel covariance must be square.");
+  if(inDim!=1)
+    throw ndlexceptions::Error("Precomputed is defined on a 1-D index (GPy Precomputed).");
+  _init();
+  setInputDim(inDim);
+}
+CPrecomputedKern::CPrecomputedKern(const CPrecomputedKern& kern)
+  : CKern(kern), variance(kern.variance), covariance(kern.covariance)
+{
+  _init();
+  setInputDim(kern.getInputDim());
+  activeDims = kern.activeDims;
+}
+CPrecomputedKern::~CPrecomputedKern()
+{
+}
+void CPrecomputedKern::_init()
+{
+  nParams = 1;
+  setType("precomputed");
+  setName("precomputed");
+  setStationary(false);
+  paramNames.clear();
+  clearTransforms();
+  setParamName("variance", 0);
+  addTransform(CTransform::defaultPositive(), 0);
+}
+unsigned int CPrecomputedKern::_indexOf(const CMatrix& X, unsigned int row) const
+{
+  if(activeDims.size()!=1)
+    throw ndlexceptions::Error("CPrecomputedKern: expects exactly one active dimension holding the index.");
+  const unsigned int col = activeDims[0];
+  if(col>=X.getCols())
+    throw ndlexceptions::Error("CPrecomputedKern: index column out of range of X.");
+  return indexFromDouble(X.getVal(row, col), covariance.getRows());
+}
+double CPrecomputedKern::getVariance() const
+{
+  return variance;
+}
+void CPrecomputedKern::setVariance(double val)
+{
+  variance = val;
+}
+void CPrecomputedKern::setInitParam()
+{
+  variance = 1.0;
+}
+double CPrecomputedKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  const unsigned int u = _indexOf(X, index);
+  return variance*covariance.getVal(u, u);
+}
+void CPrecomputedKern::setParam(double val, unsigned int paramNo)
+{
+  if(paramNo!=0)
+    throw ndlexceptions::Error("CPrecomputedKern: parameter index out of range.");
+  variance = val;
+}
+double CPrecomputedKern::getParam(unsigned int paramNo) const
+{
+  if(paramNo!=0)
+    throw ndlexceptions::Error("CPrecomputedKern: parameter index out of range.");
+  return variance;
+}
+void CPrecomputedKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  DIMENSIONMATCH(gX.getRows()==X2.getRows());
+  DIMENSIONMATCH(X.getCols()==X2.getCols());
+  if(!addG)
+    gX.zeros();
+}
+void CPrecomputedKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  if(!addG)
+    gX.zeros();
+}
+double CPrecomputedKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                        const CMatrix& X2, unsigned int index2) const
+{
+  const unsigned int u = _indexOf(X1, index1);
+  const unsigned int v = _indexOf(X2, index2);
+  return variance*covariance.getVal(u, v);
+}
+double CPrecomputedKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& covGrad) const
+{
+  if(index!=0)
+    throw ndlexceptions::Error("CPrecomputedKern: parameter index out of range.");
+  DIMENSIONMATCH(covGrad.getRows()==X.getRows());
+  DIMENSIONMATCH(covGrad.getCols()==X2.getRows());
+  vector<unsigned int> u(X.getRows()), v(X2.getRows());
+  for(unsigned int i=0; i<X.getRows(); i++)
+    u[i] = _indexOf(X, i);
+  for(unsigned int j=0; j<X2.getRows(); j++)
+    v[j] = _indexOf(X2, j);
+  double g = 0.0;
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int j=0; j<X2.getRows(); j++)
+      g += covGrad.getVal(i, j)*covariance.getVal(u[i], v[j]);
+  return g;
+}
+double CPrecomputedKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& covGrad) const
+{
+  return getGradParam(index, X, X, covGrad);
+}
+void CPrecomputedKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "numParams", getNumParams());
+  CMatrix par(1, getNumParams());
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "covarianceSize", covariance.getRows());
+  covariance.toStream(out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CPrecomputedKern::readParamsFromStream(istream& in)
+{
+  setInputDim(readIntFromStream(in, "inputDim"));
+  unsigned int nPars = readIntFromStream(in, "numParams");
+  _init();
+  if(nPars!=getNumParams())
+    throw ndlexceptions::StreamFormatError("numParams", "Listed number of parameters does not match computed number of parameters.");
+  CMatrix par(1, nPars);
+  par.fromStream(in);
+  setParams(par);
+  unsigned int n = readIntFromStream(in, "covarianceSize");
+  covariance.resize(n, n);
+  covariance.fromStream(in);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
+// WhiteHeteroscedastic: one nugget variance per training point (diagonal only).
+CWhiteHeteroscedasticKern::CWhiteHeteroscedasticKern() : CKern(), numData(1)
+{
+  _init();
+  setInputDim(1);
+}
+CWhiteHeteroscedasticKern::CWhiteHeteroscedasticKern(unsigned int inDim, unsigned int n)
+  : CKern(), numData(n)
+{
+  if(numData<1)
+    throw ndlexceptions::Error("WhiteHeteroscedastic requires numData >= 1.");
+  _init();
+  setInputDim(inDim);
+}
+CWhiteHeteroscedasticKern::CWhiteHeteroscedasticKern(const CWhiteHeteroscedasticKern& kern)
+  : CKern(kern), numData(kern.numData), variances(kern.variances)
+{
+  _init();
+  setInputDim(kern.getInputDim());
+  activeDims = kern.activeDims;
+  variances = kern.variances;
+}
+CWhiteHeteroscedasticKern::~CWhiteHeteroscedasticKern()
+{
+}
+void CWhiteHeteroscedasticKern::_init()
+{
+  nParams = numData;
+  setType("whitehetero");
+  setName("white_hetero");
+  setStationary(false);
+  variances.resize(1, numData);
+  paramNames.clear();
+  clearTransforms();
+  for(unsigned int i=0; i<nParams; i++)
+  {
+    setParamName("variance_" + ndlstrutil::itoa(i), i);
+    addTransform(CTransform::defaultPositive(), i);
+  }
+}
+double CWhiteHeteroscedasticKern::getVariance() const
+{
+  double s = 0.0;
+  for(unsigned int d=0; d<numData; d++)
+    s += variances.getVal(d);
+  return s/static_cast<double>(numData);
+}
+void CWhiteHeteroscedasticKern::setVariance(double val)
+{
+  for(unsigned int d=0; d<numData; d++)
+    variances.setVal(val, d);
+}
+void CWhiteHeteroscedasticKern::setInitParam()
+{
+  variances.setVals(1.0);
+}
+double CWhiteHeteroscedasticKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  // GPy WhiteHeteroscedastic: the diagonal is zero unless X is the training set.
+  if(X.getRows()!=numData)
+    return 0.0;
+  return variances.getVal(index);
+}
+void CWhiteHeteroscedasticKern::setParam(double val, unsigned int paramNo)
+{
+  if(paramNo>=nParams)
+    throw ndlexceptions::Error("CWhiteHeteroscedasticKern: parameter index out of range.");
+  variances.setVal(val, paramNo);
+}
+double CWhiteHeteroscedasticKern::getParam(unsigned int paramNo) const
+{
+  if(paramNo>=nParams)
+    throw ndlexceptions::Error("CWhiteHeteroscedasticKern: parameter index out of range.");
+  return variances.getVal(paramNo);
+}
+void CWhiteHeteroscedasticKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  DIMENSIONMATCH(gX.getRows()==X2.getRows());
+  DIMENSIONMATCH(X.getCols()==X2.getCols());
+  if(!addG)
+    gX.zeros();
+}
+void CWhiteHeteroscedasticKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  if(!addG)
+    gX.zeros();
+}
+double CWhiteHeteroscedasticKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                                 const CMatrix& X2, unsigned int index2) const
+{
+  return 0.0;
+}
+double CWhiteHeteroscedasticKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& covGrad) const
+{
+  BOUNDCHECK(index<nParams);
+  return 0.0;
+}
+double CWhiteHeteroscedasticKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& covGrad) const
+{
+  BOUNDCHECK(index<nParams);
+  if(X.getRows()!=numData)
+    return 0.0;
+  return covGrad.getVal(index, index);
+}
+void CWhiteHeteroscedasticKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "numData", numData);
+  writeToStream(out, "numParams", getNumParams());
+  CMatrix par(1, getNumParams());
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CWhiteHeteroscedasticKern::readParamsFromStream(istream& in)
+{
+  setInputDim(readIntFromStream(in, "inputDim"));
+  numData = readIntFromStream(in, "numData");
+  if(numData<1)
+    throw ndlexceptions::StreamFormatError("numData", "WhiteHeteroscedastic requires numData >= 1.");
+  _init();
+  unsigned int nPars = readIntFromStream(in, "numParams");
+  if(nPars!=getNumParams())
+    throw ndlexceptions::StreamFormatError("numParams", "Listed number of parameters does not match computed number of parameters.");
+  CMatrix par(1, nPars);
+  par.fromStream(in);
+  setParams(par);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
 CTensorKern* createIcmKern(const CKern& spatial, unsigned int numOutputs, unsigned int rank)
 {
   unsigned int q = spatial.getInputDim();
@@ -10440,6 +10950,14 @@ CKern* readKernFromStream(istream& in)
     pkern = new CTensorKern();
   else if(type=="conv")
     pkern = new CConvKern();
+  else if(type=="wienervelocity")
+    pkern = new CWienerVelocityKern();
+  else if(type=="fixed")
+    pkern = new CFixedKern();
+  else if(type=="precomputed")
+    pkern = new CPrecomputedKern();
+  else if(type=="whitehetero")
+    pkern = new CWhiteHeteroscedasticKern();
   else
     throw ndlexceptions::StreamFormatError("type", "Unknown kernel type " + type);
   pkern->readParamsFromStream(in);  

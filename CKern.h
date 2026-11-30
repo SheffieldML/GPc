@@ -2381,7 +2381,8 @@ class CWhiteHeteroscedasticKern: public CKern {
 // phi_k = -pi/2 (k even) or 0 (k odd), and the RKHS Gram matrix G built from
 // the spectral integral over [lower, upper] (GPy periodic.py, Gram_matrix).
 // Parameters: variance, lengthscale, period. n_freq, lower, upper are fixed.
-// Parameter gradients are Phase 2b; until then they throw NotImplementedError.
+// Analytic parameter gradients (Phase 2b) port GPy's update_gradients_full. Input gradients
+// are an addition over GPy 1.16rc2, which defines none for periodic kernels.
 class CPeriodicExpKern: public CKern {
  public:
   CPeriodicExpKern();

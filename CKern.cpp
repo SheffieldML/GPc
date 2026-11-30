@@ -11003,13 +11003,64 @@ void CPeriodicExpKern::compute(CMatrix& K, const CMatrix& X) const
   compute(K, X, X);
   K.setSymmetric(true);
 }
+// Input gradients (CIP-004A Phase 2b). K(x, x') = F(x) Ginv F(x')^T with F_p(x) = cos(omega_p x + phi_p),
+// so dF_p/dx = -omega_p sin(omega_p x + phi_p). Only the active input column enters the kernel, so the
+// gradient is zero in every other column. GPy 1.16rc2 defines no input gradient for periodic kernels;
+// this is an addition, checked against finite differences in testGpyPhase2Kern.
 void CPeriodicExpKern::getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG) const
 {
-  throw ndlexceptions::NotImplementedError("getGradX is not implemented for PeriodicExponential (GPy 1.16rc2 has no input gradient for periodic kernels either).");
+  DIMENSIONMATCH(g.getRows() == X2.getRows());
+  DIMENSIONMATCH(g.getCols() == X2.getCols());
+  DIMENSIONMATCH(X.getCols() == X2.getCols());
+  BOUNDCHECK(pointNo < X.getRows());
+  const unsigned int nB = 2*nFreq;
+  const double x = _input(X, pointNo);
+  const unsigned int col = activeDims[0];
+
+  // dK(x, x2_k)/dx = sum_pq dF_p(x) Ginv_pq F_q(x2_k) = sum_q dFG_q F_q(x2_k), with dFG = dF^T Ginv.
+  vector<double> dF(nB), dFG(nB, 0.0), F2(nB);
+  for(unsigned int p = 0; p < nB; p++)
+    dF[p] = -basisOmega[p] * sin(basisOmega[p] * x + basisPhase[p]);
+  for(unsigned int q = 0; q < nB; q++)
+    for(unsigned int p = 0; p < nB; p++)
+      dFG[q] += dF[p] * Ginv.getVal(p, q);
+
+  for(unsigned int k = 0; k < X2.getRows(); k++)
+  {
+    _basisRow(_input(X2, k), F2);
+    double val = 0.0;
+    for(unsigned int q = 0; q < nB; q++)
+      val += dFG[q] * F2[q];
+    for(unsigned int j = 0; j < X2.getCols(); j++)
+    {
+      const double v = (j == col) ? val : 0.0;
+      if(addG)
+        g.addVal(v, k, j);
+      else
+        g.setVal(v, k, j);
+    }
+  }
 }
 void CPeriodicExpKern::getDiagGradX(CMatrix& g, const CMatrix& X, bool addG) const
 {
-  throw ndlexceptions::NotImplementedError("getDiagGradX is not implemented for PeriodicExponential (GPy 1.16rc2 has no input gradient for periodic kernels either).");
+  DIMENSIONMATCH(g.dimensionsMatch(X));
+  if(!addG)
+    g.zeros();
+  const unsigned int nB = 2*nFreq;
+  vector<double> dF(nB), F(nB);
+  for(unsigned int i = 0; i < X.getRows(); i++)
+  {
+    const double x = _input(X, i);  // validates activeDims before it is read below
+    _basisRow(x, F);
+    for(unsigned int p = 0; p < nB; p++)
+      dF[p] = -basisOmega[p] * sin(basisOmega[p] * x + basisPhase[p]);
+    // d/dx [F(x) Ginv F(x)^T] = dF Ginv F^T + F Ginv dF^T.
+    double val = 0.0;
+    for(unsigned int p = 0; p < nB; p++)
+      for(unsigned int q = 0; q < nB; q++)
+        val += dF[p] * Ginv.getVal(p, q) * F[q] + F[p] * Ginv.getVal(p, q) * dF[q];
+    g.addVal(val, i, activeDims[0]);
+  }
 }
 // ---------------------------------------------------------------------------
 // CIP-004A Phase 2b: analytic parameter gradients for PeriodicExponential.

@@ -159,7 +159,7 @@ Already implemented in C++ (`CKern.h`) and wrapped in `gpc.kern`:
 - [x] Phase 1: `WienerVelocity` wrap + `Fixed`, `Precomputed`, `WhiteHeteroscedastic` (C++ `testGpyPhase1Kern`, Python `tests/test_cip004a_phase1_gpy_parity.py`; committed in `3eebb55`)
 - [ ] Phase 2: Spectral periodic kernels (`PeriodicExponential`, `PeriodicMatern32`, `PeriodicMatern52`)
   - [x] Phase 2a: `PeriodicExponential` value path (C++ `CPeriodicExpKern` K/Kdiag/streams/guards, `testGpyPhase2Kern`; Python `PeriodicExponential` K and Kdiag match GPy in `tests/test_cip004a_phase2_gpy_parity.py`; gradients throw `NotImplementedError` until 2b)
-  - [x] Phase 2b: `PeriodicExponential` analytic parameter gradients (variance, lengthscale, period; port of GPy `update_gradients_full`; FD-checked in `testGpyPhase2Kern`, matched to GPy in `tests/test_cip004a_phase2_gpy_parity.py`; input gradients throw `NotImplementedError`, as in GPy)
+  - [x] Phase 2b: `PeriodicExponential` analytic parameter gradients (variance, lengthscale, period; port of GPy `update_gradients_full`; FD-checked in `testGpyPhase2Kern`, matched to GPy in `tests/test_cip004a_phase2_gpy_parity.py`; input gradients `getGradX`/`getDiagGradX` added beyond GPy, FD-checked, since GPy has none)
   - [ ] Phase 2c: `PeriodicMatern32`
   - [ ] Phase 2d: `PeriodicMatern52`
 - [ ] Phase 3: `LinearFull`, `TruncLinear*`, `Spline`, and `BasisFuncKernel` family

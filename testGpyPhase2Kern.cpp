@@ -8,7 +8,8 @@
 //   5. Input guards: inDim != 1, n_freq < 1, upper <= lower, non-positive params.
 //   6. Parameter gradients (variance, lengthscale, period; Phase 2b) agree with
 //      central finite differences of K for self and cross covariances.
-//   7. Input gradients throw NotImplementedError (GPy 1.16rc2 has none either).
+//   7. Input gradients (getGradX, getDiagGradX) agree with finite differences; they
+//      are zero in inactive input columns. GPy 1.16rc2 has none, so there is no GPy check.
 //
 // Agreement with GPy's PeriodicExponential values and gradients is checked from
 // Python (tests/test_cip004a_phase2_gpy_parity.py); this file checks the C++ kernel.
@@ -261,14 +262,89 @@ static void testGradientsFD()
   }
 }
 
-static void testGradientsXNotImplemented()
+// Finite-difference check of getGradX(g, X, row, X2) against d K(X, X2)[row, k] / d X[row, col].
+static void fdCheckGradX(const string& label, CPeriodicExpKern& k, const CMatrix& X, unsigned int row,
+                         const CMatrix& X2, unsigned int col)
 {
-  CPeriodicExpKern k(1, 4, 0.0, 4.0 * M_PI);
-  CMatrix X = column(grid(5, 0.0, 2.0));
-  CMatrix g(5, 1);
-  bool threw = false;
-  try { k.getGradX(g, X, 0, X); } catch(const ndlexceptions::NotImplementedError&) { threw = true; }
-  checkTrue("periodicexp getGradX throws NotImplementedError (matches GPy)", threw);
+  const double eps = 1e-6;
+  const unsigned int n = X.getRows(), m = X2.getRows();
+  CMatrix g(m, X2.getCols());
+  k.getGradX(g, X, row, X2, false);
+  double largest = 0.0;
+  for(unsigned int kk = 0; kk < m; kk++)
+  {
+    CMatrix Xp = X, Xm = X;
+    Xp.setVal(X.getVal(row, col) + eps, row, col);
+    Xm.setVal(X.getVal(row, col) - eps, row, col);
+    CMatrix Kp(n, m), Km(n, m);
+    k.compute(Kp, Xp, X2);
+    k.compute(Km, Xm, X2);
+    const double fd = (Kp.getVal(row, kk) - Km.getVal(row, kk)) / (2.0 * eps);
+    largest = std::max(largest, std::fabs(fd));
+    checkNear(label + " dK/dx row " + to_string(row) + " k " + to_string(kk) + " col " + to_string(col),
+              g.getVal(kk, col), fd, 1e-6 * (1.0 + std::fabs(fd)));
+  }
+  checkTrue(label + " input gradient is non-trivial", largest > 1e-3);
+}
+
+// Finite-difference check of getDiagGradX against d K(x_i, x_i) / d X[i, col] (total derivative).
+static void fdCheckDiagGradX(const string& label, CPeriodicExpKern& k, const CMatrix& X, unsigned int col)
+{
+  const double eps = 1e-6;
+  CMatrix g(X.getRows(), X.getCols());
+  k.getDiagGradX(g, X, false);
+  for(unsigned int i = 0; i < X.getRows(); i++)
+  {
+    CMatrix Xp = X, Xm = X;
+    Xp.setVal(X.getVal(i, col) + eps, i, col);
+    Xm.setVal(X.getVal(i, col) - eps, i, col);
+    const double fd = (k.diagComputeElement(Xp, i) - k.diagComputeElement(Xm, i)) / (2.0 * eps);
+    checkNear(label + " dKdiag/dx point " + to_string(i), g.getVal(i, col), fd, 1e-6 * (1.0 + std::fabs(fd)));
+    // Columns the kernel does not read must have zero gradient.
+    for(unsigned int j = 0; j < X.getCols(); j++)
+      if(j != col)
+        checkNear(label + " inactive column " + to_string(j), g.getVal(i, j), 0.0, 0.0);
+  }
+}
+
+static void testGradientsX()
+{
+  CPeriodicExpKern k(1, 6, 0.0, 4.0 * M_PI);
+  k.setParam(1.6, 0);
+  k.setParam(0.9, 1);
+  k.setParam(2.7, 2);
+  CMatrix X = column(grid(6, -1.0, 4.5));
+  CMatrix X2 = column(grid(5, -0.5, 5.0));
+  for(unsigned int row : {0u, 3u, 5u})
+    fdCheckGradX("1-D", k, X, row, X2, 0);
+  fdCheckGradX("1-D self", k, X, 2, X, 0);
+  fdCheckDiagGradX("1-D", k, X, 0);
+
+  // addG accumulates onto existing contents.
+  CMatrix g0(X2.getRows(), 1), g1(X2.getRows(), 1);
+  k.getGradX(g0, X, 1, X2, false);
+  g1.setVals(0.5);
+  k.getGradX(g1, X, 1, X2, true);
+  double maxErr = 0.0;
+  for(unsigned int i = 0; i < X2.getRows(); i++)
+    maxErr = std::max(maxErr, std::fabs(g1.getVal(i, 0) - g0.getVal(i, 0) - 0.5));
+  checkNear("getGradX addG accumulates", maxErr, 0.0, 1e-12);
+
+  // Two input columns; the kernel reads only column 1.
+  CPeriodicExpKern k2(1, 6, 0.0, 4.0 * M_PI);
+  k2.setParam(1.6, 0);
+  k2.setParam(0.9, 1);
+  k2.setParam(2.7, 2);
+  k2.setActiveDims({1});
+  const unsigned int n = 6;
+  CMatrix X2d(n, 2), X2e(5, 2);
+  vector<double> xs = grid(n, -1.0, 4.5);
+  vector<double> zs = grid(5, -0.5, 5.0);
+  for(unsigned int i = 0; i < n; i++) { X2d.setVal(0.3 * i - 1.0, i, 0); X2d.setVal(xs[i], i, 1); }
+  for(unsigned int i = 0; i < 5; i++) { X2e.setVal(-0.7 + 0.2 * i, i, 0); X2e.setVal(zs[i], i, 1); }
+  for(unsigned int row : {1u, 4u})
+    fdCheckGradX("two-column", k2, X2d, row, X2e, 1);
+  fdCheckDiagGradX("two-column", k2, X2d, 1);
 }
 
 int main()
@@ -281,7 +357,7 @@ int main()
     testStreamRoundTrip();
     testGuards();
     testGradientsFD();
-    testGradientsXNotImplemented();
+    testGradientsX();
   }
   catch(const exception& e)
   {

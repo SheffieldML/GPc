@@ -54,6 +54,36 @@ def test_wiener_velocity_requires_1d():
         gpc.kern.WienerVelocity(2)
 
 
+@pytest.mark.parametrize("sigma", [0.6, 1.7])
+def test_wiener_velocity_gradients_match_gpy(sigma):
+    """Variance gradient of sum(cov * K) against GPy's update_gradients_full (CIP-004A Phase 1).
+
+    GPy's only parameter is the variance, so its gradient is sum(cov * K / variance). Inputs
+    cover same-signed positive and negative pairs, mixed signs and the zero input (both libraries
+    give zero for any pair involving a sign mismatch, and for the zero input).
+    """
+    GPy = _gpy()
+    rng = np.random.default_rng(20261130)
+    t = np.array([[-2.0], [-0.7], [0.0], [0.4], [1.9], [3.1]])
+    t2 = np.array([[-1.2], [0.0], [0.8], [2.5]])
+    ref = GPy.kern.WienerVelocity(input_dim=1, variance=sigma)
+    got = gpc.kern.WienerVelocity(1, variance=sigma)
+
+    cov = rng.standard_normal((t.shape[0], t2.shape[0]))
+    ref.update_gradients_full(cov, t, t2)
+    got_grad = np.asarray(got._grad_params(t, cov, t2)).ravel()
+    np.testing.assert_allclose(got_grad, [float(np.ravel(ref.variance.gradient)[0])], rtol=1e-10, atol=1e-12)
+
+    cov_self = rng.standard_normal((t.shape[0], t.shape[0]))
+    ref.update_gradients_full(cov_self, t)
+    got_grad = np.asarray(got._grad_params(t, cov_self)).ravel()
+    np.testing.assert_allclose(got_grad, [float(np.ravel(ref.variance.gradient)[0])], rtol=1e-10, atol=1e-12)
+
+    # Closed form: K is linear in the variance, so dK/dvariance = K / variance.
+    fd_scale = np.sum(cov_self * np.asarray(got.K(t))) / sigma
+    np.testing.assert_allclose(got_grad, [fd_scale], rtol=1e-10, atol=1e-12)
+
+
 # ---------------------------------------------------------------- Fixed
 
 

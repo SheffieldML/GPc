@@ -27,7 +27,7 @@ Implement Phase 1 of CIP-004A:
 ## Acceptance Criteria
 
 - [x] `gpc.kern.WienerVelocity` matches GPy `v1.16.0rc2` `WienerVelocity` for `K` and `Kdiag` (same-signed, negative and mixed-sign inputs; 1e-10 relative)
-- [ ] `WienerVelocity` parameter gradients compared directly to GPy `v1.16.0rc2` (currently covered by finite differences in C++ only; the kernels are linear in their variance parameters, so this is a small gap)
+- [x] `WienerVelocity` parameter gradients compared directly to GPy `v1.16.0rc2` (`test_wiener_velocity_gradients_match_gpy`: variance gradient of `sum(cov * K)` for cross and self covariance, at two variances, on inputs with positive, negative, zero and mixed-sign values; matches GPy `update_gradients_full` to 1e-10 relative)
 - [x] `Fixed`, `Precomputed`, and `WhiteHeteroscedastic` implemented in C++ with `DIMENSIONMATCH` / `BOUNDCHECK` guards, finite-difference gradient checks, and stream round-trip tests (`testGpyPhase1Kern`)
 - [x] All four kernels exposed in `gpc.kern` and tested against GPy `v1.16.0rc2` for `K`, `Kdiag`, and cross-covariance zeros (`tests/test_cip004a_phase1_gpy_parity.py`)
 
@@ -54,3 +54,9 @@ Task created from accepted CIP-004A.
 - Python: `wrap_gp.cpp` constructors and parameter setters; `gpc.kern.WienerVelocity`, `Fixed`, `Precomputed`, `WhiteHeteroscedastic`.
 - Verification: `make USE_MATIO=1 testKern` (0 failures), `testSimKern`, `testParamPaths` pass; `testGpyPhase1Kern` passes; Python `tests/` 214 passed, 1 skipped (GPy 1.16.0rc2 from a `git archive` extract in `/tmp`, with deps in a `/tmp` target directory).
 - Open: direct GPy gradient comparison for `WienerVelocity` (acceptance item above). Not yet committed.
+
+### 2026-11-30 (gradient comparison)
+
+- Added `test_wiener_velocity_gradients_match_gpy` to `tests/test_cip004a_phase1_gpy_parity.py`. GPy's `WienerVelocity` has only `variance`, so its gradient is `sum(cov * K / variance)`. The test compares `gpc.kern.WienerVelocity._grad_params` against `update_gradients_full` for cross and self covariance at variances 0.6 and 1.7, and checks the closed form `K / variance`. Inputs include zero, which both libraries map to zero covariance with any sign-mismatched partner.
+- Result: agreement to display precision (e.g. −14.39680694 vs GPy −14.396806937 at variance 0.6). No C++ change was needed.
+- `python/tests/test_cip004a_phase1_gpy_parity.py`: 15 passed.

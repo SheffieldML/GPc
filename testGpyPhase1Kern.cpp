@@ -227,6 +227,13 @@ static void testFixed()
   CMatrix K2(n, n);
   k2->compute(K2, X);
   checkNear("Fixed stream round-trip", maxAbsDiff(K, K2), 0.0, 1e-14);
+
+  // Copy constructor must keep the variance (setInputDim resets it internally).
+  CFixedKern kc(k);
+  checkNear("Fixed copy keeps variance", kc.getParam(0), 0.8, 1e-14);
+  CMatrix Kc(n, n);
+  kc.compute(Kc, X);
+  checkNear("Fixed copy K", maxAbsDiff(K, Kc), 0.0, 1e-14);
 }
 
 static void testPrecomputed()

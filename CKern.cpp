@@ -10338,8 +10338,9 @@ CFixedKern::CFixedKern(const CFixedKern& kern)
   : CKern(kern), variance(kern.variance), covariance(kern.covariance)
 {
   _init();
-  setInputDim(kern.getInputDim());
+  setInputDim(kern.getInputDim());  // resets variance to 1 via setInitParam ...
   activeDims = kern.activeDims;
+  variance = kern.variance;         // ... so restore it
 }
 CFixedKern::~CFixedKern()
 {

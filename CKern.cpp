@@ -11005,19 +11005,289 @@ void CPeriodicExpKern::compute(CMatrix& K, const CMatrix& X) const
 }
 void CPeriodicExpKern::getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG) const
 {
-  throw ndlexceptions::NotImplementedError("getGradX is not yet implemented for PeriodicExponential (CIP-004A Phase 2b).");
+  throw ndlexceptions::NotImplementedError("getGradX is not implemented for PeriodicExponential (GPy 1.16rc2 has no input gradient for periodic kernels either).");
 }
 void CPeriodicExpKern::getDiagGradX(CMatrix& g, const CMatrix& X, bool addG) const
 {
-  throw ndlexceptions::NotImplementedError("getDiagGradX is not yet implemented for PeriodicExponential (CIP-004A Phase 2b).");
+  throw ndlexceptions::NotImplementedError("getDiagGradX is not implemented for PeriodicExponential (GPy 1.16rc2 has no input gradient for periodic kernels either).");
 }
+// ---------------------------------------------------------------------------
+// CIP-004A Phase 2b: analytic parameter gradients for PeriodicExponential.
+// Port of GPy 1.16rc2 periodic.py, PeriodicExponential.update_gradients_full.
+// The Gram-matrix derivatives use the cosine factorisation of GPy's
+// _cos_factorization and the closed-form integrals of _int_computation and the
+// integration-by-parts terms IPPprim / IPPint, with the same NaN/inf fallbacks.
+// Checked against finite differences in testGpyPhase2Kern and against GPy in
+// tests/test_cip004a_phase2_gpy_parity.py.
+// ---------------------------------------------------------------------------
+namespace {
+
+struct PDense
+{
+  unsigned int rows, cols;
+  std::vector<double> v;
+  PDense(unsigned int r, unsigned int c) : rows(r), cols(c), v(static_cast<size_t>(r) * c, 0.0) {}
+  double& at(unsigned int i, unsigned int j) { return v[static_cast<size_t>(i) * cols + j]; }
+  double at(unsigned int i, unsigned int j) const { return v[static_cast<size_t>(i) * cols + j]; }
+};
+
+// A (n x k) * B (k x m)
+PDense pdMul(const PDense& A, const PDense& B)
+{
+  PDense C(A.rows, B.cols);
+  for(unsigned int i = 0; i < A.rows; i++)
+    for(unsigned int p = 0; p < A.cols; p++)
+      for(unsigned int j = 0; j < B.cols; j++)
+        C.at(i, j) += A.at(i, p) * B.at(p, j);
+  return C;
+}
+
+// A (n x k) * B^T with B (m x k)
+PDense pdMulT(const PDense& A, const PDense& B)
+{
+  PDense C(A.rows, B.rows);
+  for(unsigned int i = 0; i < A.rows; i++)
+    for(unsigned int j = 0; j < B.rows; j++)
+    {
+      double s = 0.0;
+      for(unsigned int p = 0; p < A.cols; p++)
+        s += A.at(i, p) * B.at(j, p);
+      C.at(i, j) = s;
+    }
+  return C;
+}
+
+// GPy _cos_factorization: r_k, psi_k with sum_j alpha_kj cos(phase_kj) + i sum_j alpha_kj sin(phase_kj)
+// = r_k exp(i psi_k). psi = atan2(r2, r1) agrees with GPy's arctan form modulo 2 pi, which leaves
+// every cos/sin of psi sums unchanged.
+void cosFactor(const vector<double>& a0, const vector<double>& a1,
+               const vector<double>& p0, const vector<double>& p1,
+               vector<double>& r, vector<double>& psi)
+{
+  const size_t n = a0.size();
+  r.assign(n, 0.0);
+  psi.assign(n, 0.0);
+  for(size_t k = 0; k < n; k++)
+  {
+    const double r1 = a0[k] * cos(p0[k]) + a1[k] * cos(p1[k]);
+    const double r2 = a0[k] * sin(p0[k]) + a1[k] * sin(p1[k]);
+    r[k] = sqrt(r1 * r1 + r2 * r2);
+    psi[k] = atan2(r2, r1);
+  }
+}
+
+// GPy _int_computation: G_kl = r1_k r2_l / 2 * I_kl where I_kl is the integral over [lower, upper]
+// of cos(om1_k x + ph1_k) cos(om2_l x + ph2_l) (up to the sum/difference split), falling back to
+// Gint2 where the general formula is NaN (equal frequencies).
+PDense intComp(const vector<double>& r1, const vector<double>& om1, const vector<double>& ph1,
+               const vector<double>& r2, const vector<double>& om2, const vector<double>& ph2,
+               double lower, double upper)
+{
+  PDense G(static_cast<unsigned int>(r1.size()), static_cast<unsigned int>(r2.size()));
+  for(size_t i = 0; i < r1.size(); i++)
+    for(size_t j = 0; j < r2.size(); j++)
+    {
+      const double sp = om1[i] + om2[j];
+      const double sm = om1[i] - om2[j];
+      const double pp = ph1[i] + ph2[j];
+      const double pm = ph1[i] - ph2[j];
+      const double plusPart = 1.0 / sp * (sin(sp * upper + pp) - sin(sp * lower + pp));
+      const double minusPart = 1.0 / sm * (sin(sm * upper + pm) - sin(sm * lower + pm));
+      const double gint1 = plusPart + minusPart;
+      const double gint2 = plusPart + cos(pm) * (upper - lower);
+      const double gint = std::isnan(gint1) ? gint2 : gint1;
+      G.at(static_cast<unsigned int>(i), static_cast<unsigned int>(j)) = r1[i] * r2[j] / 2.0 * gint;
+    }
+  return G;
+}
+
+// GPy IPPprim and IPPint (integration-by-parts terms of dGint/dper), with the GPy fallbacks:
+// IPPprim uses the second form when the first is NaN or inf; IPPint uses the second when the first is NaN.
+void ippTerms(const vector<double>& om, const vector<double>& ph,
+              const vector<double>& om1, const vector<double>& ph1,
+              double lower, double upper, PDense& prim, PDense& integ)
+{
+  prim = PDense(static_cast<unsigned int>(om.size()), static_cast<unsigned int>(om1.size()));
+  integ = prim;
+  for(size_t i = 0; i < om.size(); i++)
+    for(size_t j = 0; j < om1.size(); j++)
+    {
+      const double sp = om[i] + om1[j];
+      const double sm = om[i] - om1[j];
+      const double pp = ph[i] + ph1[j];
+      const double pm = ph[i] - ph1[j];
+      const double isp = 1.0 / sp;
+      const double ism = 1.0 / sm;
+      const double isp2 = 1.0 / (sp * sp);
+      const double ism2 = 1.0 / (sm * sm);
+      const unsigned int ii = static_cast<unsigned int>(i), jj = static_cast<unsigned int>(j);
+
+      double p1 = upper * (isp * cos(sp * upper + pp - 0.5 * M_PI) + ism * cos(sm * upper + pm - 0.5 * M_PI));
+      p1 -= lower * (isp * cos(sp * lower + pp - 0.5 * M_PI) + ism * cos(sm * lower + pm - 0.5 * M_PI));
+      double p2 = upper * (isp * cos(sp * upper + pp - 0.5 * M_PI) + upper * cos(pm));
+      p2 -= lower * (isp * cos(sp * lower + pp - 0.5 * M_PI) + lower * cos(pm));
+      prim.at(ii, jj) = std::isfinite(p1) ? p1 : p2;
+
+      double i1 = isp2 * cos(sp * upper + pp - M_PI) + ism2 * cos(sm * upper + pm - M_PI);
+      i1 -= isp2 * cos(sp * lower + pp - M_PI) + ism2 * cos(sm * lower + pm - M_PI);
+      double i2 = isp2 * cos(sp * upper + pp - M_PI) + 0.5 * upper * upper * cos(pm);
+      i2 -= isp2 * cos(sp * lower + pp - M_PI) + 0.5 * lower * lower * cos(pm);
+      integ.at(ii, jj) = std::isnan(i1) ? i2 : i1;
+    }
+}
+
+// dG/dtheta for theta = lengthscale (index 1) or period (index 2), including the 1/variance factor,
+// so that dK = F (-Ginv dG Ginv) F2^T (+ the period-only basis-derivative terms).
+PDense periodicExpDGram(unsigned int index, double variance, double lengthscale, double period,
+                        double lower, double upper, const vector<double>& om, const vector<double>& ph)
+{
+  const size_t nB = om.size();
+  const unsigned int nBu = static_cast<unsigned int>(nB);
+
+  // Basis factorisation: La = (1/lengthscale, omega), Lp = (phi, phi + pi/2).
+  vector<double> a0(nB, 1.0 / lengthscale), a1(om), pHalf(nB), r, psi;
+  for(size_t k = 0; k < nB; k++)
+    pHalf[k] = ph[k] + 0.5 * M_PI;
+  cosFactor(a0, a1, ph, pHalf, r, psi);
+  PDense Gint = intComp(r, om, psi, r, om, psi, lower, upper);
+
+  vector<double> Flower(nB);
+  for(size_t k = 0; k < nB; k++)
+    Flower[k] = cos(om[k] * lower + ph[k]);
+
+  PDense dG(nBu, nBu);
+  if(index == 1)
+  {
+    // dLa/dlengthscale = (-1/lengthscale^2, 0)
+    vector<double> da0(nB, -1.0 / (lengthscale * lengthscale)), da1(nB, 0.0), r1, psi1;
+    cosFactor(da0, da1, ph, pHalf, r1, psi1);
+    PDense T = intComp(r1, om, psi1, r, om, psi, lower, upper);
+    for(unsigned int k = 0; k < nBu; k++)
+      for(unsigned int l = 0; l < nBu; l++)
+      {
+        const double dGintLen = T.at(k, l) + T.at(l, k);
+        dG.at(k, l) = (0.5 * Gint.at(k, l) + lengthscale / 2.0 * dGintLen) / variance;
+      }
+    return dG;
+  }
+
+  // index == 2: period. dLa/dperiod = (-(1/lengthscale) omega/period, -omega^2/period),
+  // dLp/dperiod = (phi + pi/2, phi + pi); the amplitude term of the second factor is -omega/period.
+  vector<double> dLa0(nB), dLa1(nB), dLp1(nB);
+  vector<double> r2(nB), ph2(nB);
+  for(size_t k = 0; k < nB; k++)
+  {
+    dLa0[k] = -(1.0 / lengthscale) * om[k] / period;
+    dLa1[k] = -om[k] * om[k] / period;
+    dLp1[k] = ph[k] + M_PI;
+    r2[k] = -om[k] / period;
+    ph2[k] = pHalf[k];
+  }
+  vector<double> rP, psiP;
+  cosFactor(dLa0, dLa1, pHalf, dLp1, rP, psiP);
+
+  PDense prim(nBu, nBu), integ(nBu, nBu);
+  ippTerms(om, psi, om, psiP, lower, upper, prim, integ);
+
+  PDense Ssum(nBu, nBu);
+  for(unsigned int k = 0; k < nBu; k++)
+    for(unsigned int l = 0; l < nBu; l++)
+      Ssum.at(k, l) = rP[l] * r[k] / 2.0 * (prim.at(k, l) - integ.at(k, l));
+  PDense T = intComp(r2, om, ph2, r, om, psi, lower, upper);
+  for(unsigned int k = 0; k < nBu; k++)
+    for(unsigned int l = 0; l < nBu; l++)
+      Ssum.at(k, l) += T.at(k, l);
+  PDense dGint(nBu, nBu);
+  for(unsigned int k = 0; k < nBu; k++)
+    for(unsigned int l = 0; l < nBu; l++)
+      dGint.at(k, l) = Ssum.at(k, l) + Ssum.at(l, k);
+
+  vector<double> dFlower(nB);
+  for(size_t k = 0; k < nB; k++)
+    dFlower[k] = -lower * om[k] / period * cos(om[k] * lower + ph[k] + 0.5 * M_PI);
+
+  for(unsigned int k = 0; k < nBu; k++)
+    for(unsigned int l = 0; l < nBu; l++)
+      dG.at(k, l) = (lengthscale / 2.0 * dGint.at(k, l)
+                     + dFlower[k] * Flower[l] + Flower[k] * dFlower[l]) / variance;
+  return dG;
+}
+
+}  // namespace
+
 double CPeriodicExpKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& covGrad) const
 {
-  throw ndlexceptions::NotImplementedError("getGradParam is not yet implemented for PeriodicExponential (CIP-004A Phase 2b).");
+  if(index > 2)
+    throw ndlexceptions::Error("CPeriodicExpKern: parameter index out of range.");
+  DIMENSIONMATCH(covGrad.getRows()==X.getRows());
+  DIMENSIONMATCH(covGrad.getCols()==X2.getRows());
+  const unsigned int nB = 2*nFreq;
+  const unsigned int n = X.getRows(), m = X2.getRows();
+
+  // Basis matrices F(X), F(X2) and, for the period, their derivatives with respect to period.
+  PDense F(n, nB), F2(m, nB), dF(n, nB), dF2(m, nB);
+  for(unsigned int i = 0; i < n; i++)
+  {
+    const double x = _input(X, i);
+    for(unsigned int k = 0; k < nB; k++)
+    {
+      F.at(i, k) = cos(basisOmega[k] * x + basisPhase[k]);
+      if(index == 2)
+        dF.at(i, k) = -basisOmega[k] * x / period * cos(basisOmega[k] * x + basisPhase[k] + 0.5 * M_PI);
+    }
+  }
+  for(unsigned int j = 0; j < m; j++)
+  {
+    const double x = _input(X2, j);
+    for(unsigned int k = 0; k < nB; k++)
+    {
+      F2.at(j, k) = cos(basisOmega[k] * x + basisPhase[k]);
+      if(index == 2)
+        dF2.at(j, k) = -basisOmega[k] * x / period * cos(basisOmega[k] * x + basisPhase[k] + 0.5 * M_PI);
+    }
+  }
+
+  PDense Gi(nB, nB);
+  for(unsigned int p = 0; p < nB; p++)
+    for(unsigned int q = 0; q < nB; q++)
+      Gi.at(p, q) = Ginv.getVal(p, q);
+
+  // dK = F M F2^T with M = d(Ginv)/dtheta.
+  PDense M(nB, nB);
+  if(index == 0)
+  {
+    // G is proportional to 1/variance, so dGinv/dvariance = Ginv / variance.
+    for(unsigned int p = 0; p < nB; p++)
+      for(unsigned int q = 0; q < nB; q++)
+        M.at(p, q) = Gi.at(p, q) / variance;
+  }
+  else
+  {
+    PDense dG = periodicExpDGram(index, variance, lengthscale, period, lower, upper, basisOmega, basisPhase);
+    M = pdMul(pdMul(Gi, dG), Gi);
+    for(unsigned int p = 0; p < nB; p++)
+      for(unsigned int q = 0; q < nB; q++)
+        M.at(p, q) = -M.at(p, q);
+  }
+  PDense dK = pdMulT(pdMul(F, M), F2);
+  if(index == 2)
+  {
+    PDense extra1 = pdMulT(pdMul(dF, Gi), F2);
+    PDense extra2 = pdMulT(pdMul(F, Gi), dF2);
+    for(unsigned int i = 0; i < n; i++)
+      for(unsigned int j = 0; j < m; j++)
+        dK.at(i, j) += extra1.at(i, j) + extra2.at(i, j);
+  }
+
+  double g = 0.0;
+  for(unsigned int i = 0; i < n; i++)
+    for(unsigned int j = 0; j < m; j++)
+      g += covGrad.getVal(i, j) * dK.at(i, j);
+  return g;
 }
 double CPeriodicExpKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& covGrad) const
 {
-  throw ndlexceptions::NotImplementedError("getGradParam is not yet implemented for PeriodicExponential (CIP-004A Phase 2b).");
+  return getGradParam(index, X, X, covGrad);
 }
 void CPeriodicExpKern::writeParamsToStream(ostream& out) const
 {

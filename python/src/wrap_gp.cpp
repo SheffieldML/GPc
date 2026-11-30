@@ -797,6 +797,39 @@ std::pair<py::array_t<double>, py::array_t<double>> predictImpl(
 
 // Evaluate covariance from a façade parts list without building a GP
 // (backlog 2026-11-22_cip001D-kern-K-and-plot / GPy k.K).
+// Parameter gradients of sum(covGrad .* K(X, X2)) for a gpc.kern parts list (no priors).
+// Returns a 1 x P array in the same parameter order as the compound kernel.
+py::array_t<double> kern_grad_params(
+    py::object partsObj,
+    py::array_t<double, py::array::c_style | py::array::forcecast> Xin,
+    py::object X2in,
+    py::array_t<double, py::array::c_style | py::array::forcecast> covIn)
+{
+  if(!kernelIsPartsList(partsObj))
+    throw ndlexceptions::Error("kern_grad_params expects a parts list from gpc.kern.to_parts()");
+  py::list parts = py::reinterpret_borrow<py::list>(partsObj);
+  CMatrix X = matrixFromNumpy(Xin);
+  if(X.getRows() < 1 || X.getCols() < 1)
+    throw ndlexceptions::Error("X must have positive shape");
+
+  CCmpndKern kern(X);
+  addPartsCompound(kern, X, parts);
+  kern.updateX(X);
+
+  CMatrix X2 = X;
+  if(!X2in.is_none())
+  {
+    X2 = matrixFromNumpy(
+        py::cast<py::array_t<double, py::array::c_style | py::array::forcecast>>(X2in));
+    if(X2.getCols() != X.getCols())
+      throw ndlexceptions::Error("X2 input dimension does not match X");
+  }
+  CMatrix cov = matrixFromNumpy(covIn);
+  CMatrix g(1, kern.getNumParams());
+  kern.getGradParams(g, X, X2, cov, false);
+  return matrixToNumpy(g);
+}
+
 py::array_t<double> kern_K(
     py::object partsObj,
     py::array_t<double, py::array::c_style | py::array::forcecast> Xin,
@@ -2072,4 +2105,13 @@ void bind_gp(py::module_& m)
       py::arg("X2") = py::none(),
       "Evaluate covariance K(X) or K(X, X2) from a gpc.kern parts list.\n\n"
       "Builds a temporary CCmpndKern (no GP / likelihood). Used by Kern.K.");
+  m.def(
+      "kern_grad_params",
+      &kern_grad_params,
+      py::arg("parts"),
+      py::arg("X"),
+      py::arg("X2"),
+      py::arg("cov"),
+      "Gradient of sum(cov * K(X, X2)) with respect to kernel parameters (1 x P).\n\n"
+      "Builds a temporary CCmpndKern from a gpc.kern parts list. Used by Kern._grad_params.");
 }

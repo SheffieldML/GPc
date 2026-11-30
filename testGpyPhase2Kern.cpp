@@ -6,10 +6,12 @@
 //   3. Variance scales K linearly.
 //   4. Stream round-trip reproduces K and the parameters (copy too).
 //   5. Input guards: inDim != 1, n_freq < 1, upper <= lower, non-positive params.
-//   6. Gradients are not yet implemented (Phase 2b) and throw NotImplementedError.
+//   6. Parameter gradients (variance, lengthscale, period; Phase 2b) agree with
+//      central finite differences of K for self and cross covariances.
+//   7. Input gradients throw NotImplementedError (GPy 1.16rc2 has none either).
 //
-// Agreement with GPy's PeriodicExponential is checked from Python (Phase 2a
-// parity test); this file checks the C++ kernel in isolation.
+// Agreement with GPy's PeriodicExponential values and gradients is checked from
+// Python (tests/test_cip004a_phase2_gpy_parity.py); this file checks the C++ kernel.
 
 #include <algorithm>
 #include <cmath>
@@ -198,15 +200,75 @@ static void testGuards()
   checkTrue("periodicexp rejects negative variance", threw);
 }
 
-static void testGradientsNotImplemented()
+// Deterministic non-uniform weights for the covariance gradient.
+static CMatrix weights(unsigned int rows, unsigned int cols)
+{
+  CMatrix W(rows, cols);
+  for(unsigned int r = 0; r < rows; r++)
+    for(unsigned int c = 0; c < cols; c++)
+      W.setVal(std::sin(0.37 * (r + 1) + 0.71 * (c + 1)), r, c);
+  return W;
+}
+
+// Central finite-difference check of getGradParam(p, X, X2, cov) against sum(cov .* dK/dtheta_p).
+static void fdCheck(const string& label, CPeriodicExpKern& k, const CMatrix& X, const CMatrix& X2)
+{
+  const unsigned int n = X.getRows(), m = X2.getRows();
+  const CMatrix cov = weights(n, m);
+  const double eps = 1e-6;
+  double largest = 0.0;
+  for(unsigned int p = 0; p < k.getNumParams(); p++)
+  {
+    const double orig = k.getParam(p);
+    CMatrix Kp(n, m), Km(n, m);
+    k.setParam(orig + eps, p); k.compute(Kp, X, X2);
+    k.setParam(orig - eps, p); k.compute(Km, X, X2);
+    k.setParam(orig, p);
+    double fd = 0.0;
+    for(unsigned int r = 0; r < n; r++)
+      for(unsigned int c = 0; c < m; c++)
+        fd += cov.getVal(r, c) * (Kp.getVal(r, c) - Km.getVal(r, c)) / (2.0 * eps);
+    largest = std::max(largest, std::fabs(fd));
+    const double analytic = k.getGradParam(p, X, X2, cov);
+    checkNear(label + " dK/dtheta_" + to_string(p), analytic, fd, 1e-6 * (1.0 + std::fabs(fd)));
+  }
+  // Guard against a vacuous pass: the finite differences must not all be ~0.
+  checkTrue(label + " gradients are non-trivial", largest > 1e-3);
+}
+
+static void testGradientsFD()
+{
+  struct Case { double variance, lengthscale, period; unsigned int nFreq; double lower, upper; };
+  const Case cases[] = {
+    {1.0, 1.0, 2.0 * M_PI, 10, 0.0, 4.0 * M_PI},
+    {2.3, 0.7, 3.0, 6, 0.0, 4.0 * M_PI},
+    {0.5, 2.5, 1.2, 4, -1.0, 3.0},
+    {1.8, 0.2, 5.0, 12, 0.0, 10.0},
+  };
+  for(const Case& c : cases)
+  {
+    CPeriodicExpKern k(1, c.nFreq, c.lower, c.upper);
+    k.setParam(c.variance, 0);
+    k.setParam(c.lengthscale, 1);
+    k.setParam(c.period, 2);
+    // Inputs inside and outside [lower, upper]; the derivative identities are exact everywhere.
+    CMatrix X = column(grid(9, c.lower - 1.0, c.upper + 1.0));
+    CMatrix X2 = column(grid(7, c.lower - 0.5, c.upper + 0.5));
+    const string tag = "var=" + to_string(c.variance) + " len=" + to_string(c.lengthscale)
+                     + " per=" + to_string(c.period) + " nFreq=" + to_string(c.nFreq);
+    fdCheck("self " + tag, k, X, X);
+    fdCheck("cross " + tag, k, X, X2);
+  }
+}
+
+static void testGradientsXNotImplemented()
 {
   CPeriodicExpKern k(1, 4, 0.0, 4.0 * M_PI);
   CMatrix X = column(grid(5, 0.0, 2.0));
-  CMatrix cov(5, 5);
-  cov.setVals(1.0);
-  bool threwParam = false;
-  try { k.getGradParam(0, X, cov); } catch(const ndlexceptions::NotImplementedError&) { threwParam = true; }
-  checkTrue("periodicexp getGradParam throws NotImplementedError (Phase 2b pending)", threwParam);
+  CMatrix g(5, 1);
+  bool threw = false;
+  try { k.getGradX(g, X, 0, X); } catch(const ndlexceptions::NotImplementedError&) { threw = true; }
+  checkTrue("periodicexp getGradX throws NotImplementedError (matches GPy)", threw);
 }
 
 int main()
@@ -218,7 +280,8 @@ int main()
     testVarianceScaling();
     testStreamRoundTrip();
     testGuards();
-    testGradientsNotImplemented();
+    testGradientsFD();
+    testGradientsXNotImplemented();
   }
   catch(const exception& e)
   {

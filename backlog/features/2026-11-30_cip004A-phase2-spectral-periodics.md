@@ -63,3 +63,11 @@ Scope note: the `PeriodicExponential` gradient path alone is ~110 lines of GPy (
 - Python: `wrap_gp.cpp` (`periodicexp` constructor with `n_freq`, `lower`, `upper`; `applyAtomicParams`) and `gpc.kern.PeriodicExponential`.
 - Verification: `testGpyPhase2Kern` passes (periodicity, symmetry, PSD, Kdiag, variance scaling, stream and copy round-trip, guards). `tests/test_cip004a_phase2_gpy_parity.py` passes against GPy `v1.16.0rc2` for four parameter sets (K, K(X,X2), Kdiag; rtol 1e-7). Full Python suite: 221 passed, 1 skipped. `testKern`, `testParamPaths`, `testSimKern`, `testGpyPhase1Kern` pass.
 - Not yet done: gradient parity (2b); PeriodicMatern32 (2c); PeriodicMatern52 (2d).
+
+### 2026-11-30 (Phase 2b implemented, local only)
+
+- `getGradParam` for `variance`, `lengthscale` and `period` is a port of GPy 1.16rc2 `PeriodicExponential.update_gradients_full`: cosine factorisation, the `_int_computation` integrals with the equal-frequency fallback, and the `IPPprim`/`IPPint` integration-by-parts terms with GPy's NaN/inf fallbacks.
+- Verification: finite differences of `K` agree for self and cross covariances over four parameter sets, with a guard against a vacuous pass (`testGpyPhase2Kern`). The gradient of `sum(cov * K)` matches GPy's `update_gradients_full` to `rtol=1e-6` (`tests/test_cip004a_phase2_gpy_parity.py`, new `Kern._grad_params` via `kern_grad_params`).
+- Input gradients (`getGradX`, `getDiagGradX`) throw `NotImplementedError`. GPy 1.16rc2 has no input gradient for periodic kernels either, so this matches parity. Adding one would be a superset, so it is left as a follow-up.
+- Full Python suite: 225 passed, 1 skipped. `testKern`, `testParamPaths`, `testSimKern`, `testGpyPhase1Kern`, `testGpyPhase2Kern` pass.
+- Not yet done: PeriodicMatern32 (2c); PeriodicMatern52 (2d).

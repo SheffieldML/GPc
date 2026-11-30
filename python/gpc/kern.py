@@ -79,6 +79,25 @@ class Kern:
                 X2a = X2a[:, None]
         return kern_K(self.to_parts(), Xa, X2a)
 
+    def _grad_params(self, X: Any, cov: Any, X2: Any | None = None) -> Any:
+        """Gradient of ``sum(cov * K(X, X2))`` with respect to the parameters (1-D array).
+
+        Parameter order follows ``to_parts()``. Used to check gradients against GPy;
+        not a public API. ``cov`` has shape ``(n, n2)``.
+        """
+        import numpy as np
+
+        from ._gpc import kern_grad_params
+
+        def as_2d(A: Any) -> Any:
+            A = np.asarray(A, dtype=float)
+            return A[:, None] if A.ndim == 1 else A
+
+        Xa = np.ascontiguousarray(as_2d(X))
+        X2a = None if X2 is None else np.ascontiguousarray(as_2d(X2))
+        cova = np.ascontiguousarray(np.asarray(cov, dtype=float))
+        return np.ravel(kern_grad_params(self.to_parts(), Xa, X2a, cova))
+
     def plot(self, *args: Any, **kwargs: Any) -> Any:
         """Thin GPy-style kernel plot (requires ``gpc[plot]`` / matplotlib)."""
         from .plot import plot_kern

@@ -33,7 +33,7 @@ title: "Expanded priors (gpc.priors) and bounded parameter constraints"
 
 ## Summary
 
-Today GPc supports two prior families (`gamma` and zero-mean `gaussian`) via `gpc.inference.set_prior`, and `CTransform` supports unconstrained, positive (`exp` / `neglogexp`), and `[0, 1]` sigmoid transforms. GPy users routinely attach `LogGaussian`, `HalfStudentT`, `InverseGamma`, `Uniform`, `Gaussian(mu, var)`, or `MultivariateGaussian` priors and constrain parameters to arbitrary intervals `[lower, upper]` via `constrain_bounded(lower, upper)`.
+Today GPc supports two prior families (`gamma` and zero-mean `gaussian`) via `gpc.inference.set_prior`, and `CTransform` supports unconstrained, positive (`exp` / `neglogexp`), and `[0, 1]` sigmoid transforms. GPy users routinely attach `Gaussian(mu, sigma)`, `LogGaussian(mu, sigma)`, `Gamma(a, b)`, `InverseGamma(a, b)`, `Uniform(lower, upper)`, `HalfT(A, nu)`, `Exponential(l)`, `StudentT(mu, sigma, nu)` or `MultivariateGaussian(mu, var)` priors, and constrain parameters to arbitrary intervals via `constrain_bounded(lower, upper)`. Checked against `GPy/core/parameterization/priors.py` in `v1.16.0rc2`. Note the name `HalfT`, not `HalfStudentT`, which the first draft used. `constrain_bounded` comes from paramz (`paramz/core/constrainable.py`), where it uses the `Logistic(lower, upper)` transformation (`paramz/transformations.py`). That is the reference for `CBoundedTransform`.
 
 This CIP adds:
 1. A general bounded logistic/logit transform `CBoundedTransform(lower, upper)` in `CTransform` and `model.constrain_bounded(path, lower, upper)` in the Python façade.
@@ -63,9 +63,11 @@ Add C++ `CDist` subclasses (with `logProb`, `getGradInput`, and stream I/O) and 
 | `Gaussian` (general mean) | `CGaussianDist` (extend with `mean`, `variance`) | `mu`, `sigma2` |
 | `Gamma` | `CGammaDist` (existing) | `a`, `b` |
 | `LogGaussian` | `CLogGaussianDist` | `mu`, `sigma` |
-| `HalfStudentT` | `CHalfStudentTDist` | `A`, `nu` |
+| `HalfT` | `CHalfTDist` | `A`, `nu` |
 | `InverseGamma` | `CInverseGammaDist` | `a`, `b` |
 | `Uniform` | `CUniformDist` | `lower`, `upper` |
+| `Exponential` | `CExponentialDist` | `l` |
+| `StudentT` | `CStudentTDist` | `mu`, `sigma`, `nu` |
 | `MultivariateGaussian` | `CMvGaussianDist` | `mu`, `var` |
 
 Support attaching priors both via `gpc.inference.set_prior(model, path, prior)` and via `model.set_prior(path, gpc.priors.LogGaussian(0, 1))`.
@@ -73,7 +75,7 @@ Support attaching priors both via `gpc.inference.set_prior(model, path, prior)` 
 ## Implementation Plan
 
 1. **Phase 1 — `CBoundedTransform`**: Implement in `CTransform.h`/`CTransform.cpp`, add gradient and Jacobian tests, wire into `.model` stream I/O and Python `constrain_bounded`.
-2. **Phase 2 — C++ prior distributions**: Implement `LogGaussian`, `HalfStudentT`, `InverseGamma`, `Uniform`, general-mean `Gaussian`, and `MultivariateGaussian` in `CDist`, wire into `COptimisable` and `CHmc`.
+2. **Phase 2 — C++ prior distributions**: Implement `LogGaussian`, `HalfT`, `InverseGamma`, `Exponential`, `StudentT`, `Uniform`, general-mean `Gaussian`, and `MultivariateGaussian` in `CDist`, wire into `COptimisable` and `CHmc`.
 3. **Phase 3 — `gpc.priors` façade & GPy parity tests**: Expose `gpc.priors` module and verify `lnpdf`, `lnpdf_grad`, MAP objectives, and HMC targets against GPy `v1.16.0rc2`.
 
 ## Backward Compatibility
@@ -100,6 +102,7 @@ Support attaching priors both via `gpc.inference.set_prior(model, path, prior)` 
 
 ## References
 
-- GPy `v1.16.0rc2`: `GPy/core/parameterization/priors.py`, `paramz/transformations.py`
+- GPy `v1.16.0rc2`: `GPy/core/parameterization/priors.py` (classes `Gaussian`, `Uniform`, `LogGaussian`, `MultivariateGaussian`, `Gamma`, `InverseGamma`, `HalfT`, `Exponential`, `StudentT`)
+- paramz `0.10.0`: `paramz/transformations.py` (`Logistic(lower, upper)`), `paramz/core/constrainable.py` (`constrain_bounded`)
 - [CIP-003B](./cip003B.md) — HMC posterior sampling
 - [CIP-0014](./cip0014.md) — GPy-like parameter paths

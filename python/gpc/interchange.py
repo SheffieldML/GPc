@@ -26,9 +26,13 @@ def from_wire(doc):
 
     Returns an ``InterchangeModel`` with ``objective``, ``predict``,
     ``set_by_path``/``get_by_path``, ``set_allow_white_and_noise`` and
-    ``to_json``.
+    ``to_json``. A ``models.deep_gp`` document (CIP-0008) returns an
+    ``InterchangeDeepModel`` with ``objective`` (negative ELBO), ``predict``,
+    ``is_laplace`` and ``set_frozen_eps``.
     """
     try:
+        if doc.get("type") == "models.deep_gp":
+            return _gpc.InterchangeDeepModel(json.dumps(doc))
         return _gpc.InterchangeModel(json.dumps(doc))
     except _gpc.GpcError as e:
         raise InterchangeError(str(e)) from e

@@ -45,6 +45,10 @@ class CDeepGp : public CStochasticOptimisable, public CStreamInterface {
   CSvgp& layer(unsigned int ell);
   const CSvgp& layer(unsigned int ell) const;
   const CMatrix& meanMap(unsigned int ell) const { return meanP[ell]; }
+  // Replace the fixed mean map of layer ell (D_{ell} x D_{ell+1}) and refresh
+  // the cached inputs of every later layer. Used by the interchange reader; the
+  // constructor's PCA/identity maps are only defaults.
+  void setMeanMap(unsigned int ell, const CMatrix& W);
   const CMatrix& getX() const { return X; }
   const CMatrix& getY() const { return Y; }
 

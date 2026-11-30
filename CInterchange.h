@@ -19,6 +19,8 @@
 #include "CMatrix.h"
 #include "CNoise.h"
 
+#include <cstdint>
+
 class CInterchange
 {
  public:
@@ -87,6 +89,47 @@ class CInterchange
 
   void writeKernelParams(CJson& node, size_t& leafIndex) const;
   static CJson exportLaplaceModel(const CGp& model);
+};
+
+class CDeepGp;
+
+// Deep GP reader (CIP-0008, models.deep_gp, inference: vi). Builds a CDeepGp whose
+// layer kernels, inducing points, whitened q(u), fixed mean maps, Gaussian
+// likelihood and Monte Carlo settings are those of the document. Refuses what
+// the 0.1 wire format allows but GPc does not realise exactly.
+class CInterchangeDeep
+{
+ public:
+  static std::unique_ptr<CInterchangeDeep> fromJson(const CJson& doc);
+  ~CInterchangeDeep();
+
+  // Positive ELBO at the document's parameters. The sampler is reset to the
+  // document seed on each call, so repeated calls agree unless noise is frozen.
+  double elbo();
+  // Predictive mean and variance (variance includes the observation noise when
+  // addNoise). Multi-layer models average over the document's Monte Carlo samples.
+  void predict(const CMatrix& Xnew, std::vector<double>& mean, std::vector<double>& var,
+               bool addNoise = true);
+  // Freeze hidden-layer noise: eps is (batch * K * sum of hidden widths) x 1.
+  void setFrozenEps(const CMatrix& eps);
+
+  // Kernel parameters of layer ell as stored in the model (for tests and audits).
+  std::vector<double> kernelParams(unsigned int ell) const;
+  CDeepGp& deep() { return *pdeep; }
+  const CDeepGp& deep() const { return *pdeep; }
+  unsigned int numLayers() const { return layersCount; }
+
+  CInterchangeDeep(const CInterchangeDeep&) = delete;
+  CInterchangeDeep& operator=(const CInterchangeDeep&) = delete;
+
+ private:
+  CInterchangeDeep();  // out of line: members need the complete CDeepGp type
+  std::vector<std::unique_ptr<CCmpndKern>> kerns;  // owned per layer; declared before pdeep
+  std::unique_ptr<CDeepGp> pdeep;                  // declared last: destroyed first
+  unsigned int inputDim = 0;
+  unsigned int layersCount = 0;
+  unsigned int samples = 1;
+  uint64_t seed = 0;
 };
 
 #endif

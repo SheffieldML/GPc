@@ -5,6 +5,7 @@
 #include <set>
 #include <sstream>
 
+#include "CDeepGp.h"
 #include "ndlexceptions.h"
 
 using namespace std;
@@ -908,4 +909,260 @@ CJson CInterchange::exportModel(const CGp& model)
          + " but the exported document gives " + to_string(got)
          + " (a semantic difference the mapping cannot express)");
   return doc;
+}
+
+// ---------------------------------------------------------------------------
+// Deep GP reader (CIP-0008). The wire layers map one-to-one onto CDeepGp layers.
+
+namespace {
+
+// Lower-triangular Cholesky factor L to the covariance L L^T that CSvgp takes.
+CMatrix choleskyToCov(const CMatrix& L)
+{
+  const unsigned int n = L.getRows();
+  CMatrix S(n, n);
+  for(unsigned int i = 0; i < n; ++i)
+    for(unsigned int j = 0; j <= i; ++j)
+    {
+      double s = 0.0;
+      for(unsigned int k = 0; k <= j; ++k)
+        s += L.getVal(i, k) * L.getVal(j, k);
+      S.setVal(s, i, j);
+      S.setVal(s, j, i);
+    }
+  return S;
+}
+
+// Factor must be square, lower triangular, with a positive diagonal.
+void checkCholeskyFactor(const CMatrix& L, const string& where)
+{
+  if(L.getRows() != L.getCols())
+    fail(where, "must be a square matrix");
+  for(unsigned int i = 0; i < L.getRows(); ++i)
+  {
+    if(!(L.getVal(i, i) > 0.0))
+      fail(where, "diagonal entry " + to_string(i) + " must be positive");
+    for(unsigned int j = i + 1; j < L.getCols(); ++j)
+      if(L.getVal(i, j) != 0.0)
+        fail(where, "must be lower triangular");
+  }
+}
+
+}  // namespace
+
+unique_ptr<CInterchangeDeep> CInterchangeDeep::fromJson(const CJson& doc)
+{
+  if(!doc.isObject())
+    fail("document", "expected a JSON object");
+  const string version = need(doc, "schema_version", "document").asString();
+  if(version != CInterchange::schemaVersion())
+    fail("schema_version", "'" + version + "' is not supported (reader handles '"
+         + CInterchange::schemaVersion() + "')");
+  if(need(doc, "type", "document").asString() != "models.deep_gp")
+    fail("type", "expected models.deep_gp");
+
+  const unsigned int inputDim = countAt(need(doc, "input_dim", "document"), "input_dim");
+  if(countAt(need(doc, "output_dim", "document"), "output_dim") != 1)
+    fail("output_dim", "only single-output deep GPs are supported");
+  if(need(doc, "inference", "document").asString() != "vi")
+    fail("inference", "deep GPs need inference: vi");
+
+  // Data.
+  const CJson& data = need(doc, "data", "document");
+  const CMatrix X = matrixAt(need(data, "X", "data"), "data.X");
+  const CMatrix Y = matrixAt(need(data, "Y", "data"), "data.Y");
+  if(X.getCols() != inputDim)
+    fail("data.X", "has " + to_string(X.getCols()) + " columns but input_dim is "
+         + to_string(inputDim));
+  if(Y.getRows() != X.getRows())
+    fail("data.Y", "has " + to_string(Y.getRows()) + " rows but data.X has "
+         + to_string(X.getRows()));
+  if(Y.getCols() != 1)
+    fail("data.Y", "only a single output column is supported");
+
+  // Likelihood: Gaussian with a fixed variance.
+  const CJson& lik = need(doc, "likelihood", "document");
+  const string likType = need(lik, "type", "likelihood").asString();
+  if(likType != "likelihoods.gaussian")
+    fail("likelihood.type", "deep GPs in GPc take a gaussian likelihood (got '" + likType + "')");
+  const double sigma2 = positiveAt(need(lik, "variance", "likelihood"), "likelihood.variance");
+
+  // Monte Carlo settings for the hidden layers.
+  const CJson& mc = need(doc, "monte_carlo", "document");
+  const unsigned int samples = countAt(need(mc, "num_samples", "monte_carlo"), "monte_carlo.num_samples");
+  const double seedVal = numberAt(need(mc, "seed", "monte_carlo"), "monte_carlo.seed");
+  if(seedVal < 0.0 || seedVal != std::floor(seedVal) || seedVal > 1.8e19)
+    fail("monte_carlo.seed", "must be a non-negative integer");
+
+  const CJson& layerList = need(doc, "layers", "document");
+  if(!layerList.isArray() || layerList.size() == 0)
+    fail("layers", "must be a non-empty array");
+  const unsigned int L = static_cast<unsigned int>(layerList.size());
+
+  vector<unsigned int> dims(L + 1);
+  dims[0] = inputDim;
+  for(unsigned int ell = 0; ell < L; ++ell)
+  {
+    const string where = "layers[" + to_string(ell) + "]";
+    dims[ell + 1] = countAt(need(layerList.at(ell), "output_dim", where), where + ".output_dim");
+  }
+  if(dims[L] != 1)
+    fail("layers", "the last layer's output_dim must be 1 (the document's output_dim)");
+
+  vector<unique_ptr<CCmpndKern>> kerns;
+  vector<CKern*> kernPtrs;
+  vector<unsigned int> numInducing(L);
+  vector<CMatrix> Zs(L), Ws(L), qMeans(L);
+  vector<vector<CMatrix>> qCovs(L);
+
+  for(unsigned int ell = 0; ell < L; ++ell)
+  {
+    const string where = "layers[" + to_string(ell) + "]";
+    const CJson& node = layerList.at(ell);
+    const unsigned int din = dims[ell], dout = dims[ell + 1];
+    const bool last = (ell + 1 == L);
+    if(ell > 0 && !last && din != dout)
+      fail(where, "hidden layers after the first must be square (input width equal to output_dim)");
+
+    // Kernel: one atomic kernel or a sum/product of them over the layer input.
+    unique_ptr<CCmpndKern> kc(new CCmpndKern(din));
+    vector<CKern*> leaves;
+    bool white = false;
+    buildKernelTree(need(node, "kernel", where), din, where + ".kernel", *kc, leaves, white);
+    if(white)
+      fail(where + ".kernel", "kern.white is not supported in deep layers");
+    kernPtrs.push_back(kc.get());
+    kerns.push_back(std::move(kc));
+
+    // Inducing points.
+    const CJson& ind = need(node, "inducing", where);
+    if(need(ind, "family", where + ".inducing").asString() != "points")
+      fail(where + ".inducing.family", "only 'points' is supported");
+    Zs[ell] = matrixAt(need(ind, "z", where + ".inducing"), where + ".inducing.z");
+    if(Zs[ell].getCols() != din)
+      fail(where + ".inducing.z", "has " + to_string(Zs[ell].getCols())
+           + " columns but the layer input has " + to_string(din));
+    numInducing[ell] = Zs[ell].getRows();
+    if(numInducing[ell] > X.getRows())
+      fail(where + ".inducing.z", "has more inducing points than data points");
+
+    // Fixed linear mean map: the layer's mean is x W.
+    const CJson& mm = need(node, "mean_map", where);
+    if(need(mm, "type", where + ".mean_map").asString() != "mean.linear")
+      fail(where + ".mean_map.type", "only 'mean.linear' is supported");
+    Ws[ell] = matrixAt(need(mm, "weight", where + ".mean_map"), where + ".mean_map.weight");
+    if(Ws[ell].getRows() != din || Ws[ell].getCols() != dout)
+      fail(where + ".mean_map.weight", "must be " + to_string(din) + " x " + to_string(dout));
+    if(last)
+    {
+      // CDeepGp applies hidden-layer maps only; a final-layer map would be silently ignored.
+      for(unsigned int i = 0; i < Ws[ell].getRows(); ++i)
+        for(unsigned int j = 0; j < Ws[ell].getCols(); ++j)
+          if(Ws[ell].getVal(i, j) != 0.0)
+            fail(where + ".mean_map.weight", "the final layer's mean map must be zero "
+                 "(GPc applies no final-layer mean)");
+    }
+
+    // Whitened variational distribution: q_mean M x dout, one M x M factor per output.
+    const CJson& vn = need(node, "variational", where);
+    if(need(vn, "family", where + ".variational").asString() != "variational.gaussian")
+      fail(where + ".variational.family", "only 'variational.gaussian' is supported");
+    if(!need(vn, "whiten", where + ".variational").isBool()
+       || !need(vn, "whiten", where + ".variational").asBool())
+      fail(where + ".variational.whiten", "GPc deep layers use whitened q(u); whiten must be true");
+    qMeans[ell] = matrixAt(need(vn, "q_mean", where + ".variational"), where + ".variational.q_mean");
+    if(qMeans[ell].getRows() != numInducing[ell] || qMeans[ell].getCols() != dout)
+      fail(where + ".variational.q_mean", "must be " + to_string(numInducing[ell]) + " x "
+           + to_string(dout));
+    const CJson& qc = need(vn, "q_chol", where + ".variational");
+    if(!qc.isArray() || qc.size() != dout)
+      fail(where + ".variational.q_chol", "needs one factor per output (" + to_string(dout) + ")");
+    for(unsigned int j = 0; j < dout; ++j)
+    {
+      const string fw = where + ".variational.q_chol[" + to_string(j) + "]";
+      const CMatrix Lq = matrixAt(qc.at(j), fw);
+      if(Lq.getRows() != numInducing[ell])
+        fail(fw, "must be " + to_string(numInducing[ell]) + " x " + to_string(numInducing[ell]));
+      checkCholeskyFactor(Lq, fw);
+      qCovs[ell].push_back(choleskyToCov(Lq));
+    }
+  }
+
+  // Construction draws random inducing points and resets hidden kernel
+  // variances to chi/(L-1); both are overwritten below, so snapshot the document's
+  // kernel parameters now and restore them afterwards.
+  vector<vector<double>> kernParams(L);
+  for(unsigned int ell = 0; ell < L; ++ell)
+  {
+    kernParams[ell].resize(kerns[ell]->getNumParams());
+    for(unsigned int i = 0; i < kernParams[ell].size(); ++i)
+      kernParams[ell][i] = kerns[ell]->getParam(i);
+  }
+
+  const double beta = 1.0 / sigma2;
+  unique_ptr<CDeepGp> pdeep(new CDeepGp(X, Y, kernPtrs, dims, numInducing, beta, 1.0, 0));
+  for(unsigned int ell = 0; ell < L; ++ell)
+  {
+    for(unsigned int i = 0; i < kernParams[ell].size(); ++i)
+      kerns[ell]->setParam(kernParams[ell][i], i);
+    pdeep->setMeanMap(ell, Ws[ell]);
+    pdeep->layer(ell).setInducingCentres(Zs[ell]);
+    pdeep->layer(ell).setWhitenedQ(qMeans[ell], qCovs[ell]);
+    pdeep->layer(ell).updateKernelMatrices();
+  }
+
+  unique_ptr<CInterchangeDeep> m(new CInterchangeDeep());
+  m->kerns = std::move(kerns);
+  m->inputDim = inputDim;
+  m->layersCount = L;
+  m->samples = samples;
+  m->seed = static_cast<uint64_t>(seedVal);
+  pdeep->setNumSamples(samples);
+  pdeep->setSeed(m->seed);
+  m->pdeep = std::move(pdeep);
+  return m;
+}
+
+CInterchangeDeep::CInterchangeDeep() {}
+
+CInterchangeDeep::~CInterchangeDeep() {}
+
+double CInterchangeDeep::elbo()
+{
+  pdeep->setSeed(seed);
+  return pdeep->elboEstimate();
+}
+
+void CInterchangeDeep::predict(const CMatrix& Xnew, vector<double>& mean, vector<double>& var,
+                               bool addNoise)
+{
+  if(Xnew.getCols() != inputDim)
+    fail("predict", "Xnew has " + to_string(Xnew.getCols()) + " columns but the model has "
+         + to_string(inputDim) + " inputs");
+  // One layer is the exact predictive; deeper models mix over Monte Carlo samples.
+  const unsigned int S = (layersCount == 1) ? 0 : samples;
+  CMatrix mu, v;
+  pdeep->predictMeanVar(Xnew, mu, v, S, seed, addNoise);
+  mean.resize(Xnew.getRows());
+  var.resize(Xnew.getRows());
+  for(unsigned int i = 0; i < Xnew.getRows(); ++i)
+  {
+    mean[i] = mu.getVal(i, 0);
+    var[i] = v.getVal(i, 0);
+  }
+}
+
+std::vector<double> CInterchangeDeep::kernelParams(unsigned int ell) const
+{
+  if(ell >= kerns.size())
+    throw ndlexceptions::Error("CInterchangeDeep::kernelParams: layer out of range");
+  std::vector<double> out(kerns[ell]->getNumParams());
+  for(unsigned int i = 0; i < out.size(); ++i)
+    out[i] = kerns[ell]->getParam(i);
+  return out;
+}
+
+void CInterchangeDeep::setFrozenEps(const CMatrix& eps)
+{
+  pdeep->setFrozenEps(eps);
 }

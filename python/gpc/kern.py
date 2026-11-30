@@ -17,6 +17,8 @@ from typing import Any, Sequence
 import copy
 import math
 
+import numpy as np
+
 
 class Kern:
     """Base for façade kernel descriptors (thin handles; maths stay in C++)."""
@@ -766,6 +768,75 @@ class ExpQuadCosine(_Atomic):
         )
 
 
+class LinearFull(Kern):
+    """Full-rank linear kernel K = X (W W^T + diag(kappa)) X2^T (GPy ``LinearFull``).
+
+    ``W`` has shape ``(input_dim, rank)`` and ``kappa`` has length ``input_dim``. Both
+    default to ones. Parameter order is W (row-major) followed by kappa, which is the
+    order used by ``getParam`` and by the gradients returned from ``_grad_params``.
+    """
+
+    def __init__(
+        self,
+        input_dim: int,
+        rank: int = 1,
+        *,
+        W: Any | None = None,
+        kappa: Sequence[float] | None = None,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        """Create a LinearFull descriptor (``W`` is input_dim x rank, ``kappa`` input_dim)."""
+        if int(input_dim) < 1:
+            raise ValueError("input_dim must be >= 1")
+        if int(rank) < 1:
+            raise ValueError("rank must be >= 1")
+        self.input_dim = int(input_dim)
+        self.rank = int(rank)
+        if W is not None:
+            w = np.asarray(W, dtype=float)
+            if w.shape != (self.input_dim, self.rank):
+                raise ValueError(
+                    f"W must have shape ({self.input_dim}, {self.rank}), got {w.shape}"
+                )
+            self.W: list[list[float]] | None = w.tolist()
+        else:
+            self.W = None
+        if kappa is not None:
+            kap = np.asarray(kappa, dtype=float).ravel()
+            if kap.shape != (self.input_dim,):
+                raise ValueError(
+                    f"kappa must have length {self.input_dim}, got {kap.shape[0]}"
+                )
+            self.kappa: list[float] | None = kap.tolist()
+        else:
+            self.kappa = None
+        self.active_dims = (
+            [int(d) for d in active_dims] if active_dims is not None else None
+        )
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part: dict[str, Any] = {
+            "type": "linfull",
+            "input_dim": self.input_dim,
+            "rank": self.rank,
+        }
+        if self.W is not None:
+            part["W"] = self.W
+        if self.kappa is not None:
+            part["kappa"] = self.kappa
+        if self.active_dims is not None:
+            part["active_dims"] = list(self.active_dims)
+        return [part]
+
+    def __repr__(self) -> str:
+        dims = (
+            f", active_dims={self.active_dims!r}"
+            if self.active_dims is not None
+            else ""
+        )
+        return f"LinearFull({self.input_dim}, rank={self.rank}{dims})"
+
+
 class Coregionalize(Kern):
     """Output coregionalization B = W W^T + diag(kappa) (GPy ``Coregionalize``).
 
@@ -1313,6 +1384,7 @@ __all__ = [
     "PeriodicExponential",
     "PeriodicMatern32",
     "PeriodicMatern52",
+    "LinearFull",
     "Cosine",
     "Brownian",
     "WienerVelocity",

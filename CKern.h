@@ -2375,6 +2375,59 @@ class CWhiteHeteroscedasticKern: public CKern {
   CMatrix variances;  // 1 x numData
 };
 
+// CIP-004A Phase 3: LinearFull (GPy linear.py LinearFull). K(x,x') = x^T P x' with
+// P = W W^T + diag(kappa), W of size inputDim x rank and kappa >= 0 (positive transform).
+// Parameters are the entries of W (row-major, names W, W_1, ...) followed by kappa
+// (names kappa, kappa_1, ...); the GPy defaults are W = ones and kappa = ones.
+// Multi-output linear covariances with a shared low-rank factor are the intended use.
+class CLinearFullKern: public CKern {
+ public:
+  using CKern::compute;
+  CLinearFullKern();
+  CLinearFullKern(unsigned int inDim, unsigned int rank);
+  CLinearFullKern(const CLinearFullKern&);
+  ~CLinearFullKern();
+  CLinearFullKern* clone() const
+  {
+    return new CLinearFullKern(*this);
+  }
+  unsigned int getRank() const { return rank; }
+  const CMatrix& getW() const { return W; }
+  const CMatrix& getKappa() const { return kappa; }
+  void setW(const CMatrix& newW);
+  void setKappa(const CMatrix& newKappa);
+  double getVariance() const;  // trace(P): the total variance, as in CCoregionalizeKern
+  void setVariance(double val);  // not defined for LinearFull; throws
+  void setInitParam();
+  double diagComputeElement(const CMatrix& X, unsigned int index) const;
+  void setParam(double val, unsigned int paramNum);
+  double getParam(unsigned int paramNum) const;
+  void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
+  void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  double getWhite() const { return 0.0; }
+  double computeElement(const CMatrix& X1, unsigned int index1,
+                        const CMatrix& X2, unsigned int index2) const;
+  void compute(CMatrix& K, const CMatrix& X) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise=true) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise=true) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const;
+  void writeParamsToStream(ostream& out) const;
+  void readParamsFromStream(istream& in);
+
+ private:
+  void _init();
+  void _initParams();
+        CMatrix _P() const;
+        CMatrix _gather(const CMatrix& X) const;  // active columns of X, inputDim wide
+  vector<double> _gradVector(const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
+  unsigned int rank;
+  CMatrix W;      // inputDim x rank
+  CMatrix kappa;  // 1 x inputDim
+};
+
 // CIP-004A Phase 2: GPy spectral periodic kernels (GPy periodic.py).
 // K(x,x') = F(x) G^{-1} F(x')^T with the truncated Fourier basis
 // F_k(x) = cos(omega_k x + phi_k), omega_k = 2 pi (floor(k/2)+1) / period,

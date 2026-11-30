@@ -332,6 +332,43 @@ void applyAtomicParams(CKern& k, const py::dict& d)
     k.setByPath("period", dictGet(d, "period", 2.0 * M_PI));
     return;
   }
+  if(isType(type, {"linfull", "LinearFull", "linear_full"}))
+  {
+    // W (input_dim x rank) and kappa (input_dim) are set through the typed API; the
+    // defaults (all ones) come from setInitParam.
+    CLinearFullKern* lf = dynamic_cast<CLinearFullKern*>(&k);
+    if(!lf)
+      throw ndlexceptions::Error("applyAtomicParams: expected a LinearFull kernel");
+    const unsigned int inDim = lf->getInputDim();
+    const unsigned int rank = lf->getRank();
+    if(d.contains("W") && !d["W"].is_none())
+    {
+      py::sequence rows = py::reinterpret_borrow<py::sequence>(d["W"]);
+      if(static_cast<unsigned int>(py::len(rows)) != inDim)
+        throw ndlexceptions::Error("LinearFull W must have input_dim rows");
+      CMatrix W(inDim, rank);
+      for(ssize_t r = 0; r < py::len(rows); ++r)
+      {
+        py::sequence cols = py::reinterpret_borrow<py::sequence>(rows[r]);
+        if(static_cast<unsigned int>(py::len(cols)) != rank)
+          throw ndlexceptions::Error("LinearFull W must have rank columns");
+        for(ssize_t c = 0; c < py::len(cols); ++c)
+          W.setVal(py::cast<double>(cols[c]), static_cast<unsigned int>(r), static_cast<unsigned int>(c));
+      }
+      lf->setW(W);
+    }
+    if(d.contains("kappa") && !d["kappa"].is_none())
+    {
+      py::sequence vals = py::reinterpret_borrow<py::sequence>(d["kappa"]);
+      if(static_cast<unsigned int>(py::len(vals)) != inDim)
+        throw ndlexceptions::Error("LinearFull kappa must have input_dim entries");
+      CMatrix kappa(1, inDim);
+      for(ssize_t j = 0; j < py::len(vals); ++j)
+        kappa.setVal(py::cast<double>(vals[j]), 0, static_cast<unsigned int>(j));
+      lf->setKappa(kappa);
+    }
+    return;
+  }
   if(isWhiteKernelName(type) || isBiasKernelName(type)
      || isType(type, {"brownian", "Brownian"})
      || isType(type, {"wienervelocity", "WienerVelocity"})
@@ -455,7 +492,15 @@ makeAtomicKernFromPart(const CMatrix& X, const py::dict& d)
   std::unique_ptr<CKern> k;
   std::string label;
 
-  if(isType(type, {"coregionalize", "Coregionalize", "coregion"}))
+  if(isType(type, {"linfull", "LinearFull", "linear_full"}))
+  {
+    const unsigned int rank = dictGetUInt(d, "rank", 1);
+    if(rank < 1)
+      throw ndlexceptions::Error("LinearFull requires rank >= 1");
+    k = std::make_unique<CLinearFullKern>(inDim, rank);
+    label = "linfull";
+  }
+  else if(isType(type, {"coregionalize", "Coregionalize", "coregion"}))
   {
     const unsigned int outputDim = dictGetUInt(d, "output_dim", 1);
     const unsigned int rank = dictGetUInt(d, "rank", 1);

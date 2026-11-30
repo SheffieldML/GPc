@@ -2375,6 +2375,61 @@ class CWhiteHeteroscedasticKern: public CKern {
   CMatrix variances;  // 1 x numData
 };
 
+// CIP-004A Phase 2a: GPy PeriodicExponential, value path only.
+// K(x,x') = F(x) G^{-1} F(x')^T with the truncated Fourier basis
+// F_k(x) = cos(omega_k x + phi_k), omega_k = 2 pi (floor(k/2)+1) / period,
+// phi_k = -pi/2 (k even) or 0 (k odd), and the RKHS Gram matrix G built from
+// the spectral integral over [lower, upper] (GPy periodic.py, Gram_matrix).
+// Parameters: variance, lengthscale, period. n_freq, lower, upper are fixed.
+// Parameter gradients are Phase 2b; until then they throw NotImplementedError.
+class CPeriodicExpKern: public CKern {
+ public:
+  CPeriodicExpKern();
+  CPeriodicExpKern(unsigned int inDim, unsigned int nFreq, double lower, double upper);
+  CPeriodicExpKern(const CPeriodicExpKern&);
+  ~CPeriodicExpKern();
+  CPeriodicExpKern* clone() const
+  {
+    return new CPeriodicExpKern(*this);
+  }
+  using CKern::compute;
+  unsigned int getNFreq() const { return nFreq; }
+  double getLower() const { return lower; }
+  double getUpper() const { return upper; }
+  double getVariance() const;
+  void setVariance(double val);
+  void setInitParam();
+  double diagComputeElement(const CMatrix& X, unsigned int index) const;
+  void setParam(double val, unsigned int paramNum);
+  double getParam(unsigned int paramNum) const;
+  void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
+  void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  double getWhite() const { return 0.0; }
+  double computeElement(const CMatrix& X1, unsigned int index1,
+                        const CMatrix& X2, unsigned int index2) const;
+  void compute(CMatrix& K, const CMatrix& X) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& covGrad) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& covGrad) const;
+  void writeParamsToStream(ostream& out) const;
+  void readParamsFromStream(istream& in);
+
+ private:
+  void _init();
+  void _updateGram();  // rebuilds basis frequencies/phases and Ginv after any parameter change
+  double _input(const CMatrix& X, unsigned int row) const;
+  void _basisRow(double x, std::vector<double>& F) const;
+  unsigned int nFreq;
+  double lower;
+  double upper;
+  double variance;
+  double lengthscale;
+  double period;
+  std::vector<double> basisOmega;  // length 2 nFreq
+  std::vector<double> basisPhase;  // length 2 nFreq
+  CMatrix Ginv;                    // (2 nFreq) x (2 nFreq), cached inverse of the Gram matrix
+};
+
 // Coregionalize Kernel --- GPy Coregionalize: B = W W' + diag(kappa), K_nm = B_{i_n,i_m}.
 // inputDim is 1; setActiveDims({q}) when X has the index in column q (CIP-000D).
 class CCoregionalizeKern: public CKern {

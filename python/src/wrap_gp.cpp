@@ -324,6 +324,13 @@ void applyAtomicParams(CKern& k, const py::dict& d)
     k.setByPath("period", dictGet(d, "period", 1.0));
     return;
   }
+  if(isType(type, {"periodicexp", "PeriodicExponential"}))
+  {
+    k.setByPath("variance", dictGet(d, "variance", 1.0));
+    k.setByPath("lengthscale", dictGet(d, "lengthscale", 1.0));
+    k.setByPath("period", dictGet(d, "period", 2.0 * M_PI));
+    return;
+  }
   if(isWhiteKernelName(type) || isBiasKernelName(type)
      || isType(type, {"brownian", "Brownian"})
      || isType(type, {"wienervelocity", "WienerVelocity"})
@@ -553,6 +560,16 @@ makeAtomicKernFromPart(const CMatrix& X, const py::dict& d)
     else
       k = std::make_unique<CRatQuadKern>(inDim);
     label = ard ? "ratquadard" : "ratquad";
+  }
+  else if(isType(type, {"periodicexp", "PeriodicExponential"}))
+  {
+    if(inDim != 1)
+      throw ndlexceptions::Error("PeriodicExponential requires 1-D inputs (input_dim == 1).");
+    const unsigned int nFreq = dictGetUInt(d, "n_freq", 10);
+    const double lower = dictGet(d, "lower", 0.0);
+    const double upper = dictGet(d, "upper", 4.0 * M_PI);
+    k = std::make_unique<CPeriodicExpKern>(inDim, nFreq, lower, upper);
+    label = "periodicexp";
   }
   else if(isType(type, {"stdperiodic", "std_periodic", "StdPeriodic"}))
   {

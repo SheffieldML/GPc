@@ -15,6 +15,7 @@ from __future__ import annotations
 from typing import Any, Sequence
 
 import copy
+import math
 
 
 class Kern:
@@ -480,6 +481,42 @@ class StdPeriodic(_Atomic):
             variance=variance,
             period=period,
             lengthscale=lengthscale,
+            active_dims=active_dims,
+        )
+
+
+class PeriodicExponential(_Atomic):
+    """Periodic exponential kernel (GPy ``PeriodicExponential``).
+
+    Implemented as a finite spectral (cosine) basis with ``n_freq`` frequencies
+    on the interval ``[lower, upper]``, following GPy's periodic.py. Requires
+    ``input_dim == 1``. Analytic gradients are added in CIP-004A Phase 2b.
+    """
+
+    _type = "periodicexp"
+
+    def __init__(
+        self,
+        input_dim: int = 1,
+        variance: float = 1.0,
+        lengthscale: float = 1.0,
+        period: float = 2.0 * math.pi,
+        n_freq: int = 10,
+        lower: float = 0.0,
+        upper: float = 4.0 * math.pi,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        """Create a PeriodicExponential descriptor (requires ``input_dim == 1``)."""
+        if int(input_dim) != 1:
+            raise ValueError("PeriodicExponential requires input_dim == 1")
+        super().__init__(
+            input_dim,
+            variance=variance,
+            lengthscale=lengthscale,
+            period=period,
+            n_freq=n_freq,
+            lower=lower,
+            upper=upper,
             active_dims=active_dims,
         )
 
@@ -1179,6 +1216,7 @@ __all__ = [
     "OU",
     "RatQuad",
     "StdPeriodic",
+    "PeriodicExponential",
     "Cosine",
     "Brownian",
     "WienerVelocity",

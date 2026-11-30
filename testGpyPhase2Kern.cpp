@@ -1,0 +1,235 @@
+// CIP-004A Phase 2a: unit tests for the GPy PeriodicExponential value path.
+//   1. Exact periodicity: K(x + period, x') == K(x, x') (the spectral basis has
+//      frequencies 2*pi*m/period).
+//   2. K(X,X) symmetric and positive semidefinite; Kdiag equals diag(K); the
+//      compute(K,X) and compute(K,X,X) overloads agree.
+//   3. Variance scales K linearly.
+//   4. Stream round-trip reproduces K and the parameters (copy too).
+//   5. Input guards: inDim != 1, n_freq < 1, upper <= lower, non-positive params.
+//   6. Gradients are not yet implemented (Phase 2b) and throw NotImplementedError.
+//
+// Agreement with GPy's PeriodicExponential is checked from Python (Phase 2a
+// parity test); this file checks the C++ kernel in isolation.
+
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <memory>
+#include <sstream>
+#include <string>
+
+#include "CKern.h"
+#include "CMatrix.h"
+#include "ndlexceptions.h"
+
+using namespace std;
+
+static int nFail = 0;
+
+static void checkNear(const string& label, double got, double want, double tol)
+{
+  double err = std::fabs(got - want);
+  if(!(err <= tol))
+  {
+    cerr << "FAIL [" << label << "]: got=" << got << " want=" << want
+         << " err=" << err << " tol=" << tol << endl;
+    nFail++;
+  }
+}
+
+static void checkTrue(const string& label, bool cond)
+{
+  if(!cond)
+  {
+    cerr << "FAIL [" << label << "]" << endl;
+    nFail++;
+  }
+}
+
+static CMatrix column(const vector<double>& v)
+{
+  CMatrix X(v.size(), 1);
+  for(unsigned int i = 0; i < v.size(); i++)
+    X.setVal(v[i], i, 0);
+  return X;
+}
+
+static double maxAbsDiff(const CMatrix& A, const CMatrix& B)
+{
+  double m = 0.0;
+  for(unsigned int r = 0; r < A.getRows(); r++)
+    for(unsigned int c = 0; c < A.getCols(); c++)
+      m = std::max(m, std::fabs(A.getVal(r, c) - B.getVal(r, c)));
+  return m;
+}
+
+static vector<double> grid(unsigned int n, double lo, double hi)
+{
+  vector<double> x(n);
+  for(unsigned int i = 0; i < n; i++)
+    x[i] = lo + (hi - lo) * static_cast<double>(i) / static_cast<double>(n - 1);
+  return x;
+}
+
+static void testPeriodicity()
+{
+  const double period = 2.5;
+  CPeriodicExpKern k(1, 6, 0.0, 4.0 * M_PI);
+  k.setParam(period, 2);
+  k.setParam(0.8, 1);
+  vector<double> x = grid(15, -1.0, 4.0);
+  vector<double> xShift(x.size());
+  for(unsigned int i = 0; i < x.size(); i++)
+    xShift[i] = x[i] + period;
+  CMatrix X = column(x), XS = column(xShift);
+  CMatrix K(x.size(), x.size()), KS(x.size(), x.size());
+  k.compute(K, X, X);
+  k.compute(KS, XS, X);
+  checkNear("periodicity K(x+p,x)-K(x,x)", maxAbsDiff(K, KS), 0.0, 1e-10);
+}
+
+static void testSymmetryPsdDiag()
+{
+  CPeriodicExpKern k(1, 6, 0.0, 4.0 * M_PI);
+  k.setParam(1.7, 0);
+  k.setParam(0.8, 1);
+  k.setParam(3.0, 2);
+  const unsigned int n = 20;
+  CMatrix X = column(grid(n, 0.0, 6.0));
+
+  CMatrix K(n, n), K2(n, n);
+  k.compute(K, X);
+  k.compute(K2, X, X);
+  checkNear("compute(K,X) == compute(K,X,X)", maxAbsDiff(K, K2), 0.0, 1e-14);
+
+  double asym = 0.0;
+  for(unsigned int i = 0; i < n; i++)
+    for(unsigned int j = 0; j < n; j++)
+      asym = std::max(asym, std::fabs(K.getVal(i, j) - K.getVal(j, i)));
+  checkNear("K(X,X) symmetric", asym, 0.0, 1e-12);
+
+  for(unsigned int i = 0; i < n; i++)
+    checkNear("Kdiag matches diag(K) at " + to_string(i),
+              k.diagComputeElement(X, i), K.getVal(i, i), 1e-12);
+
+  // Positive semidefinite: v' K v >= 0 for several deterministic vectors.
+  for(unsigned int trial = 0; trial < 5; trial++)
+  {
+    double q = 0.0;
+    for(unsigned int i = 0; i < n; i++)
+      for(unsigned int j = 0; j < n; j++)
+      {
+        double vi = std::sin(0.3 * (i + 1) * (trial + 1) + 0.1 * trial);
+        double vj = std::sin(0.3 * (j + 1) * (trial + 1) + 0.1 * trial);
+        q += vi * K.getVal(i, j) * vj;
+      }
+    checkTrue("K PSD quadratic form trial " + to_string(trial), q >= -1e-10);
+  }
+}
+
+static void testVarianceScaling()
+{
+  CPeriodicExpKern k(1, 4, 0.0, 4.0 * M_PI);
+  const unsigned int n = 8;
+  CMatrix X = column(grid(n, 0.0, 3.0));
+  CMatrix K1(n, n), K3(n, n);
+  k.compute(K1, X);
+  k.setVariance(3.0);
+  checkNear("getVariance after setVariance", k.getVariance(), 3.0, 1e-14);
+  k.compute(K3, X);
+  double maxErr = 0.0;
+  for(unsigned int i = 0; i < n; i++)
+    for(unsigned int j = 0; j < n; j++)
+      maxErr = std::max(maxErr, std::fabs(K3.getVal(i, j) - 3.0 * K1.getVal(i, j)));
+  checkNear("variance scales K linearly", maxErr, 0.0, 1e-12);
+}
+
+static void testStreamRoundTrip()
+{
+  CPeriodicExpKern k(1, 5, 0.0, 4.0 * M_PI);
+  k.setParam(2.2, 0);
+  k.setParam(0.6, 1);
+  k.setParam(1.9, 2);
+  const unsigned int n = 12;
+  CMatrix X = column(grid(n, -2.0, 5.0));
+  CMatrix K(n, n);
+  k.compute(K, X);
+
+  stringstream ss;
+  writeKernToStream(k, ss);
+  unique_ptr<CKern> k2(readKernFromStream(ss));
+  checkTrue("periodicexp stream type", k2->getType() == "periodicexp");
+  checkNear("periodicexp stream variance", k2->getParam(0), 2.2, 1e-14);
+  checkNear("periodicexp stream lengthscale", k2->getParam(1), 0.6, 1e-14);
+  checkNear("periodicexp stream period", k2->getParam(2), 1.9, 1e-14);
+  CMatrix K2(n, n);
+  k2->compute(K2, X);
+  checkNear("periodicexp stream round-trip K", maxAbsDiff(K, K2), 0.0, 1e-12);
+
+  // Copy constructor must keep parameters (setInputDim resets them internally).
+  CPeriodicExpKern kc(k);
+  CMatrix Kc(n, n);
+  kc.compute(Kc, X);
+  checkNear("periodicexp copy keeps parameters", kc.getParam(0), 2.2, 1e-14);
+  checkNear("periodicexp copy K", maxAbsDiff(K, Kc), 0.0, 1e-12);
+}
+
+static void testGuards()
+{
+  bool threw = false;
+  try { CPeriodicExpKern bad(2, 5, 0.0, 4.0 * M_PI); } catch(const ndlexceptions::Error&) { threw = true; }
+  checkTrue("periodicexp rejects inDim != 1", threw);
+
+  threw = false;
+  try { CPeriodicExpKern bad(1, 0, 0.0, 4.0 * M_PI); } catch(const ndlexceptions::Error&) { threw = true; }
+  checkTrue("periodicexp rejects n_freq < 1", threw);
+
+  threw = false;
+  try { CPeriodicExpKern bad(1, 5, 2.0, 2.0); } catch(const ndlexceptions::Error&) { threw = true; }
+  checkTrue("periodicexp rejects upper <= lower", threw);
+
+  CPeriodicExpKern k(1, 5, 0.0, 4.0 * M_PI);
+  threw = false;
+  try { k.setParam(0.0, 1); } catch(const ndlexceptions::Error&) { threw = true; }
+  checkTrue("periodicexp rejects zero lengthscale", threw);
+
+  threw = false;
+  try { k.setParam(-1.0, 0); } catch(const ndlexceptions::Error&) { threw = true; }
+  checkTrue("periodicexp rejects negative variance", threw);
+}
+
+static void testGradientsNotImplemented()
+{
+  CPeriodicExpKern k(1, 4, 0.0, 4.0 * M_PI);
+  CMatrix X = column(grid(5, 0.0, 2.0));
+  CMatrix cov(5, 5);
+  cov.setVals(1.0);
+  bool threwParam = false;
+  try { k.getGradParam(0, X, cov); } catch(const ndlexceptions::NotImplementedError&) { threwParam = true; }
+  checkTrue("periodicexp getGradParam throws NotImplementedError (Phase 2b pending)", threwParam);
+}
+
+int main()
+{
+  try
+  {
+    testPeriodicity();
+    testSymmetryPsdDiag();
+    testVarianceScaling();
+    testStreamRoundTrip();
+    testGuards();
+    testGradientsNotImplemented();
+  }
+  catch(const exception& e)
+  {
+    cerr << "UNCAUGHT EXCEPTION: " << e.what() << endl;
+    return 1;
+  }
+  if(nFail == 0)
+  {
+    cout << "testGpyPhase2Kern: ALL PASSED" << endl;
+    return 0;
+  }
+  cerr << "testGpyPhase2Kern: " << nFail << " FAILED" << endl;
+  return 1;
+}

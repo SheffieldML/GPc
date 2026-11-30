@@ -120,6 +120,8 @@ bool typesCompatible(const string& type, const string& name)
     return true;
   if(type=="whitehetero" && (name=="white_hetero" || name=="whitehetero"))
     return true;
+  if(type=="periodicexp" && (name=="PeriodicExponential" || name=="periodic_exponential"))
+    return true;
   return false;
 }
 
@@ -141,6 +143,7 @@ string CKern::gpyComponentName() const
   if(t=="ibrownian" || t=="integratedbrownian") return "IntegratedBrownian";
   if(t=="wienervelocity") return "WienerVelocity";
   if(t=="whitehetero") return "white_hetero";
+  if(t=="periodicexp") return "PeriodicExponential";
   if(t=="sim") return "eq_ode1";
   if(t=="lfm") return "eq_ode2";
   if(t=="rbfard") return "rbf";
@@ -10786,6 +10789,269 @@ void CWhiteHeteroscedasticKern::readParamsFromStream(istream& in)
   readPriorsFromStream(in, numPriors);
 }
 
+// ---------------------------------------------------------------------------
+// CIP-004A Phase 2a: PeriodicExponential, value path (GPy periodic.py).
+// ---------------------------------------------------------------------------
+
+CPeriodicExpKern::CPeriodicExpKern()
+  : CKern(), nFreq(10), lower(0.0), upper(4.0*M_PI), variance(1.0), lengthscale(1.0), period(2.0*M_PI)
+{
+  _init();
+  setInputDim(1);
+}
+CPeriodicExpKern::CPeriodicExpKern(unsigned int inDim, unsigned int nFreqIn, double lowerIn, double upperIn)
+  : CKern(), nFreq(nFreqIn), lower(lowerIn), upper(upperIn), variance(1.0), lengthscale(1.0), period(2.0*M_PI)
+{
+  if(inDim != 1)
+    throw ndlexceptions::Error("PeriodicExponential is defined for input_dim == 1 (GPy).");
+  if(nFreq < 1)
+    throw ndlexceptions::Error("PeriodicExponential requires n_freq >= 1.");
+  if(!(upper > lower))
+    throw ndlexceptions::Error("PeriodicExponential requires upper > lower.");
+  _init();
+  setInputDim(inDim);
+}
+CPeriodicExpKern::CPeriodicExpKern(const CPeriodicExpKern& kern)
+  : CKern(kern), nFreq(kern.nFreq), lower(kern.lower), upper(kern.upper),
+    variance(kern.variance), lengthscale(kern.lengthscale), period(kern.period)
+{
+  _init();
+  setInputDim(kern.getInputDim());  // resets parameters to their initial values ...
+  activeDims = kern.activeDims;
+  variance = kern.variance;         // ... so restore the copied parameters and the Gram
+  lengthscale = kern.lengthscale;
+  period = kern.period;
+  _updateGram();
+}
+CPeriodicExpKern::~CPeriodicExpKern()
+{
+}
+void CPeriodicExpKern::_init()
+{
+  nParams = 3;
+  setType("periodicexp");
+  setName("PeriodicExponential");
+  setStationary(false);
+  paramNames.clear();
+  clearTransforms();
+  setParamName("variance", 0);
+  setParamName("lengthscale", 1);
+  setParamName("period", 2);
+  addTransform(CTransform::defaultPositive(), 0);
+  addTransform(CTransform::defaultPositive(), 1);
+  addTransform(CTransform::defaultPositive(), 2);
+  _updateGram();
+}
+void CPeriodicExpKern::_updateGram()
+{
+  const unsigned int nB = 2*nFreq;
+  basisOmega.assign(nB, 0.0);
+  basisPhase.assign(nB, 0.0);
+  for(unsigned int k=0; k<nB; k++)
+  {
+    // Frequency index m = floor(k/2)+1, cos/sin pair per frequency (GPy basis_omega / basis_phi).
+    const unsigned int m = k/2 + 1;
+    basisOmega[k] = 2.0*M_PI*static_cast<double>(m)/period;
+    basisPhase[k] = (k%2 == 0) ? -0.5*M_PI : 0.0;
+  }
+  // Spectral factorisation of each basis function (GPy _cos_factorization with
+  // La = (1/lengthscale, omega), Lp = (phi, phi + pi/2)): f_k(x) = r_k cos(omega_k x + psi_k).
+  const double a0 = 1.0/lengthscale;
+  const double a1 = 1.0;
+  std::vector<double> r(nB), psi(nB), f(nB);
+  for(unsigned int k=0; k<nB; k++)
+  {
+    const double om = basisOmega[k];
+    const double ph = basisPhase[k];
+    const double r1 = a0*cos(ph) + a1*om*cos(ph + 0.5*M_PI);
+    const double r2 = a0*sin(ph) + a1*om*sin(ph + 0.5*M_PI);
+    r[k] = sqrt(r1*r1 + r2*r2);
+    psi[k] = atan2(r2, r1);
+    f[k] = cos(om*lower + ph);  // Flower: basis evaluated at the lower limit
+  }
+  // Gram: G = lengthscale/(2 variance) * M + f f^T / variance, with
+  // M_ij = r_i r_j * int_lower^upper cos(om_i x + psi_i) cos(om_j x + psi_j) dx.
+  CMatrix G(nB, nB);
+  for(unsigned int i=0; i<nB; i++)
+  {
+    for(unsigned int j=0; j<nB; j++)
+    {
+      const double wSum = basisOmega[i] + basisOmega[j];
+      const double pSum = psi[i] + psi[j];
+      const double pDif = psi[i] - psi[j];
+      const double sumTerm = (sin(wSum*upper + pSum) - sin(wSum*lower + pSum))/wSum;
+      double integral;
+      if(basisOmega[i] == basisOmega[j])
+        integral = 0.5*(sumTerm + (upper - lower)*cos(pDif));
+      else
+      {
+        const double wDif = basisOmega[i] - basisOmega[j];
+        integral = 0.5*(sumTerm + (sin(wDif*upper + pDif) - sin(wDif*lower + pDif))/wDif);
+      }
+      const double M = r[i]*r[j]*integral;
+      G.setVal(lengthscale/(2.0*variance)*M + f[i]*f[j]/variance, i, j);
+    }
+  }
+  Ginv = inv(G);
+}
+double CPeriodicExpKern::getVariance() const
+{
+  return variance;
+}
+void CPeriodicExpKern::setVariance(double val)
+{
+  setParam(val, 0);
+}
+void CPeriodicExpKern::setInitParam()
+{
+  variance = 1.0;
+  lengthscale = 1.0;
+  period = 2.0*M_PI;
+  _updateGram();
+}
+void CPeriodicExpKern::setParam(double val, unsigned int paramNum)
+{
+  if(paramNum > 2)
+    throw ndlexceptions::Error("CPeriodicExpKern: parameter index out of range.");
+  if(!(val > 0.0))
+    throw ndlexceptions::Error("PeriodicExponential parameters must be positive.");
+  switch(paramNum)
+  {
+    case 0: variance = val; break;
+    case 1: lengthscale = val; break;
+    default: period = val; break;
+  }
+  _updateGram();
+}
+double CPeriodicExpKern::getParam(unsigned int paramNum) const
+{
+  switch(paramNum)
+  {
+    case 0: return variance;
+    case 1: return lengthscale;
+    case 2: return period;
+    default: throw ndlexceptions::Error("CPeriodicExpKern: parameter index out of range.");
+  }
+}
+double CPeriodicExpKern::_input(const CMatrix& X, unsigned int row) const
+{
+  if(activeDims.size() != 1)
+    throw ndlexceptions::Error("CPeriodicExpKern: expects exactly one active dimension.");
+  const unsigned int col = activeDims[0];
+  if(col >= X.getCols())
+    throw ndlexceptions::Error("CPeriodicExpKern: input column out of range of X.");
+  return X.getVal(row, col);
+}
+void CPeriodicExpKern::_basisRow(double x, std::vector<double>& F) const
+{
+  const unsigned int nB = 2*nFreq;
+  F.resize(nB);
+  for(unsigned int k=0; k<nB; k++)
+    F[k] = cos(basisOmega[k]*x + basisPhase[k]);
+}
+double CPeriodicExpKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                        const CMatrix& X2, unsigned int index2) const
+{
+  std::vector<double> F1, F2;
+  _basisRow(_input(X1, index1), F1);
+  _basisRow(_input(X2, index2), F2);
+  const unsigned int nB = 2*nFreq;
+  double s = 0.0;
+  for(unsigned int p=0; p<nB; p++)
+    for(unsigned int q=0; q<nB; q++)
+      s += F1[p]*Ginv.getVal(p, q)*F2[q];
+  return s;
+}
+double CPeriodicExpKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  return computeElement(X, index, X, index);
+}
+void CPeriodicExpKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  DIMENSIONMATCH(K.getRows()==X.getRows());
+  DIMENSIONMATCH(K.getCols()==X2.getRows());
+  const unsigned int nB = 2*nFreq;
+  std::vector<double> F;
+  // A = F(X) Ginv, one row per point of X; K = A F(X2)^T.
+  CMatrix A(X.getRows(), nB);
+  for(unsigned int i=0; i<X.getRows(); i++)
+  {
+    _basisRow(_input(X, i), F);
+    for(unsigned int q=0; q<nB; q++)
+    {
+      double s = 0.0;
+      for(unsigned int p=0; p<nB; p++)
+        s += F[p]*Ginv.getVal(p, q);
+      A.setVal(s, i, q);
+    }
+  }
+  for(unsigned int j=0; j<X2.getRows(); j++)
+  {
+    _basisRow(_input(X2, j), F);
+    for(unsigned int i=0; i<X.getRows(); i++)
+    {
+      double s = 0.0;
+      for(unsigned int q=0; q<nB; q++)
+        s += A.getVal(i, q)*F[q];
+      K.setVal(s, i, j);
+    }
+  }
+}
+void CPeriodicExpKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  compute(K, X, X);
+  K.setSymmetric(true);
+}
+void CPeriodicExpKern::getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG) const
+{
+  throw ndlexceptions::NotImplementedError("getGradX is not yet implemented for PeriodicExponential (CIP-004A Phase 2b).");
+}
+void CPeriodicExpKern::getDiagGradX(CMatrix& g, const CMatrix& X, bool addG) const
+{
+  throw ndlexceptions::NotImplementedError("getDiagGradX is not yet implemented for PeriodicExponential (CIP-004A Phase 2b).");
+}
+double CPeriodicExpKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& covGrad) const
+{
+  throw ndlexceptions::NotImplementedError("getGradParam is not yet implemented for PeriodicExponential (CIP-004A Phase 2b).");
+}
+double CPeriodicExpKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& covGrad) const
+{
+  throw ndlexceptions::NotImplementedError("getGradParam is not yet implemented for PeriodicExponential (CIP-004A Phase 2b).");
+}
+void CPeriodicExpKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "numParams", getNumParams());
+  CMatrix par(1, getNumParams());
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "nFreq", nFreq);
+  writeToStream(out, "lower", lower);
+  writeToStream(out, "upper", upper);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CPeriodicExpKern::readParamsFromStream(istream& in)
+{
+  setInputDim(readIntFromStream(in, "inputDim"));
+  unsigned int nPars = readIntFromStream(in, "numParams");
+  if(nPars != 3)
+    throw ndlexceptions::StreamFormatError("numParams", "PeriodicExponential has 3 parameters.");
+  CMatrix par(1, nPars);
+  par.fromStream(in);
+  nFreq = readIntFromStream(in, "nFreq");
+  lower = readDoubleFromStream(in, "lower");
+  upper = readDoubleFromStream(in, "upper");
+  if(nFreq < 1 || !(upper > lower))
+    throw ndlexceptions::StreamFormatError("nFreq", "PeriodicExponential requires n_freq >= 1 and upper > lower.");
+  _init();
+  setParams(par);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
 CTensorKern* createIcmKern(const CKern& spatial, unsigned int numOutputs, unsigned int rank)
 {
   unsigned int q = spatial.getInputDim();
@@ -10958,6 +11224,8 @@ CKern* readKernFromStream(istream& in)
     pkern = new CPrecomputedKern();
   else if(type=="whitehetero")
     pkern = new CWhiteHeteroscedasticKern();
+  else if(type=="periodicexp")
+    pkern = new CPeriodicExpKern();
   else
     throw ndlexceptions::StreamFormatError("type", "Unknown kernel type " + type);
   pkern->readParamsFromStream(in);  

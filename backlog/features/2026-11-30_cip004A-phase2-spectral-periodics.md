@@ -1,7 +1,7 @@
 ---
 id: "2026-11-30_cip004A-phase2-spectral-periodics"
 title: "CIP-004A Phase 2: Implement PeriodicExponential, PeriodicMatern32, PeriodicMatern52"
-status: "Ready"
+status: "In Progress"
 priority: "Medium"
 created: "2026-11-30"
 last_updated: "2026-11-30"
@@ -41,3 +41,25 @@ Implement Phase 2 of CIP-004A: GPy's truncated Fourier-series spectral periodic 
 ### 2026-11-30
 
 Task created from accepted CIP-004A.
+
+### 2026-11-30 (investigation, local only)
+
+Verified against GPy `v1.16.0rc2` (`GPy/kern/src/periodic.py`):
+
+- `K(X, X2) = F(X) G^{-1} F(X2)^T` exactly (max difference 0.0 for all three families, `n_freq=4`, `lower=0`, `upper=4`, `period=2`).
+- Basis: `2*n_freq` functions, `alpha = 1`, `omega_k = 2*pi*ceil(j/2)/period` (each frequency repeated for the cos/sin pair), phases alternate `-pi/2, 0`.
+- `G` comes from `Gram_matrix()`: an RKHS Gram of the spectral subspace over `[lower, upper]`, built via `_cos_factorization` and `_int_computation`. `_int_computation` falls back to `Gint2` where `Gint1` is NaN (removable singularity at `omega1 = omega2`).
+- Gradients (`update_gradients_full`, ~300 lines per family) are the expensive part.
+
+Decision: exact analytic gradients (user choice), not finite differences on `G`.
+
+Scope note: the `PeriodicExponential` gradient path alone is ~110 lines of GPy (`IPPprim`/`IPPint` families with NaN and inf fallbacks at coincident frequencies, plus `dGint_dper`); Matern-3/2 and Matern-5/2 are larger. Suggested order: (2a) `PeriodicExponential` value path in C++ with Python K parity; (2b) its gradients, FD-checked and compared to GPy `update_gradients_full`; (2c) Matern-3/2; (2d) Matern-5/2. Nothing in C++ yet.
+
+### 2026-11-30 (Phase 2a implemented, local only)
+
+- `CPeriodicExpKern` in `CKern.cpp`/`CKern.h`: caches `G^{-1}` and the basis frequencies/phases, rebuilt by `_updateGram()` on every parameter change. Registered as `periodicexp` (`PeriodicExponential` in `gpyComponentName`); `readKernFromStream` and `typesCompatible` updated.
+- Copy constructor restores parameters after `setInputDim` (which resets them to initial values); a regression in an earlier draft would have silently reset copies.
+- Gradients (`getGradParam`, `getGradX`, `getDiagGradX`) throw `NotImplementedError` until 2b.
+- Python: `wrap_gp.cpp` (`periodicexp` constructor with `n_freq`, `lower`, `upper`; `applyAtomicParams`) and `gpc.kern.PeriodicExponential`.
+- Verification: `testGpyPhase2Kern` passes (periodicity, symmetry, PSD, Kdiag, variance scaling, stream and copy round-trip, guards). `tests/test_cip004a_phase2_gpy_parity.py` passes against GPy `v1.16.0rc2` for four parameter sets (K, K(X,X2), Kdiag; rtol 1e-7). Full Python suite: 221 passed, 1 skipped. `testKern`, `testParamPaths`, `testSimKern`, `testGpyPhase1Kern` pass.
+- Not yet done: gradient parity (2b); PeriodicMatern32 (2c); PeriodicMatern52 (2d).

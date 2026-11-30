@@ -2946,6 +2946,57 @@ class CLogisticBasisFuncKern: public CBasisFuncKern {
   bool ardSlope;
 };
 
+// CIP-004A Phase 4a: Symmetric kernel (GPy symmetric.py).
+// Models even (s = +1) or odd (s = -1) symmetry under a linear transform A (d x d):
+//   K(x, x') = k(x, x') + s k(x, x'A) + s k(xA, x') + k(xA, x'A),
+// where k is an owned base CKern and x is a row vector (X_sym = X * A).
+class CSymmetricKern: public CKern {
+ public:
+  using CKern::compute;
+  CSymmetricKern();
+  CSymmetricKern(const CKern& base, const CMatrix& transformMatrix, bool odd=false);
+  CSymmetricKern(std::unique_ptr<CKern> base, const CMatrix& transformMatrix, bool odd=false);
+  CSymmetricKern(const CSymmetricKern&);
+  ~CSymmetricKern();
+  CSymmetricKern* clone() const
+  {
+    return new CSymmetricKern(*this);
+  }
+  const CKern* getBaseKern() const { return baseKern.get(); }
+  CKern* getBaseKern() { return baseKern.get(); }
+  const CMatrix& getTransformMatrix() const { return transform; }
+  bool isOdd() const { return symmetrySign < 0.0; }
+  double getSymmetrySign() const { return symmetrySign; }
+  double getVariance() const;
+  void setVariance(double val);
+  void setInitParam();
+  double diagComputeElement(const CMatrix& X, unsigned int index) const;
+  void setParam(double val, unsigned int paramNo);
+  double getParam(unsigned int paramNo) const;
+  void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
+  void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  double getWhite() const { return baseKern ? baseKern->getWhite() : 0.0; }
+  double computeElement(const CMatrix& X1, unsigned int index1,
+                        const CMatrix& X2, unsigned int index2) const;
+  void compute(CMatrix& K, const CMatrix& X) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise=true) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise=true) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const;
+  void writeParamsToStream(ostream& out) const;
+  void readParamsFromStream(istream& in);
+
+ private:
+  void _init();
+  void _syncFromBase();
+  CMatrix _applyTransform(const CMatrix& X) const;
+  std::unique_ptr<CKern> baseKern;
+  CMatrix transform;
+  double symmetrySign;
+};
+
 // CIP-004A Phase 2: GPy spectral periodic kernels (GPy periodic.py).
 // K(x,x') = F(x) G^{-1} F(x')^T with the truncated Fourier basis
 // F_k(x) = cos(omega_k x + phi_k), omega_k = 2 pi (floor(k/2)+1) / period,

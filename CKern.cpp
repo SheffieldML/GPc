@@ -144,6 +144,8 @@ bool typesCompatible(const string& type, const string& name)
     return true;
   if(type=="logisticbasis" && (name=="LogisticBasisFuncKernel" || name=="logisticbasis"))
     return true;
+  if(type=="symmetric" && (name=="Symmetric" || name=="symmetric"))
+    return true;
   if(type=="linfull" && (name=="LinearFull" || name=="linear_full"))
     return true;
   return false;
@@ -179,6 +181,7 @@ string CKern::gpyComponentName() const
   if(t=="changepointbasis") return "ChangePointBasisFuncKernel";
   if(t=="domain") return "DomainKernel";
   if(t=="logisticbasis") return "LogisticBasisFuncKernel";
+  if(t=="symmetric") return "Symmetric";
   if(t=="sim") return "eq_ode1";
   if(t=="lfm") return "eq_ode2";
   if(t=="rbfard") return "rbf";
@@ -12509,6 +12512,300 @@ void CLogisticBasisFuncKern::readStructure(istream& in)
   _setNumBasis(static_cast<unsigned int>(centers.size()));
 }
 
+// ---------------------------------------------------------------------------
+// CIP-004A Phase 4a: Symmetric kernel (GPy symmetric.py).
+// K(X, X2) = k(X, X2) + s k(X, X2 A) + s k(X A, X2) + k(X A, X2 A), s = +1 (even) or -1 (odd).
+// ---------------------------------------------------------------------------
+CSymmetricKern::CSymmetricKern() : CKern(), baseKern(), transform(), symmetrySign(1.0)
+{
+  _init();
+}
+CSymmetricKern::CSymmetricKern(const CKern& base, const CMatrix& transformMatrix, bool odd)
+  : CSymmetricKern(std::unique_ptr<CKern>(base.clone()), transformMatrix, odd)
+{
+}
+CSymmetricKern::CSymmetricKern(std::unique_ptr<CKern> base, const CMatrix& transformMatrix, bool odd)
+  : CKern(), baseKern(std::move(base)), transform(transformMatrix), symmetrySign(odd ? -1.0 : 1.0)
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("Symmetric requires a non-null base kernel.");
+  if(transform.getRows()<1 || transform.getRows()!=transform.getCols())
+    throw ndlexceptions::Error("Symmetric requires a non-empty square transform matrix.");
+  _init();
+  setInputDim(transform.getRows());
+  _syncFromBase();
+}
+CSymmetricKern::CSymmetricKern(const CSymmetricKern& kern)
+  : CKern(kern),
+    baseKern(kern.baseKern ? std::unique_ptr<CKern>(kern.baseKern->clone()) : nullptr),
+    transform(kern.transform),
+    symmetrySign(kern.symmetrySign)
+{
+  _init();
+  if(transform.getRows()>0)
+    setInputDim(transform.getRows());
+  activeDims = kern.activeDims;
+  if(baseKern)
+    _syncFromBase();
+}
+CSymmetricKern::~CSymmetricKern()
+{
+}
+void CSymmetricKern::_init()
+{
+  setType("symmetric");
+  setName("Symmetric");
+  setStationary(false);
+}
+void CSymmetricKern::_syncFromBase()
+{
+  if(!baseKern)
+    return;
+  nParams = baseKern->getNumParams();
+  paramNames.clear();
+  clearTransforms();
+  for(unsigned int i=0; i<nParams; i++)
+    setParamName(baseKern->getParamName(i), i);
+  for(size_t i=0; i<baseKern->getNumTransforms(); i++)
+    addTransform(baseKern->getTransform(i), baseKern->getTransformIndex(i));
+}
+void CSymmetricKern::setInitParam()
+{
+  if(baseKern)
+    _syncFromBase();
+}
+double CSymmetricKern::getVariance() const
+{
+  if(!baseKern)
+    return 0.0;
+  return baseKern->getVariance();
+}
+void CSymmetricKern::setVariance(double val)
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("Symmetric: base kernel not set.");
+  baseKern->setVariance(val);
+}
+void CSymmetricKern::setParam(double val, unsigned int paramNo)
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("Symmetric: base kernel not set.");
+  BOUNDCHECK(paramNo<nParams);
+  baseKern->setParam(val, paramNo);
+}
+double CSymmetricKern::getParam(unsigned int paramNo) const
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("Symmetric: base kernel not set.");
+  BOUNDCHECK(paramNo<nParams);
+  return baseKern->getParam(paramNo);
+}
+CMatrix CSymmetricKern::_applyTransform(const CMatrix& X) const
+{
+  const unsigned int d = transform.getRows();
+  if(X.getCols()!=d)
+    throw ndlexceptions::Error("Symmetric: input columns must match transform matrix dimension.");
+  CMatrix Xsym(X.getRows(), d);
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int j=0; j<d; j++)
+    {
+      double s = 0.0;
+      for(unsigned int c=0; c<d; c++)
+        s += X.getVal(i, c)*transform.getVal(c, j);
+      Xsym.setVal(s, i, j);
+    }
+  return Xsym;
+}
+double CSymmetricKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                      const CMatrix& X2, unsigned int index2) const
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("Symmetric: base kernel not set.");
+  const unsigned int d = transform.getRows();
+  if(X1.getCols()!=d || X2.getCols()!=d)
+    throw ndlexceptions::Error("Symmetric: input columns must match transform matrix dimension.");
+  CMatrix r1(1, d), r2(1, d);
+  for(unsigned int c=0; c<d; c++)
+  {
+    r1.setVal(X1.getVal(index1, c), 0, c);
+    r2.setVal(X2.getVal(index2, c), 0, c);
+  }
+  const CMatrix r1s = _applyTransform(r1);
+  const CMatrix r2s = _applyTransform(r2);
+  return baseKern->computeElement(r1, 0, r2, 0)
+       + symmetrySign*baseKern->computeElement(r1, 0, r2s, 0)
+       + symmetrySign*baseKern->computeElement(r1s, 0, r2, 0)
+       + baseKern->computeElement(r1s, 0, r2s, 0);
+}
+double CSymmetricKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("Symmetric: base kernel not set.");
+  const unsigned int d = transform.getRows();
+  if(X.getCols()!=d)
+    throw ndlexceptions::Error("Symmetric: input columns must match transform matrix dimension.");
+  CMatrix r(1, d);
+  for(unsigned int c=0; c<d; c++)
+    r.setVal(X.getVal(index, c), 0, c);
+  const CMatrix rs = _applyTransform(r);
+  return baseKern->diagComputeElement(r, 0)
+       + 2.0*symmetrySign*baseKern->computeElement(r, 0, rs, 0)
+       + baseKern->diagComputeElement(rs, 0);
+}
+void CSymmetricKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("Symmetric: base kernel not set.");
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==X2.getRows());
+  const CMatrix Xsym = _applyTransform(X);
+  const CMatrix X2sym = _applyTransform(X2);
+  CMatrix K1(X.getRows(), X2.getRows()), K2(X.getRows(), X2.getRows()),
+          K3(X.getRows(), X2.getRows()), K4(X.getRows(), X2.getRows());
+  baseKern->compute(K1, X, X2);
+  baseKern->compute(K2, X, X2sym);
+  baseKern->compute(K3, Xsym, X2);
+  baseKern->compute(K4, Xsym, X2sym);
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int j=0; j<X2.getRows(); j++)
+      K.setVal(K1.getVal(i, j) + symmetrySign*K2.getVal(i, j) + symmetrySign*K3.getVal(i, j) + K4.getVal(i, j), i, j);
+}
+void CSymmetricKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  MATRIXPROPERTIES(K.isSquare());
+  compute(K, X, X);
+  K.setSymmetric(true);
+}
+void CSymmetricKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==1);
+  BOUNDCHECK(row<X2.getRows());
+  for(unsigned int i=0; i<X.getRows(); i++)
+    K.setVal(computeElement(X, i, X2, row), i, 0);
+}
+void CSymmetricKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("Symmetric: base kernel not set.");
+  BOUNDCHECK(row<X.getRows());
+  DIMENSIONMATCH(gX.getRows()==X2.getRows());
+  DIMENSIONMATCH(gX.getCols()==X2.getCols());
+  const unsigned int d = transform.getRows();
+  const CMatrix Xsym = _applyTransform(X);
+  const CMatrix X2sym = _applyTransform(X2);
+  CMatrix g1(X2.getRows(), d), g2(X2.getRows(), d), g3(X2.getRows(), d), g4(X2.getRows(), d);
+  baseKern->getGradX(g1, X, row, X2, false);
+  baseKern->getGradX(g2, X, row, X2sym, false);
+  baseKern->getGradX(g3, Xsym, row, X2, false);
+  baseKern->getGradX(g4, Xsym, row, X2sym, false);
+  if(!addG)
+    for(unsigned int k=0; k<gX.getRows(); k++)
+      for(unsigned int c=0; c<d; c++)
+        gX.setVal(0.0, k, c);
+  for(unsigned int k=0; k<X2.getRows(); k++)
+    for(unsigned int c=0; c<d; c++)
+    {
+      double val = g1.getVal(k, c) + symmetrySign*g2.getVal(k, c);
+      for(unsigned int j=0; j<d; j++)
+        val += (symmetrySign*g3.getVal(k, j) + g4.getVal(k, j))*transform.getVal(c, j);
+      gX.addVal(val, k, c);
+    }
+}
+void CSymmetricKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("Symmetric: base kernel not set.");
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  const unsigned int n = X.getRows(), d = transform.getRows();
+  const CMatrix Xsym = _applyTransform(X);
+  CMatrix gd1(n, d), gd4(n, d);
+  baseKern->getDiagGradX(gd1, X, false);
+  baseKern->getDiagGradX(gd4, Xsym, false);
+  if(!addG)
+    for(unsigned int i=0; i<n; i++)
+      for(unsigned int c=0; c<d; c++)
+        gX.setVal(0.0, i, c);
+  for(unsigned int i=0; i<n; i++)
+  {
+    CMatrix r(1, d), rs(1, d);
+    for(unsigned int c=0; c<d; c++)
+    {
+      r.setVal(X.getVal(i, c), 0, c);
+      rs.setVal(Xsym.getVal(i, c), 0, c);
+    }
+    CMatrix g2(1, d), g3(1, d);
+    baseKern->getGradX(g2, r, 0, rs, false);
+    baseKern->getGradX(g3, rs, 0, r, false);
+    for(unsigned int c=0; c<d; c++)
+    {
+      double val = gd1.getVal(i, c) + 2.0*symmetrySign*g2.getVal(0, c);
+      for(unsigned int j=0; j<d; j++)
+        val += (2.0*symmetrySign*g3.getVal(0, j) + gd4.getVal(i, j))*transform.getVal(c, j);
+      gX.addVal(val, i, c);
+    }
+  }
+}
+void CSymmetricKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("Symmetric: base kernel not set.");
+  DIMENSIONMATCH(g.getRows()==1);
+  DIMENSIONMATCH(g.getCols()==nParams);
+  const CMatrix Xsym = _applyTransform(X);
+  const CMatrix X2sym = _applyTransform(X2);
+  CMatrix g1(1, nParams), g2(1, nParams), g3(1, nParams), g4(1, nParams);
+  baseKern->getGradParams(g1, X, X2, cvGrd, false);
+  baseKern->getGradParams(g2, X, X2sym, cvGrd, false);
+  baseKern->getGradParams(g3, Xsym, X2, cvGrd, false);
+  baseKern->getGradParams(g4, Xsym, X2sym, cvGrd, false);
+  for(unsigned int p=0; p<nParams; p++)
+    g.setVal(g1.getVal(p) + symmetrySign*g2.getVal(p) + symmetrySign*g3.getVal(p) + g4.getVal(p), p);
+  if(regularise)
+    addPriorGrad(g);
+}
+void CSymmetricKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  getGradParams(g, X, X, cvGrd, regularise);
+}
+double CSymmetricKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  CMatrix g(1, nParams);
+  getGradParams(g, X, X2, cvGrd, false);
+  return g.getVal(index);
+}
+double CSymmetricKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  return getGradParam(index, X, X, cvGrd);
+}
+void CSymmetricKern::writeParamsToStream(ostream& out) const
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("Symmetric: base kernel not set.");
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "symmetrySign", symmetrySign);
+  transform.toStream(out);
+  writeKernToStream(*baseKern, out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CSymmetricKern::readParamsFromStream(istream& in)
+{
+  const unsigned int d = readIntFromStream(in, "inputDim");
+  symmetrySign = readDoubleFromStream(in, "symmetrySign");
+  transform.resize(d, d);
+  transform.fromStream(in);
+  baseKern.reset(readKernFromStream(in));
+  setInputDim(d);
+  _syncFromBase();
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
 // CIP-004A Phase 2: GPy spectral periodic kernels (GPy periodic.py).
 // Value path (K, Kdiag), analytic parameter gradients (port of GPy's update_gradients_full) and
 // input gradients (an addition over GPy). Checked by finite differences in testGpyPhase2Kern and
@@ -13520,6 +13817,8 @@ CKern* readKernFromStream(istream& in)
     pkern = new CDomainKern();
   else if(type=="logisticbasis")
     pkern = new CLogisticBasisFuncKern();
+  else if(type=="symmetric")
+    pkern = new CSymmetricKern();
   else
     throw ndlexceptions::StreamFormatError("type", "Unknown kernel type " + type);
   pkern->readParamsFromStream(in);  

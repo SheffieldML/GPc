@@ -955,6 +955,23 @@ buildKernFromPart(const CMatrix& X, const py::dict& d)
       throw ndlexceptions::Error("cmpnd part dict missing 'parts'");
     return makeCmpndFromParts(X, py::reinterpret_borrow<py::list>(d["parts"]), "cmpnd");
   }
+  if(isType(type, {"symmetric", "Symmetric"}))
+  {
+    if(!d.contains("base_parts") || !d.contains("transform"))
+      throw ndlexceptions::Error("Symmetric part dict missing 'base_parts' or 'transform'");
+    py::list bp = py::reinterpret_borrow<py::list>(d["base_parts"]);
+    if(bp.size() < 1)
+      throw ndlexceptions::Error("Symmetric 'base_parts' must be non-empty");
+    std::unique_ptr<CKern> base;
+    if(bp.size() == 1)
+      base = buildKernFromPart(X, py::reinterpret_borrow<py::dict>(bp[0])).first;
+    else
+      base = makeCmpndFromParts(X, bp, "cmpnd").first;
+    CMatrix T = matrixFromNested(py::object(d["transform"]), "Symmetric transform");
+    const bool odd = dictGetBool(d, "odd", false);
+    auto k = std::make_unique<CSymmetricKern>(std::move(base), T, odd);
+    return {std::move(k), "symmetric"};
+  }
   return makeAtomicKernFromPart(X, d);
 }
 

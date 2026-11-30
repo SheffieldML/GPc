@@ -1266,6 +1266,53 @@ class LogisticBasisFuncKernel(Kern):
         )
 
 
+class Symmetric(Kern):
+    """Symmetric kernel wrapper (GPy ``Symmetric``).
+
+    Models a function with even (``f(x) = g(x) + g(xA)``) or odd (``f(x) = g(x) - g(xA)``)
+    symmetry under a square linear transform matrix ``transform`` (``A``):
+
+        K(x, x') = k(x, x') + s k(x, x'A) + s k(xA, x') + k(xA, x'A),
+
+    with ``s = +1`` for ``symmetry_type="even"`` and ``s = -1`` for ``symmetry_type="odd"``.
+    Parameters and their order are delegated to ``base_kernel``.
+    """
+
+    def __init__(
+        self,
+        base_kernel: Kern,
+        transform: Any,
+        symmetry_type: str = "even",
+    ) -> None:
+        """Create a Symmetric descriptor wrapping ``base_kernel``."""
+        if not isinstance(base_kernel, Kern):
+            raise TypeError("base_kernel must be a gpc.kern.Kern instance")
+        if symmetry_type not in ("even", "odd"):
+            raise ValueError("symmetry_type must be 'even' or 'odd'")
+        T = np.asarray(transform, dtype=float)
+        if T.ndim != 2 or T.shape[0] < 1 or T.shape[0] != T.shape[1]:
+            raise ValueError(f"transform must be a non-empty square 2D array, got shape {T.shape}")
+        self.base_kernel = base_kernel
+        self.transform = T.tolist()
+        self.symmetry_type = symmetry_type
+        self.input_dim = int(T.shape[0])
+        self.active_dims = None
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "type": "symmetric",
+                "input_dim": self.input_dim,
+                "base_parts": self.base_kernel.to_parts(),
+                "transform": self.transform,
+                "odd": self.symmetry_type == "odd",
+            }
+        ]
+
+    def __repr__(self) -> str:
+        return f"Symmetric({self.base_kernel!r}, symmetry_type={self.symmetry_type!r})"
+
+
 class Coregionalize(Kern):
     """Output coregionalization B = W W^T + diag(kappa) (GPy ``Coregionalize``).
 
@@ -1833,6 +1880,7 @@ __all__ = [
     "DomainKernel",
     "ChangePointBasisFuncKernel",
     "LogisticBasisFuncKernel",
+    "Symmetric",
     "Cosine",
     "Brownian",
     "WienerVelocity",

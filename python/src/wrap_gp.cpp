@@ -1060,6 +1060,152 @@ buildKernFromPart(const CMatrix& X, const py::dict& d)
     auto k = std::make_unique<CSplitKern>(std::move(base), Xp, indexDim);
     return {std::move(k), "split"};
   }
+  if(isType(type, {"diff", "DiffKern"}))
+  {
+    if(!d.contains("base_kern"))
+      throw ndlexceptions::Error("DiffKern part dict missing 'base_kern'");
+    py::list bp = py::reinterpret_borrow<py::list>(d["base_kern"]);
+    std::unique_ptr<CKern> base = (bp.size() == 1)
+      ? buildKernFromPart(X, py::reinterpret_borrow<py::dict>(bp[0])).first
+      : makeCmpndFromParts(X, bp, "cmpnd").first;
+    const unsigned int dim = dictGetUInt(d, "dimension", 0);
+    auto k = std::make_unique<CDiffKern>(std::move(base), dim);
+    return {std::move(k), "diff"};
+  }
+  if(isType(type, {"independ", "IndependentOutputs"}))
+  {
+    if(!d.contains("kernels"))
+      throw ndlexceptions::Error("IndependentOutputs part dict missing 'kernels'");
+    py::list klist = py::reinterpret_borrow<py::list>(d["kernels"]);
+    const bool single = dictGetBool(d, "single_kern", false);
+    const int indexDim = d.contains("index_dim") ? py::cast<int>(d["index_dim"]) : -1;
+    // Build sub-kernels with dummy matrix matching each sub-kernel's input_dim
+    auto buildSub = [&](const py::list& parts) -> std::unique_ptr<CKern> {
+      unsigned int subD = X.getCols() > 1 ? (X.getCols() - 1) : 1;
+      if(parts.size() >= 1 && py::isinstance<py::dict>(parts[0]))
+      {
+        py::dict p0 = py::reinterpret_borrow<py::dict>(parts[0]);
+        if(p0.contains("input_dim")) subD = py::cast<unsigned int>(p0["input_dim"]);
+      }
+      CMatrix Xsub(1, subD);
+      return (parts.size() == 1)
+        ? buildKernFromPart(Xsub, py::reinterpret_borrow<py::dict>(parts[0])).first
+        : makeCmpndFromParts(Xsub, parts, "cmpnd").first;
+    };
+    if(single)
+    {
+      auto sub = buildSub(py::reinterpret_borrow<py::list>(klist[0]));
+      auto k = std::make_unique<CIndependentOutputsKern>(*sub, indexDim);
+      return {std::move(k), "independ"};
+    }
+    std::vector<std::unique_ptr<CKern>> owned;
+    std::vector<const CKern*> ptrs;
+    for(py::handle h : klist)
+    {
+      owned.push_back(buildSub(py::reinterpret_borrow<py::list>(h)));
+      ptrs.push_back(owned.back().get());
+    }
+    auto k = std::make_unique<CIndependentOutputsKern>(ptrs, indexDim);
+    return {std::move(k), "independ"};
+  }
+  if(isType(type, {"hierarchy", "Hierarchical"}))
+  {
+    if(!d.contains("kernels"))
+      throw ndlexceptions::Error("Hierarchical part dict missing 'kernels'");
+    py::list klist = py::reinterpret_borrow<py::list>(d["kernels"]);
+    std::vector<std::unique_ptr<CKern>> owned;
+    std::vector<const CKern*> ptrs;
+    for(py::handle h : klist)
+    {
+      py::list parts = py::reinterpret_borrow<py::list>(h);
+      unsigned int subD = 1;
+      if(parts.size() >= 1 && py::isinstance<py::dict>(parts[0]))
+      {
+        py::dict p0 = py::reinterpret_borrow<py::dict>(parts[0]);
+        if(p0.contains("input_dim")) subD = py::cast<unsigned int>(p0["input_dim"]);
+      }
+      CMatrix Xsub(1, subD);
+      owned.push_back((parts.size() == 1)
+        ? buildKernFromPart(Xsub, py::reinterpret_borrow<py::dict>(parts[0])).first
+        : makeCmpndFromParts(Xsub, parts, "cmpnd").first);
+      ptrs.push_back(owned.back().get());
+    }
+    auto k = std::make_unique<CHierarchicalKern>(ptrs);
+    return {std::move(k), "hierarchy"};
+  }
+  if(isType(type, {"multioutput", "MultioutputKern"}))
+  {
+    if(!d.contains("kernels"))
+      throw ndlexceptions::Error("MultioutputKern part dict missing 'kernels'");
+    py::list klist = py::reinterpret_borrow<py::list>(d["kernels"]);
+    const int indexDim = d.contains("index_dim") ? py::cast<int>(d["index_dim"]) : -1;
+    auto buildSub = [&](const py::list& parts) -> std::unique_ptr<CKern> {
+      unsigned int subD = X.getCols() > 1 ? (X.getCols() - 1) : 1;
+      if(parts.size() >= 1 && py::isinstance<py::dict>(parts[0]))
+      {
+        py::dict p0 = py::reinterpret_borrow<py::dict>(parts[0]);
+        if(p0.contains("input_dim")) subD = py::cast<unsigned int>(p0["input_dim"]);
+      }
+      CMatrix Xsub(1, subD);
+      return (parts.size() == 1)
+        ? buildKernFromPart(Xsub, py::reinterpret_borrow<py::dict>(parts[0])).first
+        : makeCmpndFromParts(Xsub, parts, "cmpnd").first;
+    };
+    std::vector<std::unique_ptr<CKern>> owned;
+    std::vector<const CKern*> ptrs;
+    for(py::handle h : klist)
+    {
+      owned.push_back(buildSub(py::reinterpret_borrow<py::list>(h)));
+      ptrs.push_back(owned.back().get());
+    }
+    std::vector<std::unique_ptr<CKern>> ownedCross;
+    std::vector<std::tuple<unsigned int, unsigned int, const CKern*>> cross;
+    if(d.contains("cross_covariances"))
+    {
+      py::list clist = py::reinterpret_borrow<py::list>(d["cross_covariances"]);
+      for(py::handle h : clist)
+      {
+        py::dict ce = py::reinterpret_borrow<py::dict>(h);
+        unsigned int ci = py::cast<unsigned int>(ce["i"]);
+        unsigned int cj = py::cast<unsigned int>(ce["j"]);
+        ownedCross.push_back(buildSub(py::reinterpret_borrow<py::list>(ce["kern"])));
+        cross.emplace_back(ci, cj, ownedCross.back().get());
+      }
+    }
+    auto k = std::make_unique<CMultioutputKern>(ptrs, cross, indexDim);
+    return {std::move(k), "multioutput"};
+  }
+  if(isType(type, {"multioutputderiv", "MultioutputDerivativeKern"}))
+  {
+    if(!d.contains("kernels") || !d.contains("base_owners"))
+      throw ndlexceptions::Error("MultioutputDerivativeKern part dict missing 'kernels' or 'base_owners'");
+    py::list klist = py::reinterpret_borrow<py::list>(d["kernels"]);
+    const int indexDim = d.contains("index_dim") ? py::cast<int>(d["index_dim"]) : -1;
+    std::vector<unsigned int> owners;
+    for(py::handle h : py::reinterpret_borrow<py::list>(d["base_owners"]))
+      owners.push_back(py::cast<unsigned int>(h));
+    auto buildSub = [&](const py::list& parts) -> std::unique_ptr<CKern> {
+      unsigned int subD = X.getCols() > 1 ? (X.getCols() - 1) : 1;
+      if(parts.size() >= 1 && py::isinstance<py::dict>(parts[0]))
+      {
+        py::dict p0 = py::reinterpret_borrow<py::dict>(parts[0]);
+        if(p0.contains("input_dim")) subD = py::cast<unsigned int>(p0["input_dim"]);
+      }
+      CMatrix Xsub(1, subD);
+      return (parts.size() == 1)
+        ? buildKernFromPart(Xsub, py::reinterpret_borrow<py::dict>(parts[0])).first
+        : makeCmpndFromParts(Xsub, parts, "cmpnd").first;
+    };
+    std::vector<std::unique_ptr<CKern>> owned;
+    std::vector<const CKern*> ptrs;
+    for(py::handle h : klist)
+    {
+      owned.push_back(buildSub(py::reinterpret_borrow<py::list>(h)));
+      ptrs.push_back(owned.back().get());
+    }
+    auto k = std::make_unique<CMultioutputDerivKern>(ptrs, owners, indexDim);
+    return {std::move(k), "multioutputderiv"};
+  }
   return makeAtomicKernFromPart(X, d);
 }
 

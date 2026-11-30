@@ -172,7 +172,10 @@ Already implemented in C++ (`CKern.h`) and wrapped in `gpc.kern`:
   - [x] Phase 4b: `GridRBF` (C++ `CGridRbfKern`, `gridrbf`, with `originalDimensions` and ARD; exact `1/originalDimensions` variance gradient FD-checked in `testGpyPhase4Kern`; Python `gpc.kern.GridRBF` matches GPy `K` and lengthscale gradients)
   - [x] Phase 4c: `SplitKern` (C++ `CSplitKern`, `split`, wrapping a base `CKern` with split point `Xp` and branch column `index_dim`; FD-checked in `testGpyPhase4Kern`; Python `gpc.kern.SplitKern` matches GPy `K`, `Kdiag` and `update_gradients_full`)
   - [x] Phase 4d: `DEtime` / `DiffGenomeKern` (C++ `CDeTimeKern`, `detime`, wrapping `CSplitKern` with `idx_p`; FD-checked in `testGpyPhase4Kern`; Python `gpc.kern.DEtime` and `DiffGenomeKern` alias match GPy `K`, `Kdiag` and FD gradients of GPy's `K`)
-- [ ] Phase 5: Integral, `DiffKern`, and multi-output combinator kernels
+- [x] Phase 5: Integral, `DiffKern`, and multi-output combinator kernels
+  - [x] Phase 5a: `Integral`, `Integral_Limits`, `Multidimensional_Integral_Limits` (C++ `CIntegralKern`, `CIntegralLimitsKern`, `CMultiDimIntegralLimitsKern`; FD-checked + stream round-tripped in `testGpyPhase5Kern`; Python descriptors match GPy `K(X)`, `K(X, X2)`, and `update_gradients_full` in `tests/test_cip004a_phase5_gpy_parity.py`)
+  - [x] Phase 5b: `DiffKern` (C++ `CDiffKern`, `diff`, exposing 1st/2nd derivative blocks and parameter-gradient propagation; FD-checked + stream round-tripped in `testGpyPhase5Kern`; Python `gpc.kern.DiffKern` matches GPy `K(X)`, `K(X, X2)`, and `update_gradients_full`)
+  - [x] Phase 5c: `IndependentOutputs`, `Hierarchical`, `MultioutputKern`, `MultioutputDerivativeKern` (C++ `CIndependentOutputsKern`, `CHierarchicalKern`, `CMultioutputKern`, `CMultioutputDerivKern`; FD-checked + stream round-tripped in `testGpyPhase5Kern`; Python descriptors match GPy `K(X)`, `K(X, X2)`, and `update_gradients_full`)
 - [ ] Phase 6: Remaining ODE kernels (`ODE_UY`, `ODE_UYC`, `ODE_st`, `ODE_t`)
 
 ## References

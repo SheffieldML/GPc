@@ -2094,6 +2094,188 @@ def normalize_kernel_arg(kernel: object) -> str | list[dict[str, Any]]:
     )
 
 
+class DiffKern(Kern):
+    """Partial-derivative wrapper kernel (GPy ``DiffKern``).
+
+    Computes ``d^2 k(x, x') / (dx_d dx'_d)`` where ``d = dimension``.
+    """
+
+    def __init__(self, base_kern: Kern, dimension: int) -> None:
+        if not isinstance(base_kern, Kern):
+            raise TypeError("DiffKern requires a gpc.kern.Kern base_kern")
+        dim = int(dimension)
+        if dim < 0 or dim >= base_kern.input_dim:
+            raise ValueError("DiffKern dimension must be in [0, base_kern.input_dim)")
+        self.base_kern = base_kern
+        self.dimension = dim
+        self.input_dim = base_kern.input_dim
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "type": "diff",
+                "input_dim": self.input_dim,
+                "dimension": self.dimension,
+                "base_kern": self.base_kern.to_parts(),
+            }
+        ]
+
+    def __repr__(self) -> str:
+        return f"DiffKern(base_kern={self.base_kern!r}, dimension={self.dimension})"
+
+
+class IndependentOutputs(Kern):
+    """Block-diagonal multi-output covariance (GPy ``IndependentOutputs``)."""
+
+    def __init__(
+        self,
+        kernels: Kern | Sequence[Kern],
+        index_dim: int = -1,
+    ) -> None:
+        if isinstance(kernels, Kern):
+            self.single_kern = True
+            self.kernels = [kernels]
+        else:
+            ks = list(kernels)
+            if not ks or not all(isinstance(k, Kern) for k in ks):
+                raise TypeError("IndependentOutputs requires a Kern or non-empty sequence of Kerns")
+            self.single_kern = False
+            self.kernels = ks
+        self.index_dim = int(index_dim)
+        self.input_dim = max(k.input_dim for k in self.kernels) + 1
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "type": "independ",
+                "input_dim": self.input_dim,
+                "single_kern": self.single_kern,
+                "index_dim": self.index_dim,
+                "kernels": [k.to_parts() for k in self.kernels],
+            }
+        ]
+
+    def __repr__(self) -> str:
+        return f"IndependentOutputs(kernels={self.kernels!r}, index_dim={self.index_dim})"
+
+
+class Hierarchical(Kern):
+    """Hierarchical multi-level covariance (GPy ``Hierarchical``)."""
+
+    def __init__(self, kernels: Sequence[Kern]) -> None:
+        ks = list(kernels)
+        if len(ks) < 2 or not all(isinstance(k, Kern) for k in ks):
+            raise ValueError("Hierarchical requires at least 2 Kern instances")
+        base_d = ks[0].input_dim
+        if any(k.input_dim != base_d for k in ks):
+            raise ValueError("Hierarchical: all kernels must have the same input_dim")
+        self.kernels = ks
+        self.input_dim = base_d + len(ks) - 1
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "type": "hierarchy",
+                "input_dim": self.input_dim,
+                "kernels": [k.to_parts() for k in self.kernels],
+            }
+        ]
+
+    def __repr__(self) -> str:
+        return f"Hierarchical(kernels={self.kernels!r})"
+
+
+class MultioutputKern(Kern):
+    """General multi-output covariance with optional cross-covariances (GPy ``MultioutputKern``)."""
+
+    def __init__(
+        self,
+        kernels: Kern | Sequence[Kern],
+        cross_covariances: dict[tuple[int, int], Kern] | None = None,
+        index_dim: int = -1,
+    ) -> None:
+        if isinstance(kernels, Kern):
+            ks = [kernels]
+        else:
+            ks = list(kernels)
+        if not ks or not all(isinstance(k, Kern) for k in ks):
+            raise TypeError("MultioutputKern requires a Kern or non-empty sequence of Kerns")
+        self.kernels = ks
+        self.cross_covariances = dict(cross_covariances) if cross_covariances is not None else {}
+        self.index_dim = int(index_dim)
+        self.input_dim = max(k.input_dim for k in self.kernels) + 1
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        cross_list = [
+            {"i": int(i), "j": int(j), "kern": ck.to_parts()}
+            for (i, j), ck in self.cross_covariances.items()
+        ]
+        return [
+            {
+                "type": "multioutput",
+                "input_dim": self.input_dim,
+                "index_dim": self.index_dim,
+                "kernels": [k.to_parts() for k in self.kernels],
+                "cross_covariances": cross_list,
+            }
+        ]
+
+    def __repr__(self) -> str:
+        return f"MultioutputKern(kernels={self.kernels!r}, index_dim={self.index_dim})"
+
+
+class MultioutputDerivativeKern(Kern):
+    """Multi-output derivative covariance (GPy ``MultioutputDerivativeKern``).
+
+    Automatically links ``DiffKern(base, d)`` outputs to their shared ``base`` kernel
+    and computes derivative cross-covariances.
+    """
+
+    def __init__(
+        self,
+        kernels: Kern | Sequence[Kern],
+        index_dim: int = -1,
+    ) -> None:
+        if isinstance(kernels, Kern):
+            ks = [kernels]
+        else:
+            ks = list(kernels)
+        if not ks or not all(isinstance(k, Kern) for k in ks):
+            raise TypeError("MultioutputDerivativeKern requires a Kern or non-empty sequence of Kerns")
+        self.kernels = ks
+        self.index_dim = int(index_dim)
+        self.input_dim = max(k.input_dim for k in self.kernels) + 1
+
+    def _compute_base_owners(self) -> list[int]:
+        # Map each output kernel to the earliest output index sharing the same underlying base kernel.
+        owners: list[int] = []
+        bases: list[Kern] = [
+            k.base_kern if isinstance(k, DiffKern) else k for k in self.kernels
+        ]
+        for i, b in enumerate(bases):
+            owner = i
+            for j in range(i):
+                if bases[j] is b:
+                    owner = j
+                    break
+            owners.append(owner)
+        return owners
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "type": "multioutputderiv",
+                "input_dim": self.input_dim,
+                "index_dim": self.index_dim,
+                "kernels": [k.to_parts() for k in self.kernels],
+                "base_owners": self._compute_base_owners(),
+            }
+        ]
+
+    def __repr__(self) -> str:
+        return f"MultioutputDerivativeKern(kernels={self.kernels!r}, index_dim={self.index_dim})"
+
+
 __all__ = [
     "Kern",
     "Conv",
@@ -2135,6 +2317,11 @@ __all__ = [
     "Integral",
     "Integral_Limits",
     "Multidimensional_Integral_Limits",
+    "DiffKern",
+    "IndependentOutputs",
+    "Hierarchical",
+    "MultioutputKern",
+    "MultioutputDerivativeKern",
     "Cosine",
     "Brownian",
     "WienerVelocity",

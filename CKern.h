@@ -2419,16 +2419,17 @@ class CPeriodicSpectralKern: public CKern {
 
   // Family hooks. Each basis function is factorised into _gramColumns() cosine terms: term j has
   // amplitude _coef(lengthscale, j) * omega^j and phase phi + j pi/2. The Gram matrix is
-  // G = (_gramScale(l) * Gint + sum_m _boundaryWeight(l, m) F^(m)(lower) F^(m)(lower)^T) / variance,
-  // with m = 0, ..., _boundaryOrders()-1 and F^(m) the m-th derivative of the basis.
+  // G = (_gramScale(l) * Gint + sum_{m,n} B_mn(l) F^(m)(lower) F^(n)(lower)^T) / variance, where
+  // B_mn = _boundaryWeight(l, m, n) is symmetric, m, n = 0, ..., _boundaryOrders()-1, and F^(m) is
+  // the m-th derivative of the basis. Matern-5/2 has off-diagonal boundary weights (B_02 = B_20).
   virtual unsigned int _gramColumns() const = 0;
   virtual double _coef(double ell, unsigned int j) const = 0;
   virtual double _dcoef(double ell, unsigned int j) const = 0;
   virtual double _gramScale(double ell) const = 0;
   virtual double _dGramScale(double ell) const = 0;
   virtual unsigned int _boundaryOrders() const = 0;
-  virtual double _boundaryWeight(double ell, unsigned int m) const = 0;
-  virtual double _dBoundaryWeight(double ell, unsigned int m) const = 0;
+  virtual double _boundaryWeight(double ell, unsigned int m, unsigned int n) const = 0;
+  virtual double _dBoundaryWeight(double ell, unsigned int m, unsigned int n) const = 0;
 
  private:
   void _updateGram();  // rebuilds basis frequencies/phases and Ginv after any parameter change
@@ -2465,8 +2466,8 @@ class CPeriodicExpKern: public CPeriodicSpectralKern {
   double _gramScale(double ell) const;
   double _dGramScale(double ell) const;
   unsigned int _boundaryOrders() const;
-  double _boundaryWeight(double ell, unsigned int m) const;
-  double _dBoundaryWeight(double ell, unsigned int m) const;
+  double _boundaryWeight(double ell, unsigned int m, unsigned int n) const;
+  double _dBoundaryWeight(double ell, unsigned int m, unsigned int n) const;
 };
 
 // PeriodicMatern32 (GPy): three cosine terms and two boundary orders.
@@ -2488,8 +2489,31 @@ class CPeriodicMatern32Kern: public CPeriodicSpectralKern {
   double _gramScale(double ell) const;
   double _dGramScale(double ell) const;
   unsigned int _boundaryOrders() const;
-  double _boundaryWeight(double ell, unsigned int m) const;
-  double _dBoundaryWeight(double ell, unsigned int m) const;
+  double _boundaryWeight(double ell, unsigned int m, unsigned int n) const;
+  double _dBoundaryWeight(double ell, unsigned int m, unsigned int n) const;
+};
+
+// PeriodicMatern52 (GPy): four cosine terms and three boundary orders with off-diagonal weights.
+class CPeriodicMatern52Kern: public CPeriodicSpectralKern {
+ public:
+  CPeriodicMatern52Kern();
+  CPeriodicMatern52Kern(unsigned int inDim, unsigned int nFreq, double lower, double upper);
+  CPeriodicMatern52Kern(const CPeriodicMatern52Kern&);
+  ~CPeriodicMatern52Kern();
+  CPeriodicMatern52Kern* clone() const
+  {
+    return new CPeriodicMatern52Kern(*this);
+  }
+
+ protected:
+  unsigned int _gramColumns() const;
+  double _coef(double ell, unsigned int j) const;
+  double _dcoef(double ell, unsigned int j) const;
+  double _gramScale(double ell) const;
+  double _dGramScale(double ell) const;
+  unsigned int _boundaryOrders() const;
+  double _boundaryWeight(double ell, unsigned int m, unsigned int n) const;
+  double _dBoundaryWeight(double ell, unsigned int m, unsigned int n) const;
 };
 
 // Coregionalize Kernel --- GPy Coregionalize: B = W W' + diag(kappa), K_nm = B_{i_n,i_m}.

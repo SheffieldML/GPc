@@ -219,6 +219,14 @@ static void fdCheck(const string& label, CKern& k, const CMatrix& X, const CMatr
   const CMatrix cov = weights(n, m);
   const double eps = 1e-6;
   double largest = 0.0;
+  // Scale of the kernel itself: very smooth kernels (e.g. Matern-5/2 with a large lengthscale and
+  // a short period) can have |K| ~ 1e-5, so an absolute threshold would be meaningless.
+  CMatrix K0(n, m);
+  k.compute(K0, X, X2);
+  double kScale = 0.0;
+  for(unsigned int r = 0; r < n; r++)
+    for(unsigned int c = 0; c < m; c++)
+      kScale = std::max(kScale, std::fabs(K0.getVal(r, c)));
   for(unsigned int p = 0; p < k.getNumParams(); p++)
   {
     const double orig = k.getParam(p);
@@ -235,7 +243,7 @@ static void fdCheck(const string& label, CKern& k, const CMatrix& X, const CMatr
     checkNear(label + " dK/dtheta_" + to_string(p), analytic, fd, 1e-6 * (1.0 + std::fabs(fd)));
   }
   // Guard against a vacuous pass: the finite differences must not all be ~0.
-  checkTrue(label + " gradients are non-trivial", largest > 1e-3);
+  checkTrue(label + " gradients are non-trivial", largest > 1e-3 * kScale);
 }
 
 static void testGradientsFD()
@@ -483,6 +491,138 @@ static void testMatern32Gradients()
   fdCheckDiagGradX("matern32 1-D", k, X, 0);
 }
 
+// CIP-004A Phase 2d: PeriodicMatern52 (GPy periodic.py). Same checks as the Matern-3/2 kernel.
+static void testMatern52Values()
+{
+  CPeriodicMatern52Kern k(1, 6, 0.0, 4.0 * M_PI);
+  k.setParam(1.7, 0);
+  k.setParam(0.8, 1);
+  k.setParam(2.5, 2);
+
+  vector<double> x = grid(15, -1.0, 4.0);
+  vector<double> xShift(x.size());
+  for(unsigned int i = 0; i < x.size(); i++)
+    xShift[i] = x[i] + 2.5;
+  CMatrix X = column(x), XS = column(xShift);
+  CMatrix K(x.size(), x.size()), KS(x.size(), x.size());
+  k.compute(K, X, X);
+  k.compute(KS, XS, X);
+  checkNear("matern52 periodicity", maxAbsDiff(K, KS), 0.0, 1e-10);
+
+  const unsigned int n = 20;
+  CMatrix Xg = column(grid(n, 0.0, 6.0));
+  CMatrix Kg(n, n), Kg2(n, n);
+  k.compute(Kg, Xg);
+  k.compute(Kg2, Xg, Xg);
+  checkNear("matern52 compute(K,X) == compute(K,X,X)", maxAbsDiff(Kg, Kg2), 0.0, 1e-14);
+  double asym = 0.0;
+  for(unsigned int i = 0; i < n; i++)
+    for(unsigned int j = 0; j < n; j++)
+      asym = std::max(asym, std::fabs(Kg.getVal(i, j) - Kg.getVal(j, i)));
+  checkNear("matern52 K(X,X) symmetric", asym, 0.0, 1e-12);
+  for(unsigned int i = 0; i < n; i++)
+    checkNear("matern52 Kdiag at " + to_string(i), k.diagComputeElement(Xg, i), Kg.getVal(i, i), 1e-12);
+  for(unsigned int trial = 0; trial < 5; trial++)
+  {
+    double q = 0.0;
+    for(unsigned int i = 0; i < n; i++)
+      for(unsigned int j = 0; j < n; j++)
+      {
+        const double vi = std::sin(0.3 * (i + 1) * (trial + 1) + 0.1 * trial);
+        const double vj = std::sin(0.3 * (j + 1) * (trial + 1) + 0.1 * trial);
+        q += vi * Kg.getVal(i, j) * vj;
+      }
+    checkTrue("matern52 PSD trial " + to_string(trial), q >= -1e-10);
+  }
+
+  CMatrix K1(n, n), K3(n, n);
+  k.setParam(1.0, 0);
+  k.compute(K1, Xg);
+  k.setParam(3.0, 0);
+  k.compute(K3, Xg);
+  double maxErr = 0.0;
+  for(unsigned int i = 0; i < n; i++)
+    for(unsigned int j = 0; j < n; j++)
+      maxErr = std::max(maxErr, std::fabs(K3.getVal(i, j) - 3.0 * K1.getVal(i, j)));
+  checkNear("matern52 variance scales K linearly", maxErr, 0.0, 1e-12);
+}
+
+static void testMatern52StreamAndGuards()
+{
+  CPeriodicMatern52Kern k(1, 5, 0.0, 4.0 * M_PI);
+  k.setParam(2.2, 0);
+  k.setParam(0.6, 1);
+  k.setParam(1.9, 2);
+  const unsigned int n = 12;
+  CMatrix X = column(grid(n, -2.0, 5.0));
+  CMatrix K(n, n);
+  k.compute(K, X);
+
+  stringstream ss;
+  writeKernToStream(k, ss);
+  unique_ptr<CKern> k2(readKernFromStream(ss));
+  checkTrue("periodicmatern52 stream type", k2->getType() == "periodicmatern52");
+  checkNear("periodicmatern52 stream variance", k2->getParam(0), 2.2, 1e-14);
+  checkNear("periodicmatern52 stream lengthscale", k2->getParam(1), 0.6, 1e-14);
+  checkNear("periodicmatern52 stream period", k2->getParam(2), 1.9, 1e-14);
+  CMatrix K2(n, n);
+  k2->compute(K2, X);
+  checkNear("periodicmatern52 stream round-trip K", maxAbsDiff(K, K2), 0.0, 1e-12);
+
+  CPeriodicMatern52Kern kc(k);
+  CMatrix Kc(n, n);
+  kc.compute(Kc, X);
+  checkNear("periodicmatern52 copy keeps parameters", kc.getParam(0), 2.2, 1e-14);
+  checkNear("periodicmatern52 copy K", maxAbsDiff(K, Kc), 0.0, 1e-12);
+
+  bool threw = false;
+  try { CPeriodicMatern52Kern bad(2, 5, 0.0, 4.0 * M_PI); } catch(const ndlexceptions::Error&) { threw = true; }
+  checkTrue("periodicmatern52 rejects inDim != 1", threw);
+  threw = false;
+  try { CPeriodicMatern52Kern bad(1, 0, 0.0, 4.0 * M_PI); } catch(const ndlexceptions::Error&) { threw = true; }
+  checkTrue("periodicmatern52 rejects n_freq < 1", threw);
+  threw = false;
+  try { CPeriodicMatern52Kern bad(1, 5, 2.0, 2.0); } catch(const ndlexceptions::Error&) { threw = true; }
+  checkTrue("periodicmatern52 rejects upper <= lower", threw);
+  threw = false;
+  try { k.setParam(0.0, 1); } catch(const ndlexceptions::Error&) { threw = true; }
+  checkTrue("periodicmatern52 rejects zero lengthscale", threw);
+}
+
+static void testMatern52Gradients()
+{
+  struct Case { double variance, lengthscale, period; unsigned int nFreq; double lower, upper; };
+  const Case cases[] = {
+    {1.0, 1.0, 2.0 * M_PI, 10, 0.0, 4.0 * M_PI},
+    {2.3, 0.7, 3.0, 6, 0.0, 4.0 * M_PI},
+    {0.5, 2.5, 1.2, 4, -1.0, 3.0},
+    {1.8, 0.2, 5.0, 12, 0.0, 10.0},
+  };
+  for(const Case& c : cases)
+  {
+    CPeriodicMatern52Kern k(1, c.nFreq, c.lower, c.upper);
+    k.setParam(c.variance, 0);
+    k.setParam(c.lengthscale, 1);
+    k.setParam(c.period, 2);
+    CMatrix X = column(grid(9, c.lower - 1.0, c.upper + 1.0));
+    CMatrix X2 = column(grid(7, c.lower - 0.5, c.upper + 0.5));
+    const string tag = "matern52 var=" + to_string(c.variance) + " len=" + to_string(c.lengthscale)
+                     + " per=" + to_string(c.period) + " nFreq=" + to_string(c.nFreq);
+    fdCheck("self " + tag, k, X, X);
+    fdCheck("cross " + tag, k, X, X2);
+  }
+
+  CPeriodicMatern52Kern k(1, 6, 0.0, 4.0 * M_PI);
+  k.setParam(1.6, 0);
+  k.setParam(0.9, 1);
+  k.setParam(2.7, 2);
+  CMatrix X = column(grid(6, -1.0, 4.5));
+  CMatrix X2 = column(grid(5, -0.5, 5.0));
+  for(unsigned int row : {0u, 3u, 5u})
+    fdCheckGradX("matern52 1-D", k, X, row, X2, 0);
+  fdCheckDiagGradX("matern52 1-D", k, X, 0);
+}
+
 int main()
 {
   try
@@ -497,6 +637,9 @@ int main()
     testMatern32Values();
     testMatern32StreamAndGuards();
     testMatern32Gradients();
+    testMatern52Values();
+    testMatern52StreamAndGuards();
+    testMatern52Gradients();
   }
   catch(const exception& e)
   {

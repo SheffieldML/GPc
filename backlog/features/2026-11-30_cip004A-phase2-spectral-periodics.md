@@ -24,9 +24,9 @@ Implement Phase 2 of CIP-004A: GPy's truncated Fourier-series spectral periodic 
 
 ## Acceptance Criteria
 
-- [ ] `CPeriodicExpKern` (`periodicexp`), `CPeriodicMatern32Kern` (`periodicmatern32`), and `CPeriodicMatern52Kern` (`periodicmatern52`) implemented in C++ with `n_freq`, `lower`, `upper`, `variance`, `lengthscale`, `period`
-- [ ] `testKern` / `checkGradients` and stream round-trip tests pass for all three
-- [ ] `gpc.kern.PeriodicExponential`, `PeriodicMatern32`, `PeriodicMatern52` match GPy `v1.16.0rc2` (`K`, `Kdiag`, gradients) within `ndlutil::MATCHTOL`
+- [x] `CPeriodicExpKern` (`periodicexp`), `CPeriodicMatern32Kern` (`periodicmatern32`), and `CPeriodicMatern52Kern` (`periodicmatern52`) implemented in C++ with `n_freq`, `lower`, `upper`, `variance`, `lengthscale`, `period`
+- [x] `testKern` / `checkGradients` and stream round-trip tests pass for all three
+- [x] `gpc.kern.PeriodicExponential`, `PeriodicMatern32`, `PeriodicMatern52` match GPy `v1.16.0rc2` (`K`, `Kdiag`, gradients) within `ndlutil::MATCHTOL`
 
 ## Implementation Notes
 
@@ -82,3 +82,13 @@ Scope note: the `PeriodicExponential` gradient path alone is ~110 lines of GPy (
 - Finding: GPy 1.16rc2's `PeriodicMatern32.update_gradients_full` returns NaN for the period gradient at (variance 0.5, lengthscale 2.5, period 1.2, n_freq 4, lower -1, upper 3), for both self and cross covariance. gpc's value is finite and agrees with central differences of gpc's K (self: 0.0524365 by FD vs 0.052437 analytic). The exponential kernel matches GPy at the same inputs, so the NaN is specific to GPy's Matern-3/2 period path. Recorded here; it does not block 2c.
 - Full Python suite: 236 passed, 1 skipped.
 - Not yet done: PeriodicMatern52 (2d). GPy's Matern-5/2 `Gram_matrix` (periodic.py ~535-565) uses four factor columns and boundary terms with cross pairs, `b0 F0 F0^T + b1 F2 F2^T + b2 F1 F1^T + b3 F2 F0^T + b4 F0 F2^T`, so the boundary hook must become a weight matrix `B_mn` (diagonal for Matern-3/2, with off-diagonal `B_02 = B_20` for Matern-5/2) rather than the current diagonal `b_m`.
+
+### 2026-11-30 (Phase 2d implemented, local only)
+
+- Generalised the boundary term in `CPeriodicSpectralKern` from a diagonal `b_m` to a weight matrix `B_mn` over derivative bases `m, n = 0..M-1`. The Gram matrix is now `G = (gc(l) Gint + sum_{m,n} B_mn(l) F^(m) F^(n)^T) / variance`, and the length-scale and period derivatives use the same double sum. Exponential and Matern-3/2 have diagonal `B` (unchanged values); Matern-5/2 has `B_00 = 9/8`, `B_11 = 3 l^2/5`, `B_22 = 9 l^4/200`, `B_02 = B_20 = 3 l^2/40`.
+- `CPeriodicMatern52Kern` (`J = 4`, `M = 3`, `gc = 3 l^5 / (400 sqrt 5)`) registered as `periodicmatern52` (`PeriodicMatern52` in `gpyComponentName`, `typesCompatible`, `readKernFromStream`); `wrap_gp.cpp` builds it from `gpc.kern.PeriodicMatern52`.
+- C++ tests: `testGpyPhase2Kern` gained Matern-5/2 value tests, stream and copy round-trip, guards, and FD checks for parameter and input gradients over four parameter sets.
+- Test change: the FD "gradients are non-trivial" guard was an absolute `1e-3`. At (variance 0.5, lengthscale 2.5, period 1.2, n_freq 4) the Matern-5/2 kernel is very smooth and `max|K| = 3.5e-5`, so the guard now scales with `max|K|` (`1e-3 * max|K|`). The per-parameter FD comparisons were unchanged and passed; the guard still rejects an all-zero gradient.
+- Python: `gpc.kern.PeriodicMatern52` and 11 new tests in `tests/test_cip004a_phase2_gpy_parity.py`. K, K(X,X2) and Kdiag match GPy at rtol 1e-7. Gradients match GPy's `update_gradients_full` wherever GPy is finite. GPy 1.16rc2 again returns NaN for the period gradient at (0.5, 2.5, 1.2, 4, -1, 3), self and cross; gpc's value there is checked against finite differences of gpc's own K.
+- Full Python suite: 247 passed, 1 skipped. C++ `testGpyPhase2Kern`, `testGpyPhase1Kern`, `testKern`, `testParamPaths`, `testSimKern` pass.
+- Phase 2 is complete (2a–2d). Acceptance criteria above are ticked on this basis. The third criterion ("match GPy within `MATCHTOL`") holds for all values and for every gradient GPy returns finite, with the GPy NaN period gradient at the one parameter set noted above as the exception.

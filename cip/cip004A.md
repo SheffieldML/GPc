@@ -157,11 +157,11 @@ Already implemented in C++ (`CKern.h`) and wrapped in `gpc.kern`:
 ## Implementation Status
 
 - [x] Phase 1: `WienerVelocity` wrap + `Fixed`, `Precomputed`, `WhiteHeteroscedastic` (C++ `testGpyPhase1Kern`, Python `tests/test_cip004a_phase1_gpy_parity.py`; committed in `3eebb55`)
-- [ ] Phase 2: Spectral periodic kernels (`PeriodicExponential`, `PeriodicMatern32`, `PeriodicMatern52`)
+- [x] Phase 2: Spectral periodic kernels (`PeriodicExponential`, `PeriodicMatern32`, `PeriodicMatern52`)
   - [x] Phase 2a: `PeriodicExponential` value path (C++ `CPeriodicExpKern` K/Kdiag/streams/guards, `testGpyPhase2Kern`; Python `PeriodicExponential` K and Kdiag match GPy in `tests/test_cip004a_phase2_gpy_parity.py`; gradients throw `NotImplementedError` until 2b)
   - [x] Phase 2b: `PeriodicExponential` analytic parameter gradients (variance, lengthscale, period; port of GPy `update_gradients_full`; FD-checked in `testGpyPhase2Kern`, matched to GPy in `tests/test_cip004a_phase2_gpy_parity.py`; input gradients `getGradX`/`getDiagGradX` added beyond GPy, FD-checked, since GPy has none)
   - [x] Phase 2c: `PeriodicMatern32` (C++ `CPeriodicMatern32Kern` and the shared `CPeriodicSpectralKern` base, which `PeriodicExponential` now also uses; value, parameter and input gradients FD-checked in `testGpyPhase2Kern`; Python K, Kdiag and gradients match GPy in `tests/test_cip004A_phase2_gpy_parity.py`. GPy 1.16rc2 returns NaN for the period gradient at (variance 0.5, lengthscale 2.5, period 1.2, n_freq 4, lower -1, upper 3), so that entry is checked against finite differences of gpc's own K)
-  - [ ] Phase 2d: `PeriodicMatern52`
+  - [x] Phase 2d: `PeriodicMatern52` (C++ `CPeriodicMatern52Kern`, `periodicmatern52`; the shared spectral base now takes a boundary weight matrix `B_mn` over derivative bases `m, n = 0..M-1` instead of a diagonal `b_m`, which Matern-5/2 needs for its cross terms `B_02 = B_20 = 3 l^2/40`; value, parameter and input gradients FD-checked in `testGpyPhase2Kern`; Python K, Kdiag and gradients match GPy in `tests/test_cip004A_phase2_gpy_parity.py`, with GPy's NaN period gradient at (variance 0.5, lengthscale 2.5, period 1.2, n_freq 4, lower -1, upper 3) checked against finite differences of gpc's own K, as for Matern-3/2)
 - [ ] Phase 3: `LinearFull`, `TruncLinear*`, `Spline`, and `BasisFuncKernel` family
 - [ ] Phase 4: `Symmetric`, `GridRBF`, `SplitKern`, `DEtime` / `DiffGenomeKern`
 - [ ] Phase 5: Integral, `DiffKern`, and multi-output combinator kernels

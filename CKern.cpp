@@ -124,6 +124,8 @@ bool typesCompatible(const string& type, const string& name)
     return true;
   if(type=="periodicmatern32" && (name=="PeriodicMatern32" || name=="periodic_matern32"))
     return true;
+  if(type=="periodicmatern52" && (name=="PeriodicMatern52" || name=="periodic_matern52"))
+    return true;
   return false;
 }
 
@@ -147,6 +149,7 @@ string CKern::gpyComponentName() const
   if(t=="whitehetero") return "white_hetero";
   if(t=="periodicexp") return "PeriodicExponential";
   if(t=="periodicmatern32") return "PeriodicMatern32";
+  if(t=="periodicmatern52") return "PeriodicMatern52";
   if(t=="sim") return "eq_ode1";
   if(t=="lfm") return "eq_ode2";
   if(t=="rbfard") return "rbf";
@@ -11019,7 +11022,8 @@ void CPeriodicSpectralKern::_updateGram()
     {
       double bnd = 0.0;
       for(unsigned int m = 0; m < M; m++)
-        bnd += _boundaryWeight(lengthscale, m) * F[m][k] * F[m][l];
+        for(unsigned int n = 0; n < M; n++)
+          bnd += _boundaryWeight(lengthscale, m, n) * F[m][k] * F[n][l];
       G.setVal((_gramScale(lengthscale) * Gint.at(k, l) + bnd) / variance, k, l);
     }
   Ginv = inv(G);
@@ -11064,7 +11068,8 @@ void CPeriodicSpectralKern::_gramDerivative(unsigned int index, CMatrix& dGOut) 
         const double dGintLen = T.at(k, l) + T.at(l, k);
         double bnd = 0.0;
         for(unsigned int m = 0; m < M; m++)
-          bnd += _dBoundaryWeight(ell, m) * F[m][k] * F[m][l];
+          for(unsigned int n = 0; n < M; n++)
+            bnd += _dBoundaryWeight(ell, m, n) * F[m][k] * F[n][l];
         dG.at(k, l) = (_dGramScale(ell) * Gint.at(k, l) + _gramScale(ell) * dGintLen + bnd) / variance;
       }
   }
@@ -11110,7 +11115,8 @@ void CPeriodicSpectralKern::_gramDerivative(unsigned int index, CMatrix& dGOut) 
         const double dGintPer = Ssum.at(k, l) + Ssum.at(l, k);
         double bnd = 0.0;
         for(unsigned int m = 0; m < M; m++)
-          bnd += _boundaryWeight(ell, m) * (dF[m][k] * F[m][l] + F[m][k] * dF[m][l]);
+          for(unsigned int n = 0; n < M; n++)
+            bnd += _boundaryWeight(ell, m, n) * (dF[m][k] * F[n][l] + F[m][k] * dF[n][l]);
         dG.at(k, l) = (_gramScale(ell) * dGintPer + bnd) / variance;
       }
   }
@@ -11444,11 +11450,11 @@ unsigned int CPeriodicExpKern::_boundaryOrders() const
 {
   return 1;
 }
-double CPeriodicExpKern::_boundaryWeight(double ell, unsigned int m) const
+double CPeriodicExpKern::_boundaryWeight(double ell, unsigned int m, unsigned int n) const
 {
-  return 1.0;
+  return (m == 0 && n == 0) ? 1.0 : 0.0;
 }
-double CPeriodicExpKern::_dBoundaryWeight(double ell, unsigned int m) const
+double CPeriodicExpKern::_dBoundaryWeight(double ell, unsigned int m, unsigned int n) const
 {
   return 0.0;
 }
@@ -11508,13 +11514,98 @@ unsigned int CPeriodicMatern32Kern::_boundaryOrders() const
 {
   return 2;
 }
-double CPeriodicMatern32Kern::_boundaryWeight(double ell, unsigned int m) const
+double CPeriodicMatern32Kern::_boundaryWeight(double ell, unsigned int m, unsigned int n) const
 {
+  if(m != n)
+    return 0.0;
   return (m == 0) ? 1.0 : ell*ell/3.0;
 }
-double CPeriodicMatern32Kern::_dBoundaryWeight(double ell, unsigned int m) const
+double CPeriodicMatern32Kern::_dBoundaryWeight(double ell, unsigned int m, unsigned int n) const
 {
+  if(m != n)
+    return 0.0;
   return (m == 0) ? 0.0 : 2.0*ell/3.0;
+}
+
+// PeriodicMatern52 (GPy): coefficients (5 sqrt5/l^3, 15/l^2, 3 sqrt5/l, 1) times omega^j, Gram scale
+// 3 l^5 / (400 sqrt5), and the boundary weights of GPy's Gram_matrix: B_00 = 9/8, B_11 = 3 l^2/5,
+// B_22 = 9 l^4/200, B_02 = B_20 = 3 l^2/40 (the cross pair pairs F_0 with the second derivative F_2).
+CPeriodicMatern52Kern::CPeriodicMatern52Kern()
+  : CPeriodicSpectralKern(1, 10, 0.0, 4.0*M_PI, "PeriodicMatern52")
+{
+  _initSpectral("periodicmatern52", "PeriodicMatern52");
+  setInputDim(1);
+}
+CPeriodicMatern52Kern::CPeriodicMatern52Kern(unsigned int inDim, unsigned int nFreqIn, double lowerIn, double upperIn)
+  : CPeriodicSpectralKern(inDim, nFreqIn, lowerIn, upperIn, "PeriodicMatern52")
+{
+  _initSpectral("periodicmatern52", "PeriodicMatern52");
+  setInputDim(inDim);
+}
+CPeriodicMatern52Kern::CPeriodicMatern52Kern(const CPeriodicMatern52Kern& kern)
+  : CPeriodicSpectralKern(kern)
+{
+}
+CPeriodicMatern52Kern::~CPeriodicMatern52Kern()
+{
+}
+unsigned int CPeriodicMatern52Kern::_gramColumns() const
+{
+  return 4;
+}
+double CPeriodicMatern52Kern::_coef(double ell, unsigned int j) const
+{
+  switch(j)
+  {
+    case 0: return 5.0*sqrt(5.0)/(ell*ell*ell);
+    case 1: return 15.0/(ell*ell);
+    case 2: return 3.0*sqrt(5.0)/ell;
+    default: return 1.0;
+  }
+}
+double CPeriodicMatern52Kern::_dcoef(double ell, unsigned int j) const
+{
+  switch(j)
+  {
+    case 0: return -15.0*sqrt(5.0)/(ell*ell*ell*ell);
+    case 1: return -30.0/(ell*ell*ell);
+    case 2: return -3.0*sqrt(5.0)/(ell*ell);
+    default: return 0.0;
+  }
+}
+double CPeriodicMatern52Kern::_gramScale(double ell) const
+{
+  return 3.0*ell*ell*ell*ell*ell/(400.0*sqrt(5.0));
+}
+double CPeriodicMatern52Kern::_dGramScale(double ell) const
+{
+  return 15.0*ell*ell*ell*ell/(400.0*sqrt(5.0));
+}
+unsigned int CPeriodicMatern52Kern::_boundaryOrders() const
+{
+  return 3;
+}
+double CPeriodicMatern52Kern::_boundaryWeight(double ell, unsigned int m, unsigned int n) const
+{
+  if(m == 0 && n == 0)
+    return 9.0/8.0;
+  if(m == 1 && n == 1)
+    return 3.0*ell*ell/5.0;
+  if(m == 2 && n == 2)
+    return 9.0*ell*ell*ell*ell/200.0;
+  if((m == 0 && n == 2) || (m == 2 && n == 0))
+    return 3.0*ell*ell/40.0;
+  return 0.0;
+}
+double CPeriodicMatern52Kern::_dBoundaryWeight(double ell, unsigned int m, unsigned int n) const
+{
+  if(m == 1 && n == 1)
+    return 6.0*ell/5.0;
+  if(m == 2 && n == 2)
+    return 9.0*ell*ell*ell/50.0;
+  if((m == 0 && n == 2) || (m == 2 && n == 0))
+    return 3.0*ell/20.0;
+  return 0.0;
 }
 
 CTensorKern* createIcmKern(const CKern& spatial, unsigned int numOutputs, unsigned int rank)
@@ -11693,6 +11784,8 @@ CKern* readKernFromStream(istream& in)
     pkern = new CPeriodicExpKern();
   else if(type=="periodicmatern32")
     pkern = new CPeriodicMatern32Kern();
+  else if(type=="periodicmatern52")
+    pkern = new CPeriodicMatern52Kern();
   else
     throw ndlexceptions::StreamFormatError("type", "Unknown kernel type " + type);
   pkern->readParamsFromStream(in);  

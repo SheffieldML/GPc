@@ -577,6 +577,44 @@ class PeriodicMatern32(_Atomic):
         )
 
 
+class PeriodicMatern52(_Atomic):
+    """Periodic Matern 5/2 kernel (GPy ``PeriodicMatern52``).
+
+    The same spectral construction as :class:`PeriodicExponential` and
+    :class:`PeriodicMatern32` (GPy periodic.py) with the Matern 5/2 spectral
+    density; its Gram matrix couples the first three derivative bases through
+    the boundary terms. Requires ``input_dim == 1``. Parameter gradients port
+    GPy's ``update_gradients_full`` (CIP-004A Phase 2d).
+    """
+
+    _type = "periodicmatern52"
+
+    def __init__(
+        self,
+        input_dim: int = 1,
+        variance: float = 1.0,
+        lengthscale: float = 1.0,
+        period: float = 2.0 * math.pi,
+        n_freq: int = 10,
+        lower: float = 0.0,
+        upper: float = 4.0 * math.pi,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        """Create a PeriodicMatern52 descriptor (requires ``input_dim == 1``)."""
+        if int(input_dim) != 1:
+            raise ValueError("PeriodicMatern52 requires input_dim == 1")
+        super().__init__(
+            input_dim,
+            variance=variance,
+            lengthscale=lengthscale,
+            period=period,
+            n_freq=n_freq,
+            lower=lower,
+            upper=upper,
+            active_dims=active_dims,
+        )
+
+
 class Cosine(_Atomic):
     """Cosine stationary kernel (GPy ``Cosine``)."""
 
@@ -1274,6 +1312,7 @@ __all__ = [
     "StdPeriodic",
     "PeriodicExponential",
     "PeriodicMatern32",
+    "PeriodicMatern52",
     "Cosine",
     "Brownian",
     "WienerVelocity",

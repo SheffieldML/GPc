@@ -161,9 +161,20 @@ void CGp::setEpInference(bool on)
     if(isSparseApproximation() || getApproximationType() != FTC)
       throw ndlexceptions::Error(
           "CGp::setEpInference: CIP-0033 EP requires FTC (dense) approximation.");
-    if(getOutputDim() != 1)
-      throw ndlexceptions::Error(
-          "CGp::setEpInference: EP currently supports a single output.");
+    // CIP-003E: EP runs through the block engine for every likelihood and
+    // needs it to supply cavity moments. (Before this, a single output was
+    // treated as probit whatever the noise object was.)
+    pnoise->requireCapability(CNoise::CapCavityMoments, "CGp::setEpInference");
+    // EP/Laplace follow GPy: Phi(y f) on f. The legacy probit (step on f+eps,
+    // softener as White in K) is for IVM/ADF; switch it over, as the old
+    // probit-only EP path always behaved this way.
+    CProbitNoise* pp = dynamic_cast<CProbitNoise*>(pnoise);
+    if(pp && !pp->isGpyMode())
+    {
+      pp->setGpyMode(true);
+      if(getVerbosity()>0)
+        cout << "CGp::setEpInference: probit switched to GPy mode (Phi(y f), zero bias)." << endl;
+    }
     laplaceInference = false;
     laplaceUpToDate = false;
   }
@@ -179,9 +190,13 @@ void CGp::setLaplaceInference(bool on)
     if(isSparseApproximation() || getApproximationType() != FTC)
       throw ndlexceptions::Error(
           "CGp::setLaplaceInference: CIP-0033 Laplace requires FTC (dense).");
-    if(getOutputDim() != 1)
+    // CIP-003E: scalar-block likelihoods give D independent Laplace problems
+    // sharing the kernel; a coupled block of b latents per datum is solved by
+    // CLaplaceInference::runBlock (block W), one problem per group of b outputs.
+    pnoise->requireCapability(CNoise::CapPointDerivs, "CGp::setLaplaceInference");
+    if(getOutputDim() % pnoise->blockSize() != 0)
       throw ndlexceptions::Error(
-          "CGp::setLaplaceInference: Laplace currently supports a single output.");
+          "CGp::setLaplaceInference: outputDim must be a multiple of the likelihood block size.");
     epInference = false;
     epUpToDate = false;
   }
@@ -195,7 +210,11 @@ double CGp::epLogLikelihood() const
   const unsigned int n = getNumData();
   CMatrix Kep(n, n);
   pkern->compute(Kep, *pX);
-  epLogMarginalCache = epEngine.run(Kep, *py, epSites, epMu, epVarDiag);
+  if(epUsesBlockEngine())
+    epLogMarginalCache = epEngine.runBlock(std::vector<CMatrix>(1, Kep), *py, *pnoise,
+                                           epSites, epMu, epVarDiag);
+  else
+    epLogMarginalCache = epEngine.run(Kep, *py, epSites, epMu, epVarDiag);
   epUpToDate = true;
   return epLogMarginalCache + pkern->priorLogProb();
 }
@@ -213,7 +232,24 @@ void CGp::epLatentMeanVar(CMatrix& mu, CMatrix& varDiag, const CMatrix& Xin) con
   CMatrix kss(nt, 1);
   for(unsigned int i = 0; i < nt; i++)
     kss.setVal(pkern->diagComputeElement(Xin, i), i, 0);
-  epEngine.predictiveMeanVar(Kx, kss, mu, varDiag);
+  if(!epUsesBlockEngine())
+  {
+    epEngine.predictiveMeanVar(Kx, kss, mu, varDiag);
+    return;
+  }
+  const unsigned int D = getOutputDim();
+  mu.resize(nt, D);
+  varDiag.resize(nt, D);
+  CMatrix mk, vk;
+  for(unsigned int k = 0; k < D; k++)
+  {
+    epEngine.predictiveMeanVarBlock(k, Kx, kss, mk, vk);
+    for(unsigned int i = 0; i < nt; i++)
+    {
+      mu.setVal(mk.getVal(i), i, k);
+      varDiag.setVal(vk.getVal(i), i, k);
+    }
+  }
 }
 
 void CGp::laplaceLatentMeanVar(CMatrix& mu, CMatrix& varDiag, const CMatrix& Xin) const
@@ -230,7 +266,34 @@ void CGp::laplaceLatentMeanVar(CMatrix& mu, CMatrix& varDiag, const CMatrix& Xin
   CMatrix kss(nt, 1);
   for(unsigned int i = 0; i < nt; i++)
     kss.setVal(pkern->diagComputeElement(Xin, i), i, 0);
-  laplaceEngine.predictiveMeanVar(Kx, kss, mu, varDiag);
+  const unsigned int D = getOutputDim();
+  mu.resize(nt, D);
+  varDiag.resize(nt, D);
+  CMatrix mk, vk;
+  const unsigned int bsz = pnoise->blockSize();
+  if(bsz > 1)
+  {
+    for(unsigned int g = 0; g < D / bsz; g++)
+    {
+      laplaceCols[g].predictiveMeanVarBlock(Kx, kss, mk, vk);
+      for(unsigned int a = 0; a < bsz; a++)
+        for(unsigned int i = 0; i < nt; i++)
+        {
+          mu.setVal(mk.getVal(i, a), i, g * bsz + a);
+          varDiag.setVal(vk.getVal(i, a), i, g * bsz + a);
+        }
+    }
+    return;
+  }
+  for(unsigned int k = 0; k < D; k++)
+  {
+    laplaceCols[k].predictiveMeanVar(Kx, kss, mk, vk);
+    for(unsigned int i = 0; i < nt; i++)
+    {
+      mu.setVal(mk.getVal(i), i, k);
+      varDiag.setVal(vk.getVal(i), i, k);
+    }
+  }
 }
 
 double CGp::laplaceLogLikelihood() const
@@ -239,9 +302,41 @@ double CGp::laplaceLogLikelihood() const
   CMatrix Klap(n, n);
   pkern->compute(Klap, *pX);
   // CIP-003A Phase 5: generalised Laplace over the attached CNoise oracles.
-  laplaceEngine.setNoise(pnoise);
-  laplaceLogMarginalCache = laplaceEngine.run(Klap, *py);
-  laplaceFhat.deepCopy(laplaceEngine.lastFhat());
+  // One Laplace problem per output column (scalar blocks), shared kernel.
+  const unsigned int D = getOutputDim();
+  const unsigned int bsz = pnoise->blockSize();
+  laplaceLogMarginalCache = 0.0;
+  laplaceFhat.resize(n, D);
+  if(bsz > 1)
+  {
+    const unsigned int groups = D / bsz;
+    laplaceCols.assign(groups, laplaceEngine);
+    CMatrix yg(n, bsz);
+    for(unsigned int g = 0; g < groups; g++)
+    {
+      for(unsigned int i = 0; i < n; i++)
+        for(unsigned int a = 0; a < bsz; a++)
+          yg.setVal(py->getVal(i, g * bsz + a), i, a);
+      laplaceCols[g].setNoise(pnoise);
+      laplaceLogMarginalCache += laplaceCols[g].runBlock(Klap, yg);
+      for(unsigned int i = 0; i < n; i++)
+        for(unsigned int a = 0; a < bsz; a++)
+          laplaceFhat.setVal(laplaceCols[g].lastFhat().getVal(i, a), i, g * bsz + a);
+    }
+    laplaceUpToDate = true;
+    return laplaceLogMarginalCache + pkern->priorLogProb();
+  }
+  laplaceCols.assign(D, laplaceEngine);
+  CMatrix yk(n, 1);
+  for(unsigned int k = 0; k < D; k++)
+  {
+    for(unsigned int i = 0; i < n; i++)
+      yk.setVal(py->getVal(i, k), i, 0);
+    laplaceCols[k].setNoise(pnoise);
+    laplaceLogMarginalCache += laplaceCols[k].run(Klap, yk);
+    for(unsigned int i = 0; i < n; i++)
+      laplaceFhat.setVal(laplaceCols[k].lastFhat().getVal(i, 0), i, k);
+  }
   laplaceUpToDate = true;
   return laplaceLogMarginalCache + pkern->priorLogProb();
 }
@@ -824,7 +919,8 @@ vector<string> CGp::paramPaths() const
     paths.push_back("beta");
   if(isSparseApproximation()
      && pInducing!=0
-     && pInducing->typeName()!="points")
+     && pInducing->typeName()!="points"
+     && pInducing->typeName()!="hermite")
   {
     if(pInducing->isWindowWidthUntied())
     {
@@ -862,13 +958,15 @@ double CGp::getByPath(const string& path) const
   }
   if(p=="inducing.window_width" || p=="window_width")
   {
-    if(!isSparseApproximation() || pInducing==0 || pInducing->typeName()=="points")
+    if(!isSparseApproximation() || pInducing==0 || pInducing->typeName()=="points"
+       || pInducing->typeName()=="hermite")
       throw ndlexceptions::Error("inducing.window_width only valid for non-point inducing.");
     return pInducing->getWindowWidth();
   }
   if(p.compare(0, 22, "inducing.window_width.")==0)
   {
-    if(!isSparseApproximation() || pInducing==0 || pInducing->typeName()=="points")
+    if(!isSparseApproximation() || pInducing==0 || pInducing->typeName()=="points"
+       || pInducing->typeName()=="hermite")
       throw ndlexceptions::Error("inducing.window_width.* only valid for non-point inducing.");
     const unsigned int index=static_cast<unsigned int>(atoi(p.substr(22).c_str()));
     if(index>=pInducing->numWindowWidths())
@@ -908,7 +1006,8 @@ void CGp::setByPath(const string& path, double val)
   }
   if(p=="inducing.window_width" || p=="window_width")
   {
-    if(!isSparseApproximation() || pInducing==0 || pInducing->typeName()=="points")
+    if(!isSparseApproximation() || pInducing==0 || pInducing->typeName()=="points"
+       || pInducing->typeName()=="hermite")
       throw ndlexceptions::Error("inducing.window_width only valid for non-point inducing.");
     pInducing->setWindowWidth(val);
     invalidateCache();
@@ -916,7 +1015,8 @@ void CGp::setByPath(const string& path, double val)
   }
   if(p.compare(0, 22, "inducing.window_width.")==0)
   {
-    if(!isSparseApproximation() || pInducing==0 || pInducing->typeName()=="points")
+    if(!isSparseApproximation() || pInducing==0 || pInducing->typeName()=="points"
+       || pInducing->typeName()=="hermite")
       throw ndlexceptions::Error("inducing.window_width.* only valid for non-point inducing.");
     const unsigned int index=static_cast<unsigned int>(atoi(p.substr(22).c_str()));
     if(pInducing->numWindowWidths()==0 || index>=pInducing->numWindowWidths())
@@ -1115,11 +1215,37 @@ void CGp::setInducingType(const string& typeName)
     if(!isInducingFixed())
       gX_u.resize(numActive, Dp + 1);
   }
+  else if(typeName == "hermite")
+  {
+    // CIP-003D. E4: Hermite windows have no free parameters, so inducing must be
+    // fixed; refuse rather than flip the flag behind the caller's back.
+    if(!isInducingFixed())
+      throw ndlexceptions::Error(
+          "Hermite inducing (E4): windows have no free parameters; call "
+          "setInducingFixed(true) before setInducingType(\"hermite\").");
+    const unsigned int d = getInputDim();
+    CInducingHermite::checkKernelSupport(*pkern, d); // E2
+    CMatrix V;
+    vector<unsigned int> ks;
+    const HermiteDegreeFamily fam = pkern->hermiteDegreeFamily();
+    CInducingHermite::makeLayout(V, ks, numActive, d, 7u, 9, fam); // E1
+    CInducingHermite* ph = new CInducingHermite(V, ks, fam); // E5 audit
+    delete pInducing;
+    pInducing = ph;
+  }
   else
     throw ndlexceptions::Error(
-        "Unknown inducing type (use points, whitenoise, greens, or weightspace): "
+        "Unknown inducing type (use points, whitenoise, greens, weightspace, or hermite): "
         + typeName);
   setKupToDate(false);
+}
+
+vector<string> CGp::hermiteWarnings() const
+{
+  const CInducingHermite* ph = dynamic_cast<const CInducingHermite*>(pInducing);
+  if(ph == 0 || pX == 0)
+    return vector<string>();
+  return ph->warnings(*pkern, *pX);
 }
 
 string CGp::getInducingType() const
@@ -2542,7 +2668,20 @@ void CGp::updateG() const
     const unsigned int numKernParams = pkern->getNumParams();
     CMatrix tempG(1, numKernParams);
     CMatrix dLdK(getNumData(), getNumData());
-    epEngine.fillDLDK(dLdK);
+    if(epUsesBlockEngine())
+    {
+      // Shared kernel across latents: dL/dK sums over the K posteriors.
+      CMatrix dk(getNumData(), getNumData());
+      dLdK.zeros();
+      for(unsigned int k = 0; k < epEngine.numLatentsBlock(); k++)
+      {
+        epEngine.fillDLDKBlock(k, dk);
+        dLdK.axpy(dk, 1.0);
+      }
+    }
+    else
+      epEngine.fillDLDK(dLdK);
+    dLdK.setSymmetric(true);  // sums of symmetric gradients are symmetric
     g_param.zeros();
     pkern->getGradTransParams(tempG, *pX, dLdK, true);
     for(unsigned int i = 0; i < numKernParams; i++)
@@ -2556,7 +2695,16 @@ void CGp::updateG() const
     const unsigned int numKernParams = pkern->getNumParams();
     CMatrix tempG(1, numKernParams);
     CMatrix dLdK(getNumData(), getNumData());
-    laplaceEngine.fillDLDK(dLdK);
+    {
+      CMatrix dk(getNumData(), getNumData());
+      dLdK.zeros();
+      for(unsigned int k = 0; k < laplaceCols.size(); k++)
+      {
+        laplaceCols[k].fillDLDK(dk);
+        dLdK.axpy(dk, 1.0);
+      }
+    }
+    dLdK.setSymmetric(true);  // sum of symmetric per-group gradients
     g_param.zeros();
     pkern->getGradTransParams(tempG, *pX, dLdK, true);
     for(unsigned int i = 0; i < numKernParams; i++)
@@ -3717,7 +3865,14 @@ ModelDescription CGp::describe() const
     if(pInducing!=0)
     {
       desc.headerLines.push_back(string("Inducing type: ") + pInducing->typeName());
-      if(pInducing->typeName()!="points")
+      if(const CInducingHermite* ph = dynamic_cast<const CInducingHermite*>(pInducing))
+      {
+        desc.headerLines.push_back(
+            "Inducing fixed: hermite windows have no free parameters (fixed by construction)");
+        if(pX != 0)
+          desc.headerLines.push_back(string("Hermite layout: ") + ph->describeLayout(*pkern, *pX));
+      }
+      if(pInducing->typeName()!="points" && pInducing->typeName()!="hermite")
         desc.headerLines.push_back(
             string("Learn window width: ")
             + (pInducing->learnsWindowWidth() ? "1" : "0"));
@@ -3771,7 +3926,8 @@ ModelDescription CGp::describe() const
     else
       beta.transform = "exp";
     desc.params.push_back(beta);
-    if(pInducing!=0 && pInducing->typeName()!="points")
+    if(pInducing!=0 && pInducing->typeName()!="points"
+       && pInducing->typeName()!="hermite")
     {
       const bool fixedS = !pInducing->learnsWindowWidth();
       if(pInducing->isWindowWidthUntied() && pInducing->numWindowWidths()>0)
@@ -3921,6 +4077,8 @@ void CGp::readParamsFromStream(istream& in)
     double windowWidth = -1.0;
     CMatrix weightCentres;
     bool haveWeightCentres = false;
+    bool oddParityOn = false;  // CIP-0045 Phase 1: optional line, absent ⇒ plain windows
+    CMatrix hermiteV, hermiteKs;
     if(in.good() && !in.eof())
     {
       streampos pos = in.tellg();
@@ -3948,6 +4106,24 @@ void CGp::readParamsFromStream(istream& in)
                 in.seekg(pos2);
             }
           }
+          if(inducingType == "hermite")
+          {
+            // CIP-003D: block of two named matrices; absence is an E6 error.
+            for(int blk = 0; blk < 2; blk++)
+            {
+              const string key = (blk == 0) ? "hermiteDirections" : "hermiteDegrees";
+              string lineH;
+              if(!(in.good() && ndlstrutil::getline(in, lineH)))
+                throw ndlexceptions::StreamFormatError(
+                    key, "E6: inducingType=hermite but the " + key + " block is missing.");
+              vector<string> tH;
+              ndlstrutil::tokenise(tH, lineH, "=");
+              if(tH.size() < 1 || tH[0] != key)
+                throw ndlexceptions::StreamFormatError(
+                    key, "E6: expected " + key + " after inducingType=hermite.");
+              (blk == 0 ? hermiteV : hermiteKs).fromStream(in);
+            }
+          }
           if(inducingType == "weightspace" && in.good() && !in.eof())
           {
             streampos pos3 = in.tellg();
@@ -3964,6 +4140,21 @@ void CGp::readParamsFromStream(istream& in)
               else
                 in.seekg(pos3);
             }
+            // CIP-0045 Phase 1: optional odd-parity flag after the centres (absent ⇒ plain).
+            if(in.good() && !in.eof())
+            {
+              streampos pos4 = in.tellg();
+              string line4;
+              if(ndlstrutil::getline(in, line4) && line4.size() > 0)
+              {
+                vector<string> t4;
+                ndlstrutil::tokenise(t4, line4, "=");
+                if(t4.size() == 2 && t4[0] == "oddParity")
+                  oddParityOn = (atoi(t4[1].c_str()) == 1);
+                else
+                  in.seekg(pos4);
+              }
+            }
           }
         }
         else
@@ -3972,7 +4163,17 @@ void CGp::readParamsFromStream(istream& in)
       else if(pos != streampos(-1))
         in.seekg(pos);
     }
-    if(inducingType == "whitenoise")
+    if(inducingType == "hermite")
+    {
+      if(!isInducingFixed())
+        throw ndlexceptions::StreamFormatError(
+            "fixInducing", "E6: hermite inducing requires fixInducing=1.");
+      CInducingHermite* ph = CInducingHermite::fromStreamData(
+          hermiteV, hermiteKs, numActive, getInputDim());
+      delete pInducing;
+      pInducing = ph;
+    }
+    else if(inducingType == "whitenoise")
     {
       double s0 = windowWidth;
       if(!(s0 > 0.0))
@@ -4044,8 +4245,14 @@ void CGp::readParamsFromStream(istream& in)
         s0 = ridge ? 0.6 : CInducingWhiteNoise::medianSpacing(W);
       if(!(s0 > 0.0))
         s0 = 1.0;
+      if(oddParityOn && !ridge)
+        throw ndlexceptions::StreamFormatError(
+            "oddParity", "oddParity=1 requires ridge weightspace windows (inputDim+2 columns).");
       delete pInducing;
-      pInducing = new CInducingWeightSpace(W, s0, false, ridge);
+      CInducingWeightSpace* pws = new CInducingWeightSpace(W, s0, false, ridge);
+      if(oddParityOn)
+        pws->setOddParity(true);
+      pInducing = pws;
       if(!isInducingFixed())
         gX_u.resize(numActive, W.getCols());
     }
@@ -4126,10 +4333,26 @@ void CGp::writeParamsToStream(ostream& out) const
     if((indType == "whitenoise" || indType == "greens" || indType == "weightspace")
        && pInducing != 0)
       writeToStream(out, "windowWidth", pInducing->getWindowWidth());
+    if(indType == "hermite" && pInducing != 0)
+    {
+      // CIP-003D: V and ks stored explicitly so a later change of the allocation
+      // rule cannot silently change loaded models.
+      const CInducingHermite* ph = dynamic_cast<const CInducingHermite*>(pInducing);
+      if(ph == 0)
+        throw ndlexceptions::Error("CGp: hermite inducing type with a foreign object");
+      writeToStream(out, "hermiteDirections", "");
+      ph->directions().toStream(out);
+      writeToStream(out, "hermiteDegrees", "");
+      ph->degreesAsRow().toStream(out);
+    }
     if(indType == "weightspace" && pInducing != 0)
     {
       writeToStream(out, "weightCentres", "");
       pInducing->centres().toStream(out);
+      // CIP-0045 Phase 1: written only for odd-parity windows, so plain streams are unchanged.
+      const CInducingWeightSpace* pws = dynamic_cast<const CInducingWeightSpace*>(pInducing);
+      if(pws != 0 && pws->oddParityEnabled())
+        writeToStream(out, "oddParity", true);
     }
   }
   // Written only when set, so streams of default models are unchanged and older

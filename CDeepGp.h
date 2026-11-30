@@ -67,6 +67,9 @@ class CDeepGp : public CStochasticOptimisable, public CStreamInterface {
   // makeRidgeInit (CIP-0037). Rebuilds stochastic param offsets.
   void setLayerInducingType(unsigned int ell, const std::string& typeName);
   std::string getLayerInducingType(unsigned int ell) const;
+  // CIP-003D: W1-W4 for Hermite layers (empty when none). Layer inputs are the layer inputs
+  // as currently stored (initial mean path at construction).
+  std::vector<std::string> hermiteWarnings() const;
   // Enable learnable ridge window width(s); sigmoid-mapped into [0.05, 1].
   void setLayerLearnWindowWidth(unsigned int ell, bool learn,
                                 bool untied = false);
@@ -74,6 +77,9 @@ class CDeepGp : public CStochasticOptimisable, public CStreamInterface {
   // Phase 3: non-Gaussian final-layer likelihood (borrowed; not owned).
   void setLikelihood(CNoise* noise);
   CNoise* getLikelihood() const;
+  // CIP-003E Phase 6: take ownership of a likelihood, point it at this model's targets
+  // and install it. Owned likelihoods are written to and restored from the .model stream.
+  void adoptLikelihood(std::unique_ptr<CNoise> noise);
 
   // Phase 4: drop Nyström residual on every layer (finite-network bound).
   void setDropResidual(bool val);
@@ -84,7 +90,15 @@ class CDeepGp : public CStochasticOptimisable, public CStreamInterface {
   // h ↦ m(h)+A(h)^T v (residual off). Independent of the trained q(v).
   // Rectangular Din!=Dout allowed (min(Din,Dout) singular values).
   // Returns median over nProbe inputs.
+  // CIP-0041 B2: mean over the data of the squared norm of layer ell's input (X pushed
+  // through the mean maps).
+  double layerInputMeanSqNorm(unsigned int ell) const;
   double jacobianSpread(unsigned int nProbe = 32, uint64_t probeSeed = 0) const;
+  // CIP-0041 B4. Median over probes of the log singular-value spread and of the mean log
+  // singular value of the input-output Jacobian. prior=true draws v_l ~ N(0, I) per layer
+  // (the whitened prior); prior=false evaluates the map at the variational mean of v_l.
+  void jacobianStats(unsigned int nProbe, uint64_t probeSeed, bool prior,
+                     double& medianSpread, double& medianMeanLogSv) const;
 
   // Predictive mean/variance at Xstar (N* x Din).
   // samples==0: mean path (hidden means only; final-layer marginal + optional
@@ -130,6 +144,7 @@ class CDeepGp : public CStochasticOptimisable, public CStreamInterface {
 
   CMatrix X;
   CMatrix Y;
+  std::unique_ptr<CNoise> ownedLikelihood;  // set by adoptLikelihood / readParamsFromStream
   unsigned int nData;
   unsigned int inputDim;
   unsigned int outputDim;

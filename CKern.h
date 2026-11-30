@@ -13,6 +13,7 @@
 #include <cmath>
 #include <iostream>
 #include <memory>
+#include <cstdint>
 #include <string>
 #include <vector>
 #include <algorithm>
@@ -34,6 +35,11 @@ const string KERNVERSION="0.1";
 // over parameters; CTransformable, for allowing parameters to be
 // transformed so that they are only optimised in, for example,
 // positive half-spaces
+
+// CIP-0043: which Hermite window degrees give a non-trivial K_fu for a kernel.
+//   ODD:  odd k >= 1 (erf-type kernels: CMlpKern, CMlpardKern).
+//   RELU: k = 0, k = 1 and even k >= 2 (ReLU is not odd; odd k >= 3 vanish identically).
+enum HermiteDegreeFamily { HERMITE_DEGREES_ODD = 0, HERMITE_DEGREES_RELU = 1 };
 
 class CKern : public CMatInterface, public CStreamInterface, public CTransformable, public CRegularisable {
  public:
@@ -96,6 +102,26 @@ class CKern : public CMatInterface, public CStreamInterface, public CTransformab
                              const CMatrix& gKuu, const CMatrix& gKuf,
                              const CMatrix* KuuCached = 0,
                              const CMatrix* KufCached = 0) const;
+  // CIP-003F A3: process-wide switch selecting the per-element reference
+  // implementation of the CIP-0028 ridge windows (K_fu and its gradients) in
+  // place of the GEMM-based bulk path.  Intended for equivalence tests only.
+  static void setLegacyRidge(bool legacy);
+  static bool legacyRidge();
+
+  // CIP-003F A2: accumulate into gX (N x d) the input gradient of the cross
+  // covariance, gX(b,:) += sum_m gKuf(m,b) dK(z_m, x_b)/dx_b.  Default loops
+  // getGradX per datum (the oracle); stationary and MLP kernels override with
+  // GEMM forms.  KufCached, when given, must be this kernel's own K(Z, X).
+  virtual void inducingGradX(CMatrix& gX, const CMatrix& Z, const CMatrix& X,
+                             const CMatrix& gKuf, const CMatrix* KufCached = 0) const;
+  // CIP-0040 Phase 1c: true when diagCompute is a stochastic unbiased estimate of the exact
+  // diagonal (it may then fall below the Nystrom term; callers must not clamp it).
+  virtual bool diagIsEstimated() const { return false; }
+  // Dimension of the space the weight-space families (ridge / Hermite windows) live over:
+  // the input dimension, except for the convolutional kernel, where it is the patch dimension.
+  virtual unsigned int wsDomainDim() const { return getInputDim(); }
+  // Draw fresh samples for the next minibatch (no-op unless the diagonal is estimated).
+  virtual void advanceDiagSeed() {}
   // return the `signal strength' of the kernel.
   virtual double getVariance() const=0;
   // set the `signal strength' of the kernel.
@@ -273,6 +299,30 @@ class CKern : public CMatInterface, public CStreamInterface, public CTransformab
   virtual void wsGradS(CMatrix& gS, const CMatrix& X, const CMatrix& W, double s,
                        const CMatrix& gKfu) const;
 
+  // CIP-003D: fixed Hermite ridge windows. Kfu is N x M with
+  //   Kfu[n,m] = sqrt(variance) * c_k * rho^k,  rho = v_m.xhat_n / sqrt(1+|xhat_n|^2),
+  //   c_k = (-1)^j (2j-1)!! / sqrt(k!),  j = (k-1)/2  (k odd),
+  // derived for this library's MLP kernel
+  //   variance * asin(xhat.xhat' / sqrt((1+|xhat|^2)(1+|xhat'|^2))).
+  // V is M x (d+1) with unit rows; ks holds the M odd degrees.
+  virtual void wsHermiteCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
+                                     const std::vector<unsigned int>& ks) const;
+  // Prior variance k(x_i,x_i) of the part that K_fu represents. Equals the kernel's own
+  // diagonal except for compounds, where noise components (white) are excluded because
+  // no window family can express them.
+  virtual double wsSignalDiagElement(const CMatrix& X, unsigned int i) const
+  {
+    return diagComputeElement(X, i);
+  }
+  // Gradients of <gKfu, Kfu> for the Hermite windows: wsHermiteGradParams fills a
+  // 1 x nParams row (overwritten, in kernel-parameter order); wsHermiteGradX fills N x d.
+  virtual void wsHermiteGradParams(CMatrix& g, const CMatrix& X, const CMatrix& V,
+                                   const std::vector<unsigned int>& ks,
+                                   const CMatrix& gKfu) const;
+  virtual void wsHermiteGradX(CMatrix& gX, const CMatrix& X, const CMatrix& V,
+                              const std::vector<unsigned int>& ks,
+                              const CMatrix& gKfu) const;
+
   virtual void wsRidgeCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
                                    const CMatrix& a, double s) const;
   virtual void wsRidgeGradParams(CMatrix& g, const CMatrix& X, const CMatrix& V,
@@ -284,6 +334,15 @@ class CKern : public CMatInterface, public CStreamInterface, public CTransformab
   // Analytic grads w.r.t. unit directions V (M×(d+1)) and offsets a (M×1).
   virtual void wsRidgeGradVA(CMatrix& gV, CMatrix& ga, const CMatrix& X, const CMatrix& V,
                              const CMatrix& a, double s, const CMatrix& gKfu) const;
+
+  // CIP-0043: true iff this kernel implements the weight-space ridge-window hooks
+  // (wsRidge*).  Callers use this instead of testing the kernel name string.
+  virtual bool supportsRidgeWindows() const { return false; }
+  // True iff the wsHermite* hooks are implemented (a subset of the ridge-capable kernels:
+  // not CArcCosineKern).
+  virtual bool supportsHermiteWindows() const { return false; }
+  // Degree family for Hermite ridge windows (see HermiteDegreeFamily); default ODD.
+  virtual HermiteDegreeFamily hermiteDegreeFamily() const { return HERMITE_DEGREES_ODD; }
 
   virtual bool isUpdateXused() const
   {
@@ -761,6 +820,8 @@ class CCmpndKern: public CComponentKern {
   void diagCompute(CMatrix& d, const CMatrix& X) const;
   void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
   void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  void inducingGradX(CMatrix& gX, const CMatrix& Z, const CMatrix& X,
+                     const CMatrix& gKuf, const CMatrix* KufCached = 0) const;
   double computeElement(const CMatrix& X1, unsigned int index1, 
 		 const CMatrix& X2, unsigned int index2) const;
   void compute(CMatrix& K, const CMatrix& X) const;
@@ -808,8 +869,18 @@ class CCmpndKern: public CComponentKern {
                const CMatrix& gKfu) const;
   void wsGradS(CMatrix& gS, const CMatrix& X, const CMatrix& W, double s,
                const CMatrix& gKfu) const;
+  bool supportsRidgeWindows() const;
+  bool supportsHermiteWindows() const;
+  HermiteDegreeFamily hermiteDegreeFamily() const;
   void wsRidgeCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
                            const CMatrix& a, double s) const;
+  void wsHermiteCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
+                             const std::vector<unsigned int>& ks) const;
+  double wsSignalDiagElement(const CMatrix& X, unsigned int i) const;
+  void wsHermiteGradParams(CMatrix& g, const CMatrix& X, const CMatrix& V,
+                           const std::vector<unsigned int>& ks, const CMatrix& gKfu) const;
+  void wsHermiteGradX(CMatrix& gX, const CMatrix& X, const CMatrix& V,
+                      const std::vector<unsigned int>& ks, const CMatrix& gKfu) const;
   void wsRidgeGradParams(CMatrix& g, const CMatrix& X, const CMatrix& V,
                          const CMatrix& a, double s, const CMatrix& gKfu) const;
   void wsRidgeGradX(CMatrix& gX, const CMatrix& X, const CMatrix& V,
@@ -1085,6 +1156,8 @@ class CRbfKern: public CStationaryKern {
   double getParam(unsigned int paramNum) const;
   void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
   void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  void inducingGradX(CMatrix& gX, const CMatrix& Z, const CMatrix& X,
+                     const CMatrix& gKuf, const CMatrix* KufCached = 0) const;
   void inducingGradZ(CMatrix& gZ, const CMatrix& Z, const CMatrix& X,
                      const CMatrix& gKuu, const CMatrix& gKuf,
                      const CMatrix* KuuCached = 0,
@@ -1378,6 +1451,8 @@ class CLinKern: public CKern {
   double getParam(unsigned int paramNum) const;
   void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
   void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  void inducingGradX(CMatrix& gX, const CMatrix& Z, const CMatrix& X,
+                     const CMatrix& gKuf, const CMatrix* KufCached = 0) const;
   void getDiagGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrad, bool regularise=true) const;
   void inducingGradZ(CMatrix& gZ, const CMatrix& Z, const CMatrix& X,
                      const CMatrix& gKuu, const CMatrix& gKuf,
@@ -1421,12 +1496,20 @@ class CMlpKern: public CKern {
   {
     variance = val;
   }
+  bool supportsRidgeWindows() const { return true; }
+  bool supportsHermiteWindows() const { return true; }
   void setInitParam();
   double diagComputeElement(const CMatrix& X, unsigned int index) const;
   void setParam(double val, unsigned int paramNum);
   double getParam(unsigned int paramNum) const;
   void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
   void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  void inducingGradX(CMatrix& gX, const CMatrix& Z, const CMatrix& X,
+                     const CMatrix& gKuf, const CMatrix* KufCached = 0) const;
+  void inducingGradZ(CMatrix& gZ, const CMatrix& Z, const CMatrix& X,
+                     const CMatrix& gKuu, const CMatrix& gKuf,
+                     const CMatrix* KuuCached = 0,
+                     const CMatrix* KufCached = 0) const;
   double getWhite() const;
   double computeElement(const CMatrix& X1, unsigned int index1, 
 			const CMatrix& X2, unsigned int index2) const;
@@ -1451,6 +1534,12 @@ class CMlpKern: public CKern {
                const CMatrix& gKfu) const;
   void wsRidgeCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
                            const CMatrix& a, double s) const;
+  void wsHermiteCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
+                             const std::vector<unsigned int>& ks) const;
+  void wsHermiteGradParams(CMatrix& g, const CMatrix& X, const CMatrix& V,
+                           const std::vector<unsigned int>& ks, const CMatrix& gKfu) const;
+  void wsHermiteGradX(CMatrix& gX, const CMatrix& X, const CMatrix& V,
+                      const std::vector<unsigned int>& ks, const CMatrix& gKfu) const;
   void wsRidgeGradParams(CMatrix& g, const CMatrix& X, const CMatrix& V,
                          const CMatrix& a, double s, const CMatrix& gKfu) const;
   void wsRidgeGradX(CMatrix& gX, const CMatrix& X, const CMatrix& V,
@@ -1486,6 +1575,7 @@ class CArcCosineKern: public CKern {
   void setVariance(double val) { variance = val; }
   void setOrder(unsigned int ord);
   unsigned int getOrder() const { return order; }
+  bool supportsRidgeWindows() const { return true; }
   void setInitParam();
   double diagComputeElement(const CMatrix& X, unsigned int index) const;
   void setParam(double val, unsigned int paramNum);
@@ -1644,6 +1734,8 @@ class CRbfardKern: public CArdKern {
   double getParam(unsigned int paramNum) const;
   void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
   void getDiagGradX(CMatrix& g, const CMatrix& X, bool addGrad=false) const;
+  void inducingGradX(CMatrix& gX, const CMatrix& Z, const CMatrix& X,
+                     const CMatrix& gKuf, const CMatrix* KufCached = 0) const;
   double getWhite() const;
   double computeElement(const CMatrix& X1, unsigned int index1, 
 			const CMatrix& X2, unsigned int index2) const;
@@ -1692,12 +1784,20 @@ class CMlpardKern: public CArdKern {
   {
     variance = val;
   }
+  bool supportsRidgeWindows() const { return true; }
+  bool supportsHermiteWindows() const { return true; }
   void setInitParam();
   double diagComputeElement(const CMatrix& X, unsigned int index) const;
   void setParam(double val, unsigned int paramNum);
   double getParam(unsigned int paramNum) const;
   void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
   void getDiagGradX(CMatrix& g, const CMatrix& X, bool addGrad=false) const;
+  void inducingGradX(CMatrix& gX, const CMatrix& Z, const CMatrix& X,
+                     const CMatrix& gKuf, const CMatrix* KufCached = 0) const;
+  void inducingGradZ(CMatrix& gZ, const CMatrix& Z, const CMatrix& X,
+                     const CMatrix& gKuu, const CMatrix& gKuf,
+                     const CMatrix* KuuCached = 0,
+                     const CMatrix* KufCached = 0) const;
   double getWhite() const;
   double computeElement(const CMatrix& X1, unsigned int index1, 
 			const CMatrix& X2, unsigned int index2) const;
@@ -1718,6 +1818,12 @@ class CMlpardKern: public CArdKern {
                const CMatrix& gKfu) const;
   void wsRidgeCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
                            const CMatrix& a, double s) const;
+  void wsHermiteCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
+                             const std::vector<unsigned int>& ks) const;
+  void wsHermiteGradParams(CMatrix& g, const CMatrix& X, const CMatrix& V,
+                           const std::vector<unsigned int>& ks, const CMatrix& gKfu) const;
+  void wsHermiteGradX(CMatrix& gX, const CMatrix& X, const CMatrix& V,
+                      const std::vector<unsigned int>& ks, const CMatrix& gKfu) const;
   void wsRidgeGradParams(CMatrix& g, const CMatrix& X, const CMatrix& V,
                          const CMatrix& a, double s, const CMatrix& gKfu) const;
   void wsRidgeGradX(CMatrix& gX, const CMatrix& X, const CMatrix& V,
@@ -1735,6 +1841,155 @@ class CMlpardKern: public CArdKern {
   mutable CMatrix innerProdi;
   mutable CMatrix innerProdj;
   mutable CMatrix gscales;
+};
+
+// ReLU kernel (CIP-0043): the ReLU counterpart of the MLP kernel above.  For weights
+// w ~ N(0, diag(weightVariance I, biasVariance)) and x~ = (x, 1),
+//   k(x,x') = E[max(0,w.x~) max(0,w.x~')]
+//           = variance/(2 pi) sqrt(a a') (sin t + (pi - t) cos t),
+// with a = weightVariance |x|^2 + biasVariance and cos t = (weightVariance x.x' + biasVariance)/sqrt(a a').
+// Unlike the MLP kernel there is no `+1' in the denominator, so the kernel is positively
+// homogeneous.  NOTE: k is unchanged under (weightVariance, biasVariance) -> c (weightVariance,
+// biasVariance) with variance -> variance / c, so the three parameters have one flat direction.
+// Parameter order matches CMlpKern: weightVariance, biasVariance, variance.
+class CReluKern: public CKern {
+ public:
+  CReluKern();
+  CReluKern(unsigned int inDim);
+  CReluKern(const CMatrix& X);
+  ~CReluKern();
+  CReluKern(const CReluKern&);
+  CReluKern* clone() const
+  {
+    return new CReluKern(*this);
+  }
+  double getVariance() const;
+  void setVariance(double val)
+  {
+    variance = val;
+  }
+  void setInitParam();
+  double diagComputeElement(const CMatrix& X, unsigned int index) const;
+  void setParam(double val, unsigned int paramNum);
+  double getParam(unsigned int paramNum) const;
+  void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
+  void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  void inducingGradX(CMatrix& gX, const CMatrix& Z, const CMatrix& X,
+                     const CMatrix& gKuf, const CMatrix* KufCached = 0) const;
+  void inducingGradZ(CMatrix& gZ, const CMatrix& Z, const CMatrix& X,
+                     const CMatrix& gKuu, const CMatrix& gKuf,
+                     const CMatrix* KuuCached = 0,
+                     const CMatrix* KufCached = 0) const;
+  double getWhite() const;
+  double computeElement(const CMatrix& X1, unsigned int index1,
+                        const CMatrix& X2, unsigned int index2) const;
+  // gemm inner products + element-wise map.
+  void compute(CMatrix& K, const CMatrix& X) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise=true) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise=true) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const;
+
+  HermiteDegreeFamily hermiteDegreeFamily() const { return HERMITE_DEGREES_RELU; }
+  // CIP-0043 Phase 2b: fixed Hermite ridge windows. K_fu = sqrt(variance) C_k t^k |x_hat|^(1-k),
+  // t = v . x_hat, for k = 0, 1 and even k; odd k >= 3 raise (the feature vanishes identically).
+  void wsHermiteCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
+                             const std::vector<unsigned int>& ks) const;
+  void wsHermiteGradParams(CMatrix& g, const CMatrix& X, const CMatrix& V,
+                           const std::vector<unsigned int>& ks, const CMatrix& gKfu) const;
+  void wsHermiteGradX(CMatrix& gX, const CMatrix& X, const CMatrix& V,
+                      const std::vector<unsigned int>& ks, const CMatrix& gKfu) const;
+  // CIP-0043 Phase 2: ridge windows in prior-whitened weight space (general Sigma).
+  bool supportsRidgeWindows() const { return true; }
+  bool supportsHermiteWindows() const { return true; }
+  void wsRidgeCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
+                           const CMatrix& a, double s) const;
+  void wsRidgeGradParams(CMatrix& g, const CMatrix& X, const CMatrix& V,
+                         const CMatrix& a, double s, const CMatrix& gKfu) const;
+  void wsRidgeGradX(CMatrix& gX, const CMatrix& X, const CMatrix& V,
+                    const CMatrix& a, double s, const CMatrix& gKfu) const;
+  void wsRidgeGradS(CMatrix& gS, const CMatrix& X, const CMatrix& V,
+                    const CMatrix& a, double s, const CMatrix& gKfu) const;
+  void wsRidgeGradVA(CMatrix& gV, CMatrix& ga, const CMatrix& X, const CMatrix& V,
+                     const CMatrix& a, double s, const CMatrix& gKfu) const;
+ private:
+  void _init();
+  double weightVariance;
+  double biasVariance;
+  double variance;
+};
+
+// ReLU ARD kernel (CIP-0043): per-dimension input scales as in CMlpardKern, so that
+// <x,x'> -> sum_q inputScale_q x_q x'_q.  Parameters: weightVariance, biasVariance, variance,
+// inputScale_0 .. inputScale_{d-1}.
+class CReluardKern: public CArdKern {
+ public:
+  CReluardKern();
+  CReluardKern(unsigned int inDim);
+  CReluardKern(const CMatrix& X);
+  ~CReluardKern();
+  CReluardKern(const CReluardKern&);
+  CReluardKern* clone() const
+  {
+    return new CReluardKern(*this);
+  }
+  double getVariance() const;
+  void setVariance(double val)
+  {
+    variance = val;
+  }
+  void setInitParam();
+  double diagComputeElement(const CMatrix& X, unsigned int index) const;
+  void setParam(double val, unsigned int paramNum);
+  double getParam(unsigned int paramNum) const;
+  void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
+  void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  void inducingGradX(CMatrix& gX, const CMatrix& Z, const CMatrix& X,
+                     const CMatrix& gKuf, const CMatrix* KufCached = 0) const;
+  void inducingGradZ(CMatrix& gZ, const CMatrix& Z, const CMatrix& X,
+                     const CMatrix& gKuu, const CMatrix& gKuf,
+                     const CMatrix* KuuCached = 0,
+                     const CMatrix* KufCached = 0) const;
+  double getWhite() const;
+  double computeElement(const CMatrix& X1, unsigned int index1,
+                        const CMatrix& X2, unsigned int index2) const;
+  void compute(CMatrix& K, const CMatrix& X) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise=true) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise=true) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const;
+
+  HermiteDegreeFamily hermiteDegreeFamily() const { return HERMITE_DEGREES_RELU; }
+  // CIP-0043 Phase 2b: fixed Hermite ridge windows. K_fu = sqrt(variance) C_k t^k |x_hat|^(1-k),
+  // t = v . x_hat, for k = 0, 1 and even k; odd k >= 3 raise (the feature vanishes identically).
+  void wsHermiteCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
+                             const std::vector<unsigned int>& ks) const;
+  void wsHermiteGradParams(CMatrix& g, const CMatrix& X, const CMatrix& V,
+                           const std::vector<unsigned int>& ks, const CMatrix& gKfu) const;
+  void wsHermiteGradX(CMatrix& gX, const CMatrix& X, const CMatrix& V,
+                      const std::vector<unsigned int>& ks, const CMatrix& gKfu) const;
+  // CIP-0043 Phase 2: ridge windows in prior-whitened weight space (general Sigma).
+  bool supportsRidgeWindows() const { return true; }
+  bool supportsHermiteWindows() const { return true; }
+  void wsRidgeCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
+                           const CMatrix& a, double s) const;
+  void wsRidgeGradParams(CMatrix& g, const CMatrix& X, const CMatrix& V,
+                         const CMatrix& a, double s, const CMatrix& gKfu) const;
+  void wsRidgeGradX(CMatrix& gX, const CMatrix& X, const CMatrix& V,
+                    const CMatrix& a, double s, const CMatrix& gKfu) const;
+  void wsRidgeGradS(CMatrix& gS, const CMatrix& X, const CMatrix& V,
+                    const CMatrix& a, double s, const CMatrix& gKfu) const;
+  void wsRidgeGradVA(CMatrix& gV, CMatrix& ga, const CMatrix& X, const CMatrix& V,
+                     const CMatrix& a, double s, const CMatrix& gKfu) const;
+ private:
+  void _init();
+  double weightVariance;
+  double biasVariance;
+  double variance;
 };
 
 // Polynomial ARD Kernel --- automatic relevance determination version of the polynomial kernel.
@@ -2247,6 +2502,285 @@ class CIndexWhiteKern: public CKern {
 CTensorKern* createIcmKern(const CKern& spatial, unsigned int numOutputs, unsigned int rank=1);
 // LCM: sum of ICMs; takes ownership of nothing (clones each spatial).
 CCmpndKern* createLcmKern(const vector<const CKern*>& spatials, unsigned int numOutputs, unsigned int rank=1);
+
+
+// CIP-0040 Phase 1a: convolutional covariance function (van der Wilk et al., 2017).
+// Inputs are flattened H x W x C images (row-major, channel fastest). With patch
+// kernel k_g and patch weights w,
+//   k(x, x') = sum_{p,p'} w_p w_{p'} k_g(x^[p], x'^[p']).
+// Patches are the valid (no padding) h x w windows at the given stride, ordered
+// row-major over positions; a patch vector is row-major (di, dj, c).
+// Parameters are [patch kernel parameters..., weight parameters...]; the weight
+// parameters are P (learned), 1 (tied: one shared value for every patch) or 0
+// (fixed at 1/P).  Full N x N2 matrices cost O(N N2 P^2 q) and are intended for
+// tests and small N; training uses K_uf against inducing patches (Phase 1b).
+class CConvKern : public CKern {
+ public:
+  enum WeightMode { WEIGHTS_LEARNED, WEIGHTS_TIED, WEIGHTS_FIXED };
+  CConvKern();
+  CConvKern(const CKern& patchKern, unsigned int imageH, unsigned int imageW,
+            unsigned int channels, unsigned int patchH, unsigned int patchW,
+            unsigned int stride = 1, WeightMode mode = WEIGHTS_LEARNED);
+  CConvKern(const CConvKern&);
+  CConvKern& operator=(const CConvKern&) = delete;
+  ~CConvKern();
+  CConvKern* clone() const { return new CConvKern(*this); }
+
+  // Geometry and the narrow interface used by CInducingPatches.
+  unsigned int numPatches() const { return P; }
+  unsigned int patchDim() const { return patchH * patchW * channels; }
+  unsigned int imageHeight() const { return imageH; }
+  unsigned int imageWidth() const { return imageW; }
+  unsigned int numChannels() const { return channels; }
+  unsigned int getPatchHeight() const { return patchH; }
+  unsigned int getPatchWidth() const { return patchW; }
+  unsigned int getStride() const { return stride; }
+  WeightMode getWeightMode() const { return mode; }
+  const CKern& patchKernel() const { return *patch; }
+  CKern& patchKernel() { return *patch; }
+  const vector<double>& patchWeights() const { return w; }
+  // CIP-0040 Phase 3: translation-insensitive kernel (Dutordoir et al., 2020),
+  //   k(x, x') = sum_{p,p'} k_g(x^[p], x'^[p']) k_loc(l_p, l_p'),
+  // with k_loc a squared-exponential kernel on patch locations l_p in [0,1]^2 (patch-grid
+  // row and column, each scaled to [0,1]) and one extra parameter log(lengthscale).
+  // Requires WEIGHTS_FIXED (the location kernel replaces the weights; k_loc == 1 recovers
+  // the weighted kernel with tied weight 1).  Inducing pairs (patch, location) are handled
+  // by CInducingPatches.  Weight-space windows are not defined (the response depends on
+  // location) and throw.
+  void enableLocation(double lengthscale);
+  bool hasLocation() const { return locEnabled; }
+  double locationLengthscale() const { return exp(locLogLs); }
+  void patchLocation(unsigned int p, double& li, double& lj) const;
+  // Xp is (N P) x q; row n*P+p is patch p of image n.
+  void extractPatches(CMatrix& Xp, const CMatrix& X) const;
+
+  // CIP-0040 Phase 1c: unbiased diagonal estimator.  With S >= 2 and S < P the
+  // diagonal sum_{a,b} w_a w_b k_g(x^a, x^b) is estimated per image from S patches
+  // drawn uniformly with replacement, using the off-diagonal (i != j) terms of
+  // their S x S Gram matrix: a U-statistic, unbiased, O(S^2 q) rather than O(P^2 q).
+  // Samples are a pure function of (seed, row of X, draw), so diagCompute and
+  // getDiagGradParams agree for the same batch; call advanceDiagSeed() between
+  // optimiser steps to draw fresh samples.  S = 0 (default) or S >= P is exact.
+  // Not written to streams: a reloaded kernel is exact.
+  void setDiagEstimator(unsigned int S, uint64_t seed = 0);
+  unsigned int getDiagSamples() const { return diagSamples; }
+  bool diagIsEstimated() const override { return diagSamples >= 2 && diagSamples < P; }
+  void advanceDiagSeed() override { ++diagSeed; }
+
+  // CIP-0040 Phase 2: weight-space inducing variables over filters.  Windows live in patch
+  // space (V is M x (q+1)); K_fu[n,m] = sum_p w_p K_patch(x_n^[p], window m), one call of the
+  // patch kernel's hook on the stacked patches.  Needs an MLP-family patch kernel.
+  unsigned int wsDomainDim() const override { return patchDim(); }
+  void wsRidgeCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
+                           const CMatrix& a, double s) const override;
+  void wsRidgeGradParams(CMatrix& g, const CMatrix& X, const CMatrix& V,
+                         const CMatrix& a, double s, const CMatrix& gKfu) const override;
+  void wsRidgeGradS(CMatrix& gS, const CMatrix& X, const CMatrix& V,
+                    const CMatrix& a, double s, const CMatrix& gKfu) const override;
+  void wsRidgeGradVA(CMatrix& gV, CMatrix& ga, const CMatrix& X, const CMatrix& V,
+                     const CMatrix& a, double s, const CMatrix& gKfu) const override;
+  void wsRidgeGradX(CMatrix& gX, const CMatrix& X, const CMatrix& V,
+                    const CMatrix& a, double s, const CMatrix& gKfu) const override;
+  void wsHermiteCrossCompute(CMatrix& Kfu, const CMatrix& X, const CMatrix& V,
+                             const std::vector<unsigned int>& ks) const override;
+  void wsHermiteGradParams(CMatrix& g, const CMatrix& X, const CMatrix& V,
+                           const std::vector<unsigned int>& ks, const CMatrix& gKfu) const override;
+  void wsHermiteGradX(CMatrix& gX, const CMatrix& X, const CMatrix& V,
+                      const std::vector<unsigned int>& ks, const CMatrix& gKfu) const override;
+
+  void setInitParam();
+  double getVariance() const { return patch->getVariance(); }
+  void setVariance(double val) { patch->setVariance(val); }
+  void setParam(double val, unsigned int paramNo);
+  double getParam(unsigned int paramNo) const;
+  string getParamName(unsigned int paramNo) const;
+
+  double diagComputeElement(const CMatrix& X, unsigned int index) const;
+  void diagCompute(CMatrix& d, const CMatrix& X) const;
+  double computeElement(const CMatrix& X1, unsigned int index1,
+                        const CMatrix& X2, unsigned int index2) const;
+  void compute(CMatrix& K, const CMatrix& X) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const;
+  using CKern::compute;
+  using CKern::getGradParams;
+
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd,
+                     bool regularise = true) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd,
+                     bool regularise = true) const;
+  void getDiagGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrad,
+                         bool regularise = true) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const;
+  // Input gradients are not needed while the convolutional kernel is a first layer.
+  void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG = false) const;
+  void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG = false) const;
+
+  // Priors live on the patch kernel's parameters.
+  void addPrior(CDist* prior, unsigned int index);
+  void addPriorAt(CDist* prior, unsigned int index);
+  bool paramHasPrior(unsigned int paramNo) const;
+  double priorLogProb() const { return patch->priorLogProb(); }
+  void addPriorGrad(CMatrix& g) const;
+
+  void writeParamsToStream(ostream& out) const;
+  void readParamsFromStream(istream& in);
+
+ private:
+  void configure(unsigned int H, unsigned int Wd, unsigned int C, unsigned int ph,
+                 unsigned int pw, unsigned int st, WeightMode m);
+  void rebuildParams();   // nParams, names, transforms from patch + weight mode
+  void setWeightsFromParams();
+  void imagePatches(CMatrix& Xn, const CMatrix& Xp, unsigned int n) const;
+  double quadForm(const CMatrix& G) const;  // sum_{ab} A_ab G_ab for a P x P block
+  // Pair coefficient: w_a w_b (weighted kernel) or k_loc(l_a, l_b) (location kernel), and its
+  // derivative with respect to log(lengthscale) (zero without locations).
+  double pairCoef(unsigned int a, unsigned int b) const
+  { return locEnabled ? locA[a * P + b] : w[a] * w[b]; }
+  double pairCoefLoc(unsigned int a, unsigned int b) const
+  { return locEnabled ? locdA[a * P + b] : 0.0; }
+  void refreshLocation();
+  void rejectLocation(const char* what) const;
+  unsigned int locParamIndex() const { return patch->getNumParams() + (unsigned int)wParams.size(); }
+  // Stacked-patch helpers for the weight-space hooks.
+  void expandKfuGrad(CMatrix& G, const CMatrix& gKfu) const;           // (N P) x M, w_p gKfu[n,m]
+  void contractKp(CMatrix& Kfu, const CMatrix& Kp, unsigned int N) const;  // sum_p w_p Kp[nP+p, m]
+  void addWeightGrad(CMatrix& g, const CMatrix& Kp, const CMatrix& gKfu) const;
+  void sampleDiagPatches(CMatrix& Xs, std::vector<unsigned int>& idx, const CMatrix& Xp, unsigned int n, unsigned int seedRow) const;
+
+  std::unique_ptr<CKern> patch;
+  unsigned int imageH, imageW, channels, patchH, patchW, stride;
+  unsigned int nPatchRows, nPatchCols, P;
+  WeightMode mode;
+  vector<double> w;        // effective weights, length P
+  vector<double> wParams;  // parameter storage: P (learned), 1 (tied), 0 (fixed)
+  bool locEnabled = false;
+  double locLogLs = 0.0;
+  vector<double> locA, locdA;  // P x P, row-major: k_loc and d k_loc / d log(lengthscale)
+  unsigned int diagSamples = 0;  // 0: exact diagonal
+  uint64_t diagSeed = 0;
+};
+
+// CIP-0048 Phase 1: first-order latent force covariance function (SIM / EQ_ODE1).
+// Each output d in [0, outputDim) obeys
+//   dy_d/dt = sum_{q=0}^{rank-1} W_{d,q} u_q(t - delay_d) - decay_d y_d(t), y_d(0) = 0,
+// where u_q are independent zero-mean GPs with k_{u_q}(z, z') = exp(-(z - z')^2 / l_q^2).
+// Inputs have 2 columns: column 0 is time t, column 1 is integer index i in [0, outputDim + rank):
+//   0 <= i < outputDim       : observed output d = i
+//   outputDim <= i < D + Q   : latent force q = i - outputDim.
+// Parameter order: lengthscale[0..Q-1], decay[0..D-1], W[d*Q+q], delay[0..D-1].
+class CSimKern: public CKern {
+ public:
+  CSimKern();
+  CSimKern(unsigned int outputDim, unsigned int rank=1);
+  CSimKern(const CMatrix& X, unsigned int outputDim, unsigned int rank=1);
+  ~CSimKern();
+  CSimKern(const CSimKern&);
+  CSimKern* clone() const
+  {
+    return new CSimKern(*this);
+  }
+  unsigned int getOutputDim() const { return outputDim; }
+  unsigned int getRank() const { return rank; }
+  void setLengthscales(const CMatrix& lsIn);
+  void setDecays(const CMatrix& decIn);
+  void setW(const CMatrix& Win);
+  void setDelays(const CMatrix& delayIn);
+  const CMatrix& getLengthscales() const { return lengthscales; }
+  const CMatrix& getDecays() const { return decays; }
+  const CMatrix& getW() const { return W; }
+  const CMatrix& getDelays() const { return delays; }
+  double getVariance() const;
+  void setVariance(double val);
+  void setInitParam();
+  double diagComputeElement(const CMatrix& X, unsigned int index) const;
+  void setParam(double val, unsigned int paramNum);
+  double getParam(unsigned int paramNum) const;
+  void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
+  void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  double getWhite() const { return 0.0; }
+  double computeElement(const CMatrix& X1, unsigned int index1,
+                        const CMatrix& X2, unsigned int index2) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise=true) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise=true) const;
+  void getDiagGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise=true) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const;
+  void writeParamsToStream(ostream& out) const;
+  void readParamsFromStream(istream& in);
+
+ private:
+  void _init();
+  unsigned int _indexOf(const CMatrix& X, unsigned int row) const;
+  unsigned int outputDim;
+  unsigned int rank;
+  CMatrix lengthscales; // 1 x rank
+  CMatrix decays;       // 1 x outputDim
+  CMatrix W;            // outputDim x rank
+  CMatrix delays;       // 1 x outputDim
+};
+
+// CIP-0048 Phase 2: second-order latent force covariance function (LFM / EQ_ODE2).
+// Each output d in [0, outputDim) obeys
+//   d^2 y_d / dt^2 + C_d (dy_d / dt) + B_d y_d(t) = sum_{q=0}^{rank-1} W_{d,q} u_q(t),
+//   y_d(0) = 0, dy_d/dt(0) = 0,
+// where u_q are independent zero-mean GPs with k_{u_q}(z, z') = exp(-(z - z')^2 / l_q^2).
+// Covers underdamped (C^2 < 4B), critically damped (C^2 = 4B), and overdamped (C^2 > 4B).
+// Inputs have 2 columns: column 0 is time t, column 1 is integer index i in [0, outputDim + rank):
+//   0 <= i < outputDim       : observed output d = i
+//   outputDim <= i < D + Q   : latent force q = i - outputDim.
+// Parameter order: lengthscale[0..Q-1], C[0..D-1], B[0..D-1], W[d*Q+q].
+class CLfmKern: public CKern {
+ public:
+  CLfmKern();
+  CLfmKern(unsigned int outputDim, unsigned int rank=1);
+  CLfmKern(const CMatrix& X, unsigned int outputDim, unsigned int rank=1);
+  ~CLfmKern();
+  CLfmKern(const CLfmKern&);
+  CLfmKern* clone() const
+  {
+    return new CLfmKern(*this);
+  }
+  unsigned int getOutputDim() const { return outputDim; }
+  unsigned int getRank() const { return rank; }
+  void setLengthscales(const CMatrix& lsIn);
+  void setC(const CMatrix& CIn);
+  void setB(const CMatrix& BIn);
+  void setW(const CMatrix& Win);
+  const CMatrix& getLengthscales() const { return lengthscales; }
+  const CMatrix& getC() const { return C; }
+  const CMatrix& getB() const { return B; }
+  const CMatrix& getW() const { return W; }
+  double getVariance() const;
+  void setVariance(double val);
+  void setInitParam();
+  double diagComputeElement(const CMatrix& X, unsigned int index) const;
+  void setParam(double val, unsigned int paramNum);
+  double getParam(unsigned int paramNum) const;
+  void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
+  void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  double getWhite() const { return 0.0; }
+  double computeElement(const CMatrix& X1, unsigned int index1,
+                        const CMatrix& X2, unsigned int index2) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise=true) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise=true) const;
+  void getDiagGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise=true) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const;
+  void writeParamsToStream(ostream& out) const;
+  void readParamsFromStream(istream& in);
+
+ private:
+  void _init();
+  unsigned int _indexOf(const CMatrix& X, unsigned int row) const;
+  unsigned int outputDim;
+  unsigned int rank;
+  CMatrix lengthscales; // 1 x rank
+  CMatrix C;            // 1 x outputDim (damping)
+  CMatrix B;            // 1 x outputDim (stiffness)
+  CMatrix W;            // outputDim x rank
+};
 
 ostream& operator<<(ostream& os, const CKern& A);
 void writeKernToStream(const CKern& kern, ostream& out);

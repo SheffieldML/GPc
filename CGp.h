@@ -385,6 +385,9 @@ public:
   }
   void setInducingFixed(const bool val) 
   {
+    if(!val && pInducing != 0 && pInducing->typeName() == "hermite")
+      throw ndlexceptions::Error(
+          "Hermite inducing (E4): windows have no free parameters; inducing cannot be unfixed.");
     inducingFixed = val;
   }
 
@@ -392,6 +395,8 @@ public:
   void setInducingType(const string& typeName);
   void setInducing(CInducing* pInd);
   string getInducingType() const;
+  // CIP-003D: W1-W3 for Hermite inducing on this model's data (empty otherwise).
+  vector<string> hermiteWarnings() const;
   CInducing* getInducing() { return pInducing; }
   const CInducing* getInducing() const { return pInducing; }
   // Meff = M - tr(C^{-1}) after ensureAD (whitened path); legacy uses A.
@@ -672,7 +677,8 @@ public:
   mutable bool epUpToDate;
   mutable bool laplaceUpToDate;
   mutable CEpInference epEngine;
-  mutable CLaplaceInference laplaceEngine;
+  mutable CLaplaceInference laplaceEngine; // solver settings (template for the columns)
+  mutable std::vector<CLaplaceInference> laplaceCols; // one per output (CIP-003E)
   mutable CEpSites epSites;
   mutable CMatrix epMu;
   mutable CMatrix epVarDiag;
@@ -680,6 +686,8 @@ public:
   mutable double epLogMarginalCache;
   mutable double laplaceLogMarginalCache;
   double epLogLikelihood() const; // GPy EP marginal + kern prior
+  // CIP-003E: EP always uses the block engine (legacy run() remains for fixtures).
+  bool epUsesBlockEngine() const { return true; }
   double laplaceLogLikelihood() const;
   bool loadedModel;
   bool spherical;

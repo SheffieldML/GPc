@@ -607,6 +607,54 @@ int main()
       mArc.setInducingType("weightspace");
       runV4(mArc, "weightspace-softrelu", 5e-3, 1e-2);
     }
+    // CIP-0043 Phase 4: ReLU kernels in the SVI GP-LVM (points, weight-space, ARD).
+    {
+      CReluKern kRp(Xdummy);
+      kRp.setParam(1.0, 0); kRp.setParam(1.0, 1); kRp.setParam(1.0, 2);
+      CSviBayesGplvm mRp(&kRp, Y, Q, M, 2.0, 0);
+      mRp.setInducingType("points");
+      runV4(mRp, "relu-points", 5e-3, 1e-2);
+    }
+    {
+      CReluKern kRw(Xdummy);
+      kRw.setParam(1.0, 0); kRw.setParam(1.0, 1); kRw.setParam(1.0, 2);
+      CSviBayesGplvm mRw(&kRw, Y, Q, M, 2.0, 0);
+      mRw.setInducingType("weightspace");
+      expect(mRw.getSvgp().getInducing()->typeName() == "weightspace",
+             "V4: setInducingType weightspace (relu)");
+      runV4(mRw, "relu-weightspace", 5e-3, 1e-2);
+    }
+    {
+      CReluardKern kRa(Xdummy);
+      kRa.setParam(1.0, 0); kRa.setParam(1.0, 1); kRa.setParam(1.0, 2);
+      CSviBayesGplvm mRa(&kRa, Y, Q, M, 2.0, 0);
+      mRa.setInducingType("weightspace");
+      runV4(mRa, "reluard-weightspace", 5e-3, 1e-2);
+    }
+    // Collapsed path: no psi statistics for ReLU, so a typed error that names the kernel.
+    {
+      CReluKern kR(Xdummy);
+      CMatrix mu(N, Q), Sv(N, Q), Zv(M, Q), P1(N, M), P2(M, M);
+      mu.zeros(); Sv.ones(); Zv.zeros();
+      bool t0 = false, t1 = false, t2 = false, tModel = false;
+      string msg;
+      try { kR.psi0(mu, Sv); } catch(ndlexceptions::NotImplementedError& e) { t0 = true; msg = e.getMessage(); }
+      try { kR.psi1(P1, mu, Sv, Zv); } catch(ndlexceptions::NotImplementedError&) { t1 = true; }
+      try { kR.psi2(P2, mu, Sv, Zv); } catch(ndlexceptions::NotImplementedError&) { t2 = true; }
+      expect(t0 && t1 && t2, "relu: psi0/psi1/psi2 raise NotImplementedError");
+      expect(msg.find("relu") != string::npos, "relu: psi error names the kernel type");
+      CReluardKern kRa(Xdummy);
+      bool ta = false;
+      try { kRa.psi0(mu, Sv); } catch(ndlexceptions::NotImplementedError&) { ta = true; }
+      expect(ta, "reluard: psi0 raises NotImplementedError");
+      try
+      {
+        CBayesGplvm coll(&kR, Y, Q, M, 0);
+        coll.logLikelihood();
+      }
+      catch(ndlexceptions::Error&) { tModel = true; }
+      expect(tModel, "collapsed CBayesGplvm with a relu kernel raises a typed error");
+    }
     {
       // Green's / Brownian, latent dim 1
       const unsigned int Q1 = 1;

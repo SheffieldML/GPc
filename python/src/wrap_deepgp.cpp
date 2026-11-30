@@ -46,8 +46,197 @@ CKern* makeLayerKern(const std::string& name, unsigned int din)
     lin->setInitParam();
     return lin;
   }
+  // CIP-0041 B3: ARD kernels, one input scale per layer-input dimension.
+  if(name == "rbfard")
+  {
+    CRbfardKern* k = new CRbfardKern(din);
+    k->setInitParam();
+    return k;
+  }
+  if(name == "mlpard")
+  {
+    CMlpardKern* k = new CMlpardKern(din);
+    k->setInitParam();
+    return k;
+  }
+  // CIP-0043: ReLU (MLP parameterisation; same starting values as 'mlp').
+  if(name == "relu")
+  {
+    CReluKern* k = new CReluKern(din);
+    k->setInitParam();
+    k->setParam(1.0, 0);
+    k->setParam(1.0, 1);
+    k->setParam(1.0, 2);
+    return k;
+  }
+  if(name == "reluard")
+  {
+    CReluardKern* k = new CReluardKern(din);
+    k->setInitParam();
+    return k;
+  }
   throw ndlexceptions::Error(
-      "DeepGP kernel must be 'rbf', 'mlp', or 'lin' (got '" + name + "').");
+      "DeepGP kernel must be 'rbf', 'mlp', 'relu', 'lin', 'rbfard', 'mlpard' or 'reluard' (got '"
+      + name + "').");
+}
+
+
+// ---- CIP-0040 Phase 1d: convolutional kernel descriptors ------------------------------------
+
+double dictNum(const py::dict& d, const char* key, double dflt)
+{
+  return d.contains(key) ? py::cast<double>(d[key]) : dflt;
+}
+
+// Patch kernel from the descriptor's `patch` part (rbf / rbfard / mlp / mlpard / linear).
+std::unique_ptr<CKern> makePatchKern(const py::dict& part, unsigned int q)
+{
+  const std::string type = py::cast<std::string>(part["type"]);
+  const bool ard = part.contains("ARD") && py::cast<bool>(part["ARD"]);
+  if(type == "rbf" || type == "rbfard")
+  {
+    if(ard || type == "rbfard")
+    {
+      std::unique_ptr<CRbfardKern> k(new CRbfardKern(q));
+      k->setInitParam();
+      return std::unique_ptr<CKern>(k.release());
+    }
+    std::unique_ptr<CRbfKern> k(new CRbfKern(q));
+    k->setInitParam();
+    const double ell = dictNum(part, "lengthscale", 1.0);
+    if(!(ell > 0.0))
+      throw ndlexceptions::Error("Conv: patch kernel lengthscale must be positive");
+    k->setInverseWidth(1.0 / (ell * ell));
+    k->setVariance(dictNum(part, "variance", 1.0));
+    return std::unique_ptr<CKern>(k.release());
+  }
+  if(type == "mlp" || type == "mlpard")
+  {
+    if(ard || type == "mlpard")
+    {
+      std::unique_ptr<CMlpardKern> k(new CMlpardKern(q));
+      k->setInitParam();
+      return std::unique_ptr<CKern>(k.release());
+    }
+    std::unique_ptr<CMlpKern> k(new CMlpKern(q));
+    k->setInitParam();
+    k->setParam(dictNum(part, "weight_variance", 1.0), 0);
+    k->setParam(dictNum(part, "bias_variance", 1.0), 1);
+    k->setParam(dictNum(part, "variance", 1.0), 2);
+    return std::unique_ptr<CKern>(k.release());
+  }
+  if(type == "lin" || type == "linear" || type == "Linear")
+  {
+    std::unique_ptr<CLinKern> k(new CLinKern(q));
+    k->setInitParam();
+    k->setVariance(dictNum(part, "variance", 1.0));
+    return std::unique_ptr<CKern>(k.release());
+  }
+  throw ndlexceptions::Error("Conv: patch kernel must be rbf, mlp or linear (got '" + type + "')");
+}
+
+std::unique_ptr<CConvKern> makeConvFromPart(const py::dict& part)
+{
+  std::vector<unsigned int> shape = py::cast<std::vector<unsigned int> >(part["image_shape"]);
+  std::vector<unsigned int> pshape = py::cast<std::vector<unsigned int> >(part["patch_shape"]);
+  if(shape.size() != 3 || pshape.size() != 2)
+    throw ndlexceptions::Error("Conv: image_shape must be (H, W, C) and patch_shape (h, w)");
+  const unsigned int stride = part.contains("stride") ? py::cast<unsigned int>(part["stride"]) : 1u;
+  const std::string weights = part.contains("weights") ? py::cast<std::string>(part["weights"])
+                                                       : std::string("learned");
+  CConvKern::WeightMode mode;
+  if(weights == "learned")
+    mode = CConvKern::WEIGHTS_LEARNED;
+  else if(weights == "tied")
+    mode = CConvKern::WEIGHTS_TIED;
+  else if(weights == "fixed")
+    mode = CConvKern::WEIGHTS_FIXED;
+  else
+    throw ndlexceptions::Error("Conv: weights must be 'learned', 'tied' or 'fixed'");
+  const unsigned int q = pshape[0] * pshape[1] * shape[2];
+  std::unique_ptr<CKern> patch = makePatchKern(py::cast<py::dict>(part["patch"]), q);
+  std::unique_ptr<CConvKern> ck(
+      new CConvKern(*patch, shape[0], shape[1], shape[2], pshape[0], pshape[1], stride, mode));
+  if(part.contains("location_lengthscale"))
+    ck->enableLocation(py::cast<double>(part["location_lengthscale"]));  // CIP-0040 Phase 3
+  return ck;
+}
+
+bool isConvPart(py::handle h)
+{
+  return py::isinstance<py::dict>(h);
+}
+
+// CIP-0041 B1: a string (applied to every layer) or a length-L sequence of strings.
+std::vector<std::string> parseLayerStrings(py::object obj, unsigned int nLayers,
+                                           const char* what)
+{
+  std::vector<std::string> out;
+  if(py::isinstance<py::str>(obj))
+  {
+    out.assign(nLayers, py::cast<std::string>(obj));
+  }
+  else if(py::isinstance<py::list>(obj) || py::isinstance<py::tuple>(obj))
+  {
+    py::sequence seq = py::reinterpret_borrow<py::sequence>(obj);
+    if(py::len(seq) != nLayers)
+      throw ndlexceptions::Error(std::string(what) + " sequence length ("
+                                 + std::to_string(py::len(seq))
+                                 + ") must equal layers (" + std::to_string(nLayers) + ")");
+    for(py::handle h : seq)
+    {
+      if(isConvPart(h) && std::string(what) == "kernel")
+        out.push_back("conv");
+      else if(!py::isinstance<py::str>(h))
+        throw ndlexceptions::Error(std::string(what) + " entries must be strings");
+      else
+        out.push_back(py::cast<std::string>(h));
+    }
+  }
+  else
+    throw ndlexceptions::Error(std::string(what)
+                               + " must be a string or a sequence of strings of length layers");
+  return out;
+}
+
+std::string canonicalKernelName(const std::string& n)
+{
+  if(n == "RBF") return "rbf";
+  if(n == "MLP") return "mlp";
+  if(n == "RBFARD" || n == "rbf_ard") return "rbfard";
+  if(n == "MLPARD" || n == "mlp_ard") return "mlpard";
+  if(n == "RELU" || n == "ReLU") return "relu";
+  if(n == "RELUARD" || n == "ReLUARD" || n == "relu_ard") return "reluard";
+  if(n == "Linear" || n == "linear") return "lin";
+  return n;
+}
+
+// True when the named kernel implements the ridge (or Hermite) window hooks.
+bool kernelHasWindows(const std::string& name, bool hermite)
+{
+  try
+  {
+    std::unique_ptr<CKern> probe(makeLayerKern(name, 1));
+    return hermite ? probe->supportsHermiteWindows() : probe->supportsRidgeWindows();
+  }
+  catch(const ndlexceptions::Error&)
+  {
+    return false;
+  }
+}
+
+// "a" when every layer agrees, else "a,b,c".
+std::string joinLayerNames(const std::vector<std::string>& v)
+{
+  bool uniform = true;
+  for(const std::string& e : v)
+    uniform = uniform && (e == v[0]);
+  if(uniform)
+    return v[0];
+  std::string out;
+  for(size_t i = 0; i < v.size(); ++i)
+    out += (i ? "," : "") + v[i];
+  return out;
 }
 
 std::vector<unsigned int> parseNumInducing(py::object num_inducing,
@@ -105,7 +294,7 @@ PyDeepGP::PyDeepGP(
     int hidden,
     py::object num_inducing,
     py::object kernel,
-    const std::string& inducing,
+    py::object inducing,
     double chi,
     double beta,
     bool drop_residual,
@@ -113,32 +302,116 @@ PyDeepGP::PyDeepGP(
     unsigned int num_categories,
     int verbosity,
     bool learn_window_width,
-    bool learn_window_widths)
+    bool learn_window_widths,
+    unsigned int num_classes,
+    double likelihood_eps,
+    unsigned int likelihood_samples,
+    unsigned int likelihood_seed,
+    const std::string& diag,
+    unsigned int diag_samples,
+    bool diag_force,
+    py::object mlp_init)
   : X(matrixFromNumpy(Xin)), Y(matrixFromNumpy(Yin)),
-    inducingType(inducing), likelihoodType(likelihood),
+    likelihoodType(likelihood),
     learnWindowWidth(learn_window_width),
     learnWindowWidths(learn_window_widths)
 {
   checkXY(X, Y);
+  const bool multiclass = (likelihood == "robustmax" || likelihood == "RobustMax"
+                           || likelihood == "softmax" || likelihood == "Softmax");
+  if(multiclass)
+  {
+    // Integer labels (N or N x 1) or one-hot (N x K) -> N x K one-hot, here and only here.
+    Y = ndlnoise::oneHotLabels(Y, num_classes);
+  }
   if(learn_window_width && learn_window_widths)
     throw ndlexceptions::Error(
         "Pass only one of learn_window_width=True (tied) or "
         "learn_window_widths=True (untied).");
-  if((learn_window_width || learn_window_widths) && inducing != "weightspace")
-    throw ndlexceptions::Error(
-        "learn_window_width(s) is only supported with inducing='weightspace'.");
   if(layers < 1)
     throw ndlexceptions::Error("layers must be >= 1");
-  if(inducing != "points" && inducing != "weightspace")
-    throw ndlexceptions::Error("inducing must be 'points' or 'weightspace'");
   if(!(chi > 0.0) || !(beta > 0.0))
     throw ndlexceptions::Error("chi and beta must be positive");
 
-  kernelType = py::cast<std::string>(kernel);
-  if(inducing == "weightspace"
-     && !(kernelType == "mlp" || kernelType == "MLP"))
+  // CIP-0041 B1: per-layer kernel and inducing family, validated per layer.
+  const bool perLayer = !(py::isinstance<py::str>(kernel) && py::isinstance<py::str>(inducing));
+  std::vector<std::string> kernNames = parseLayerStrings(kernel, layers, "kernel");
+  std::vector<std::string> indNames = parseLayerStrings(inducing, layers, "inducing");
+  for(std::string& n : kernNames)
+    n = canonicalKernelName(n);
+  // CIP-0040: a convolutional kernel (a Conv descriptor dict) is first-layer only and
+  // takes inducing patches ('points' is promoted since it cannot apply).
+  std::vector<py::dict> convParts(layers);
+  if(py::isinstance<py::list>(kernel) || py::isinstance<py::tuple>(kernel))
+  {
+    unsigned int ell = 0;
+    for(py::handle h : py::reinterpret_borrow<py::sequence>(kernel))
+    {
+      if(isConvPart(h))
+        convParts[ell] = py::reinterpret_borrow<py::dict>(h);
+      ++ell;
+    }
+  }
+  unsigned int nConv = 0;
+  for(unsigned int ell = 0; ell < layers; ++ell)
+  {
+    if(kernNames[ell] != "conv")
+      continue;
+    ++nConv;
+    if(ell != 0)
+      throw ndlexceptions::Error("layer " + std::to_string(ell)
+                                 + ": a convolutional kernel is supported on the first layer only "
+                                   "(deep convolutional GPs are CIP-0040 Phase 4)");
+    if(indNames[ell] == "points")
+      indNames[ell] = "patches";
+  }
+  unsigned int nWeightspace = 0, nHermite = 0;
+  for(unsigned int ell = 0; ell < layers; ++ell)
+  {
+    const std::string pre = perLayer ? "layer " + std::to_string(ell) + ": " : "";
+    const std::string& ind = indNames[ell];
+    if(ind != "points" && ind != "weightspace" && ind != "hermite" && ind != "patches")
+      throw ndlexceptions::Error(pre + "inducing must be 'points', 'weightspace', 'hermite' or 'patches'");
+    if(ind == "patches" && kernNames[ell] != "conv")
+      throw ndlexceptions::Error(pre + "inducing='patches' requires a convolutional kernel (gpc.kern.Conv)");
+    const bool isConv = kernNames[ell] == "conv";
+    if(isConv && ind == "points")
+      throw ndlexceptions::Error(pre + "a convolutional kernel takes inducing='patches', 'weightspace' or 'hermite'");
+    if(isConv && (ind == "weightspace" || ind == "hermite"))
+    {
+      // CIP-0040 Phase 2: windows over the filters need the MLP patch kernel.
+      py::dict pk = py::cast<py::dict>(convParts[ell]["patch"]);
+      const std::string ptype = py::cast<std::string>(pk["type"]);
+      const bool pard = pk.contains("ARD") && py::cast<bool>(pk["ARD"]);
+      if(py::dict(convParts[ell]).contains("location_lengthscale"))
+        throw ndlexceptions::Error(pre + "inducing='" + ind + "' is not defined for the translation-insensitive "
+                                   "(location) convolutional kernel; use inducing='patches'");
+      if(ptype != "mlp" || pard)
+        throw ndlexceptions::Error(pre + "inducing='" + ind + "' on a convolutional kernel requires "
+                                   "a plain MLP patch kernel (got '" + ptype + "')");
+    }
+    // CIP-0043: capability queries on a probe kernel, not kernel-name comparisons.
+    else if(ind == "weightspace" && !kernelHasWindows(kernNames[ell], false))
+      throw ndlexceptions::Error(pre + "inducing='weightspace' requires a ridge kernel "
+                                 "(kernel='mlp', 'mlpard', 'relu' or 'reluard'), got '"
+                                 + kernNames[ell] + "'");
+    if(ind == "hermite" && !isConv && !kernelHasWindows(kernNames[ell], true))
+      throw ndlexceptions::Error(pre + "Hermite inducing (E2): inducing='hermite' requires kernel='mlp', "
+                                 "'mlpard', 'relu' or 'reluard', got '" + kernNames[ell] + "'.");
+    nWeightspace += (ind == "weightspace");
+    nHermite += (ind == "hermite");
+  }
+  if((learn_window_width || learn_window_widths) && nWeightspace == 0)
+  {
+    if(nHermite > 0)
+      throw ndlexceptions::Error(
+          "Hermite inducing (E3): Hermite windows have no width; learn_window_width(s) "
+          "cannot be used with inducing='hermite'.");
     throw ndlexceptions::Error(
-        "inducing='weightspace' requires kernel='mlp'");
+        "learn_window_width(s) is only supported with inducing='weightspace'.");
+  }
+  inducingType = joinLayerNames(indNames);
+  layerInducingTypes = indNames;
 
   const unsigned int Din = X.getCols();
   const unsigned int Dout = Y.getCols();
@@ -158,30 +431,85 @@ PyDeepGP::PyDeepGP(
   ownedKerns.clear();
   for(unsigned int ell = 0; ell < layers; ++ell)
   {
-    CKern* k = makeLayerKern(kernelType, dims[ell]);
+    CKern* k;
+    if(kernNames[ell] == "conv")
+    {
+      std::unique_ptr<CConvKern> ck = makeConvFromPart(convParts[ell]);
+      if(ck->getInputDim() != dims[ell])
+        throw ndlexceptions::Error("Conv: image_shape implies " + std::to_string(ck->getInputDim())
+                                   + " input columns but X has " + std::to_string(dims[ell]));
+      k = ck.release();
+    }
+    else
+      k = makeLayerKern(kernNames[ell], dims[ell]);
     ownedKerns.emplace_back(k);
     kernPtrs.push_back(k);
   }
-  if(kernelType == "RBF")
-    kernelType = "rbf";
-  else if(kernelType == "MLP")
-    kernelType = "mlp";
-  else if(kernelType == "Linear" || kernelType == "linear")
-    kernelType = "lin";
+  // CIP-0040 Phase 1c: diagonal estimator.  Unbiased only for the bound of a Gaussian
+  // single-layer model; hidden layers take sqrt of a noisy variance, and non-Gaussian
+  // likelihoods are not linear in the diagonal.
+  if(diag != "exact" && diag != "estimate")
+    throw ndlexceptions::Error("diag must be 'exact' or 'estimate'");
+  if(diag == "estimate")
+  {
+    if(nConv == 0)
+      throw ndlexceptions::Error("diag='estimate' requires a convolutional kernel");
+    const bool gaussian = (likelihood == "gaussian" || likelihood == "Gaussian");
+    if(!diag_force && !(layers == 1 && gaussian))
+      throw ndlexceptions::Error(
+          "diag='estimate' is unbiased only for a single-layer model with a Gaussian likelihood "
+          "(the variance enters the bound linearly there); pass diag_force=True to use it anyway "
+          "(biased), or use a larger stride to cut the cost exactly.");
+    if(diag_samples < 2)
+      throw ndlexceptions::Error("diag_samples must be at least 2");
+    static_cast<CConvKern*>(ownedKerns[0].get())->setDiagEstimator(diag_samples, 0);
+  }
+  kernelType = joinLayerNames(kernNames);
+  layerKernelTypes = kernNames;
 
   ndlutil::init_genrand(0);
   model = std::make_unique<CDeepGp>(X, Y, kernPtrs, dims, M, beta, chi,
                                     verbosity);
   for(unsigned int ell = 0; ell < layers; ++ell)
   {
-    if(inducing != "points")
-      model->setLayerInducingType(ell, inducing);
+    if(indNames[ell] != "points")
+      model->setLayerInducingType(ell, indNames[ell]);
   }
   if(learn_window_width || learn_window_widths)
     for(unsigned int ell = 0; ell < layers; ++ell)
-      model->setLayerLearnWindowWidth(ell, true, learn_window_widths);
+      if(indNames[ell] == "weightspace")
+        model->setLayerLearnWindowWidth(ell, true, learn_window_widths);
   if(drop_residual)
     model->setDropResidual(true);
+
+  // CIP-0041 B2: 'scaled' sets the MLP weight variance to 1 / mean ||h||^2 and the bias
+  // variance to 0.1, so that ||xhat||^2 = w ||h||^2 + b starts near 1.1.  'unit' (the
+  // default) leaves the kernel as built.
+  {
+    const std::vector<std::string> inits = parseLayerStrings(mlp_init, layers, "mlp_init");
+    for(unsigned int ell = 0; ell < layers; ++ell)
+    {
+      const std::string pre = perLayer ? "layer " + std::to_string(ell) + ": " : "";
+      if(inits[ell] != "unit" && inits[ell] != "scaled")
+        throw ndlexceptions::Error(pre + "mlp_init must be 'unit' or 'scaled'");
+      if(inits[ell] == "unit")
+        continue;
+      if(kernNames[ell] != "mlp")
+        throw ndlexceptions::Error(
+            pre + "mlp_init='scaled' requires kernel='mlp' (got '" + kernNames[ell] + "')"
+            + ((kernNames[ell] == "relu" || kernNames[ell] == "reluard")
+                   ? "; ReLU is positively homogeneous, so the prior weight scale is absorbed "
+                     "by the variance and there is nothing to normalise"
+                   : ""));
+      const double msn = model->layerInputMeanSqNorm(ell);
+      if(!(msn > 0.0))
+        throw ndlexceptions::Error(pre + "mlp_init='scaled': layer input has zero norm");
+      CKern* k = model->layer(ell).getKern();
+      k->setParam(1.0 / msn, 0);
+      k->setParam(0.1, 1);
+      model->layer(ell).updateKernelMatrices();
+    }
+  }
 
   if(likelihood == "gaussian" || likelihood == "Gaussian")
   {
@@ -195,6 +523,22 @@ PyDeepGP::PyDeepGP(
     ownedNoise = std::make_unique<CProbitNoise>(&Y);
     model->setLikelihood(ownedNoise.get());
     likelihoodType = "probit";
+  }
+  else if(likelihood == "robustmax" || likelihood == "RobustMax")
+  {
+    if(!(likelihood_eps > 0.0 && likelihood_eps < 1.0))
+      throw ndlexceptions::Error("robustmax eps must be in (0, 1)");
+    model->adoptLikelihood(std::unique_ptr<CNoise>(
+        new CRobustMaxNoise(&Y, Dout, likelihood_eps)));
+    likelihoodType = "robustmax";
+  }
+  else if(likelihood == "softmax" || likelihood == "Softmax")
+  {
+    if(likelihood_samples < 2)
+      throw ndlexceptions::Error("softmax samples must be at least 2");
+    model->adoptLikelihood(std::unique_ptr<CNoise>(
+        new CSoftmaxNoise(&Y, Dout, likelihood_samples, likelihood_seed)));
+    likelihoodType = "softmax";
   }
   else if(likelihood == "ordered" || likelihood == "Ordered")
   {
@@ -265,7 +609,7 @@ PyDeepGP::PyDeepGP(
   }
   else
     throw ndlexceptions::Error(
-        "likelihood must be gaussian, probit, ordered, student_t, poisson, "
+        "likelihood must be gaussian, probit, robustmax, softmax, ordered, student_t, poisson, "
         "binomial, exponential, gamma, skew_gaussian, or skew_exponential");
 }
 
@@ -357,10 +701,120 @@ std::pair<py::array_t<double>, py::array_t<double>> PyDeepGP::predict_noiseless(
   return {matrixToNumpy(mu), matrixToNumpy(var)};
 }
 
+py::array_t<double> PyDeepGP::predict_proba(
+    py::array_t<double, py::array::c_style | py::array::forcecast> Xtest,
+    unsigned int samples,
+    uint64_t seed) const
+{
+  if(!model)
+    throw ndlexceptions::Error("DeepGP is uninitialised");
+  CNoise* lik = model->getLikelihood();
+  if(lik == 0 || lik->blockSize() < 2)
+    throw ndlexceptions::Error(
+        "predict_proba needs a multi-class likelihood (robustmax or softmax)");
+  CMatrix Xt = matrixFromNumpy(Xtest);
+  if(Xt.getCols() != model->getInputDim())
+    throw ndlexceptions::Error("Xtest input dimension does not match training X");
+  CMatrix mu, var;
+  model->predictMeanVar(Xt, mu, var, samples, seed, false);
+  const unsigned int K = lik->blockSize();
+  CMatrix P(mu.getRows(), mu.getCols());
+  std::vector<double> m(K), v(K), p(K);
+  for(unsigned int i = 0; i < mu.getRows(); i++)
+    for(unsigned int j0 = 0; j0 + K <= mu.getCols(); j0 += K)
+    {
+      for(unsigned int k = 0; k < K; k++)
+      {
+        m[k] = mu.getVal(i, j0 + k);
+        v[k] = var.getVal(i, j0 + k);
+      }
+      lik->predictBlock(&m[0], &v[0], j0, &p[0]);
+      for(unsigned int k = 0; k < K; k++)
+        P.setVal(p[k], i, j0 + k);
+    }
+  return matrixToNumpy(P);
+}
+
 void PyDeepGP::reset_optimizer()
 {
   if(adam)
     adam->resetState();
+}
+
+py::array_t<double> conv_kern_K(
+    py::dict part,
+    py::array_t<double, py::array::c_style | py::array::forcecast> Xin,
+    py::object X2in)
+{
+  std::unique_ptr<CConvKern> k = makeConvFromPart(part);
+  CMatrix X = matrixFromNumpy(Xin);
+  if(X.getCols() != k->getInputDim())
+    throw ndlexceptions::Error("X has " + std::to_string(X.getCols()) + " columns but the Conv kernel expects "
+                               + std::to_string(k->getInputDim()));
+  if(X2in.is_none())
+  {
+    CMatrix K(X.getRows(), X.getRows());
+    k->compute(K, X);
+    return matrixToNumpy(K);
+  }
+  CMatrix X2 = matrixFromNumpy(py::cast<py::array_t<double, py::array::c_style | py::array::forcecast> >(X2in));
+  if(X2.getCols() != k->getInputDim())
+    throw ndlexceptions::Error("X2 has " + std::to_string(X2.getCols()) + " columns but the Conv kernel expects "
+                               + std::to_string(k->getInputDim()));
+  CMatrix K(X.getRows(), X2.getRows());
+  k->compute(K, X, X2);
+  return matrixToNumpy(K);
+}
+
+py::array_t<double> PyDeepGP::conv_filters() const
+{
+  if(!model)
+    throw ndlexceptions::Error("DeepGP is uninitialised");
+  const CConvKern* ck = dynamic_cast<const CConvKern*>(model->layer(0).getKern());
+  if(ck == 0)
+    throw ndlexceptions::Error("the first layer is not convolutional");
+  const CMatrix& Z = model->layer(0).getInducingCentres();
+  const unsigned int M = Z.getRows(), h = ck->getPatchHeight(), w = ck->getPatchWidth(), C = ck->numChannels();
+  py::array_t<double> out({(py::ssize_t)M, (py::ssize_t)h, (py::ssize_t)w, (py::ssize_t)C});
+  double* o = out.mutable_data();
+  // A patch vector is ordered (di, dj, c): row-major (h, w, C).
+  for(unsigned int m = 0; m < M; m++)
+    for(unsigned int j = 0; j < h * w * C; j++)
+      o[(size_t)m * h * w * C + j] = Z.getVal(m, j);
+  return out;
+}
+
+py::array_t<double> PyDeepGP::conv_locations() const
+{
+  if(!model)
+    throw ndlexceptions::Error("DeepGP is uninitialised");
+  const CConvKern* ck = dynamic_cast<const CConvKern*>(model->layer(0).getKern());
+  if(ck == 0 || !ck->hasLocation())
+    throw ndlexceptions::Error("the first layer is not a translation-insensitive convolutional kernel");
+  const CMatrix& Z = model->layer(0).getInducingCentres();
+  const unsigned int M = Z.getRows(), q = ck->patchDim();
+  py::array_t<double> out({(py::ssize_t)M, (py::ssize_t)2});
+  double* o = out.mutable_data();
+  for(unsigned int m = 0; m < M; m++)
+  {
+    o[2 * m] = Z.getVal(m, q);
+    o[2 * m + 1] = Z.getVal(m, q + 1);
+  }
+  return out;
+}
+
+py::array_t<double> PyDeepGP::conv_patch_weights() const
+{
+  if(!model)
+    throw ndlexceptions::Error("DeepGP is uninitialised");
+  const CConvKern* ck = dynamic_cast<const CConvKern*>(model->layer(0).getKern());
+  if(ck == 0)
+    throw ndlexceptions::Error("the first layer is not convolutional");
+  const std::vector<double>& w = ck->patchWeights();
+  py::array_t<double> out((py::ssize_t)w.size());
+  for(size_t i = 0; i < w.size(); i++)
+    out.mutable_data()[i] = w[i];
+  return out;
 }
 
 void PyDeepGP::save(const std::string& path) const
@@ -385,10 +839,69 @@ std::unique_ptr<PyDeepGP> PyDeepGP::load(const std::string& path)
   self->model->fromFile(path);
   self->X.deepCopy(self->model->getX());
   self->Y.deepCopy(self->model->getY());
-  self->inducingType = self->model->getLayerInducingType(0);
-  self->likelihoodType = "gaussian";
+  for(unsigned int ell = 0; ell < self->model->getNumLayers(); ++ell)
+    self->layerInducingTypes.push_back(self->model->getLayerInducingType(ell));
+  self->inducingType = joinLayerNames(self->layerInducingTypes);
+  self->likelihoodType = (self->model->getLikelihood() != 0)
+                             ? self->model->getLikelihood()->getType()
+                             : std::string("gaussian");
   self->kernelType = "loaded";
+  self->layerKernelTypes.assign(self->model->getNumLayers(), "loaded");
   return self;
+}
+
+static unsigned int layerParamIndex(const CKern& k, const std::string& name)
+{
+  for(unsigned int i = 0; i < k.getNumParams(); i++)
+    if(k.getParamName(i) == name)
+      return i;
+  throw ndlexceptions::Error("Unknown kernel parameter '" + name + "'.");
+}
+
+std::vector<std::string> PyDeepGP::layer_param_paths(unsigned int ell) const
+{
+  if(!model)
+    throw ndlexceptions::Error("DeepGP is uninitialised");
+  const CKern* k = model->layer(ell).getKern();
+  std::vector<std::string> out;
+  for(unsigned int i = 0; i < k->getNumParams(); i++)
+    out.push_back(k->getParamName(i));
+  return out;
+}
+
+double PyDeepGP::layer_kl(unsigned int ell) const
+{
+  if(!model)
+    throw ndlexceptions::Error("DeepGP is uninitialised");
+  if(ell >= model->getNumLayers())
+    throw ndlexceptions::Error("layer index out of range");
+  return model->layer(ell).klQ();
+}
+
+double PyDeepGP::get_layer_param(unsigned int ell, const std::string& path) const
+{
+  if(!model)
+    throw ndlexceptions::Error("DeepGP is uninitialised");
+  const CKern* k = model->layer(ell).getKern();
+  return k->getParam(layerParamIndex(*k, path));
+}
+
+void PyDeepGP::set_layer_param(unsigned int ell, const std::string& path, double val)
+{
+  if(!model)
+    throw ndlexceptions::Error("DeepGP is uninitialised");
+  CKern* k = model->layer(ell).getKern();
+  k->setParam(val, layerParamIndex(*k, path));
+  model->layer(ell).updateKernelMatrices();
+}
+
+double PyDeepGP::layer_input_mean_sqnorm(unsigned int ell) const
+{
+  if(!model)
+    throw ndlexceptions::Error("DeepGP is uninitialised");
+  if(ell >= model->getNumLayers())
+    throw ndlexceptions::Error("layer index out of range");
+  return model->layerInputMeanSqNorm(ell);
 }
 
 void PyDeepGP::set_drop_residual(bool val)
@@ -406,11 +919,23 @@ bool PyDeepGP::drop_residual() const
 }
 
 double PyDeepGP::jacobian_spread(unsigned int n_probe,
-                                 uint64_t probe_seed) const
+                                 uint64_t probe_seed,
+                                 bool prior) const
+{
+  return std::get<0>(jacobian_stats(n_probe, probe_seed, prior));
+}
+
+std::tuple<double, double> PyDeepGP::jacobian_stats(unsigned int n_probe,
+                                                    uint64_t probe_seed,
+                                                    bool prior) const
 {
   if(!model)
     throw ndlexceptions::Error("DeepGP is uninitialised");
-  return model->jacobianSpread(n_probe, probe_seed);
+  if(n_probe < 1)
+    throw ndlexceptions::Error("n_probe must be >= 1");
+  double spread, meanLog;
+  model->jacobianStats(n_probe, probe_seed, prior, spread, meanLog);
+  return std::make_tuple(spread, meanLog);
 }
 
 ModelDescription PyDeepGP::describe() const
@@ -434,6 +959,25 @@ ModelDescription PyDeepGP::describe() const
   for(unsigned int ell = 0; ell <= model->getNumLayers(); ++ell)
     h1 << " " << model->getHiddenDim(ell);
   d.headerLines.push_back(h1.str());
+  // CIP-003D: always show the delivered Hermite layout, so a user who never reads
+  // warnings can still see what was built.
+  for(unsigned int ell = 0; ell < model->getNumLayers(); ++ell)
+    if(model->getLayerInducingType(ell) == "hermite")
+      d.headerLines.push_back("layer " + std::to_string(ell) + " hermite layout: " +
+                              model->layer(ell).hermiteLayoutDescription());
+  // CIP-0041 B3: ARD scales are part of what was built; show every parameter of ARD layers.
+  for(unsigned int ell = 0; ell < model->getNumLayers(); ++ell)
+  {
+    const CKern* k = model->layer(ell).getKern();
+    const std::string t = k->getType();
+    if(t != "rbfard" && t != "mlpard" && t != "reluard")
+      continue;
+    std::ostringstream os;
+    os << "layer " << ell << " " << t << ":";
+    for(unsigned int i = 0; i < k->getNumParams(); ++i)
+      os << " " << k->getParamName(i) << "=" << k->getParam(i);
+    d.headerLines.push_back(os.str());
+  }
   d.hasLogLikelihood = true;
   d.logLikelihood = model->elboEstimate();
   d.optNumParams = static_cast<int>(model->getStochasticNumParams());
@@ -483,6 +1027,8 @@ double PyDeepGP::chi() const
 
 void bind_deepgp(py::module_& m)
 {
+  m.def("conv_kern_K", &conv_kern_K, py::arg("part"), py::arg("X"), py::arg("X2") = py::none(),
+        "Evaluate a convolutional kernel descriptor (gpc.kern.Conv.to_parts()[0]) on X (and X2).");
   py::class_<PyDeepGP>(
       m,
       "DeepGP",
@@ -494,7 +1040,7 @@ void bind_deepgp(py::module_& m)
                     int,
                     py::object,
                     py::object,
-                    const std::string&,
+                    py::object,
                     double,
                     double,
                     bool,
@@ -502,14 +1048,22 @@ void bind_deepgp(py::module_& m)
                     unsigned int,
                     int,
                     bool,
-                    bool>(),
+                    bool,
+                    unsigned int,
+                    double,
+                    unsigned int,
+                    unsigned int,
+                    const std::string&,
+                    unsigned int,
+                    bool,
+                    py::object>(),
            py::arg("X"),
            py::arg("Y"),
            py::arg("layers") = 2,
            py::arg("hidden") = -1,
            py::arg("num_inducing") = 10,
            py::arg("kernel") = py::str("rbf"),
-           py::arg("inducing") = "points",
+           py::arg("inducing") = py::str("points"),
            py::arg("chi") = 1.0,
            py::arg("beta") = 1.0,
            py::arg("drop_residual") = false,
@@ -517,7 +1071,15 @@ void bind_deepgp(py::module_& m)
            py::arg("num_categories") = 3,
            py::arg("verbosity") = 0,
            py::arg("learn_window_width") = false,
-           py::arg("learn_window_widths") = false)
+           py::arg("learn_window_widths") = false,
+           py::arg("num_classes") = 0,
+           py::arg("likelihood_eps") = 1e-3,
+           py::arg("likelihood_samples") = 256,
+           py::arg("likelihood_seed") = 12345,
+           py::arg("diag") = "exact",
+           py::arg("diag_samples") = 64,
+           py::arg("diag_force") = false,
+           py::arg("mlp_init") = py::str("unit"))
       .def("optimize",
            &PyDeepGP::optimize,
            py::arg("iters") = 100,
@@ -542,6 +1104,12 @@ void bind_deepgp(py::module_& m)
            "likelihood the variance includes 1/beta; other likelihoods return "
            "the latent variance. samples=0 uses the mean path; samples>=1 mixes "
            "S hidden-layer draws (CIP-0035). See predict_noiseless().")
+      .def("predict_proba",
+           &PyDeepGP::predict_proba,
+           py::arg("Xtest"),
+           py::arg("samples") = 0,
+           py::arg("seed") = 0,
+           "Class probabilities (N x K) at Xtest for a robustmax or softmax likelihood.")
       .def("predict_noiseless",
            &PyDeepGP::predict_noiseless,
            py::arg("Xtest"),
@@ -559,13 +1127,39 @@ void bind_deepgp(py::module_& m)
       .def_static("load", &PyDeepGP::load, py::arg("path"),
                   "Load a deepgp .model stream.")
       .def("set_drop_residual", &PyDeepGP::set_drop_residual, py::arg("value"))
+      .def("layer_param_paths", &PyDeepGP::layer_param_paths, py::arg("layer"),
+           "Kernel parameter paths of one layer (as accepted by set_layer_param).")
+      .def("get_layer_param", &PyDeepGP::get_layer_param, py::arg("layer"), py::arg("path"))
+      .def("layer_kl", &PyDeepGP::layer_kl, py::arg("layer"),
+           "KL(q(v) || N(0, I)) summed over the layer outputs (nats).")
+      .def("set_layer_param", &PyDeepGP::set_layer_param, py::arg("layer"), py::arg("path"),
+           py::arg("value"), "Set one kernel parameter of one layer (before optimisation).")
+      .def("layer_input_mean_sqnorm", &PyDeepGP::layer_input_mean_sqnorm, py::arg("layer"),
+           "Mean over the data of the squared norm of layer's input (mean-path).")
       .def_property_readonly("drop_residual", &PyDeepGP::drop_residual)
       .def("jacobian_spread",
            &PyDeepGP::jacobian_spread,
            py::arg("n_probe") = 32,
            py::arg("probe_seed") = 0,
-           "Median prior Jacobian log-singular-value spread (V7).")
+           py::arg("prior") = true,
+           "Median Jacobian log-singular-value spread (V7). prior=True draws the whitened "
+           "variables from N(0, I) per layer; prior=False evaluates at the variational mean.")
+      .def("jacobian_stats",
+           &PyDeepGP::jacobian_stats,
+           py::arg("n_probe") = 32,
+           py::arg("probe_seed") = 0,
+           py::arg("prior") = true,
+           "(median spread, median mean log singular value) of the input-output Jacobian.")
+      .def("conv_filters", &PyDeepGP::conv_filters,
+           "Inducing patches of the convolutional first layer as an (M, h, w, C) array.")
+      .def("conv_locations", &PyDeepGP::conv_locations,
+           "Inducing locations (M, 2) in [0,1]^2 of a translation-insensitive convolutional first layer.")
+      .def("conv_patch_weights", &PyDeepGP::conv_patch_weights,
+           "Patch weights w_p of the convolutional first layer (length P, row-major positions).")
       .def("describe", &PyDeepGP::describe)
+      .def("hermite_warnings",
+           [](const PyDeepGP& self) { return self.hermite_warnings(); },
+           "W1-W4 (CIP-003D) as strings for Hermite layers; empty otherwise.")
       .def("__str__", &PyDeepGP::to_string)
       .def("__repr__", &PyDeepGP::to_string)
       .def_property_readonly("n", &PyDeepGP::n)
@@ -575,6 +1169,10 @@ void bind_deepgp(py::module_& m)
       .def_property_readonly("hidden_dim", &PyDeepGP::hidden_dim)
       .def_property_readonly("kernel_type", &PyDeepGP::kernel_type)
       .def_property_readonly("inducing_type", &PyDeepGP::inducing_type)
+      .def_property_readonly("layer_kernel_types", &PyDeepGP::layer_kernel_types,
+                             "Kernel type of each layer.")
+      .def_property_readonly("layer_inducing_types", &PyDeepGP::layer_inducing_types,
+                             "Inducing family of each layer.")
       .def_property_readonly("likelihood_type", &PyDeepGP::likelihood_type)
       .def_property_readonly("chi", &PyDeepGP::chi)
       .def_property_readonly("approx", &PyDeepGP::approx);

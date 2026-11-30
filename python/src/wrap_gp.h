@@ -137,7 +137,7 @@ public:
       py::array_t<double, py::array::c_style | py::array::forcecast> Y,
       py::array_t<double, py::array::c_style | py::array::forcecast> Z,
       const std::string& approx = "dtcvar",
-      bool inducing_fixed = false,
+      py::object inducing_fixed = py::none(),
       int verbosity = 0,
       py::object kernel = py::str("rbf"),
       const std::string& inducing = "points",
@@ -145,7 +145,13 @@ public:
       unsigned int arccos_order = 0,
       bool learn_window_width = false,
       bool learn_window_widths = false,
-      const std::string& sparse_linalg = "lq");
+      const std::string& sparse_linalg = "lq",
+      bool odd_parity = false);
+
+  std::vector<std::string> hermite_warnings() const
+  {
+    return model ? model->hermiteWarnings() : std::vector<std::string>();
+  }
 
   void set_by_path(const std::string& path, double val);
   double get_by_path(const std::string& path) const;
@@ -179,9 +185,14 @@ public:
   bool inducing_fixed() const { return inducingFixed; }
   bool learn_window_width() const { return learnWindowWidth && !learnWindowWidths; }
   bool learn_window_widths() const { return learnWindowWidths; }
+  bool odd_parity() const { return oddParity; }
   double window_width() const;
   py::array_t<double> window_widths() const;
   py::array_t<double> inducing_inputs() const;
+  py::array_t<double> inducing_windows() const;
+  py::dict redundancy_report(unsigned int top_n = 5,
+                             double overlap_thresh = 0.98,
+                             double cond_thresh = 1e5) const;
 
 private:
   CMatrix X;
@@ -194,6 +205,7 @@ private:
   bool inducingFixed;
   bool learnWindowWidth;
   bool learnWindowWidths;
+  bool oddParity;
   std::unique_ptr<CCmpndKern> kern;
   std::unique_ptr<CGaussianNoise> noise;
   std::unique_ptr<CGp> model;

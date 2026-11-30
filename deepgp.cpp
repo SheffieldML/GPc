@@ -115,6 +115,23 @@ CKern* makeLayerKern(const string& type, unsigned int din,
       mlp->setParam(variance, 2);
     k = mlp;
   }
+  else if(type == "relu")
+  {
+    // CIP-0043: same three parameters as mlp (variance is parameter 2).
+    CReluKern* relu = new CReluKern(din);
+    relu->setInitParam();
+    if(variance > 0.0 && relu->getNumParams() >= 3)
+      relu->setParam(variance, 2);
+    k = relu;
+  }
+  else if(type == "reluard")
+  {
+    CReluardKern* relu = new CReluardKern(din);
+    relu->setInitParam();
+    if(variance > 0.0 && relu->getNumParams() >= 3)
+      relu->setParam(variance, 2);
+    k = relu;
+  }
   else if(type == "lin" || type == "linear")
   {
     CLinKern* lin = new CLinKern(din);
@@ -125,7 +142,7 @@ CKern* makeLayerKern(const string& type, unsigned int din,
   }
   else
     throw ndlexceptions::Error(
-      "Unknown kernel for deepgp: " + type + ". Use rbf, mlp, lin.");
+      "Unknown kernel for deepgp: " + type + ". Use rbf, mlp, relu, reluard, lin.");
   return k;
 }
 
@@ -197,6 +214,10 @@ void CCldeepgp::learn()
   double beta = 1.0;
   bool dropResidual = false;
   string kernelType = "rbf";
+  string likelihoodType = "gaussian";
+  int numClasses = 0;
+  double robustMaxEps = 1e-3;
+  int softmaxSamples = 256;
   string modelFileName = "deepgp_model";
 
   while(isFlags())
@@ -271,6 +292,26 @@ void CCldeepgp::learn()
         incrementArgument();
         adamLr = getDoubleFromCurrentArgument();
       }
+      else if(isCurrentArg("--likelihood", "--likelihood"))
+      {
+        incrementArgument();
+        likelihoodType = getCurrentArgument();
+      }
+      else if(isCurrentArg("--num-classes", "--num-classes"))
+      {
+        incrementArgument();
+        numClasses = getIntFromCurrentArgument();
+      }
+      else if(isCurrentArg("--robustmax-eps", "--robustmax-eps"))
+      {
+        incrementArgument();
+        robustMaxEps = getDoubleFromCurrentArgument();
+      }
+      else if(isCurrentArg("--softmax-samples", "--softmax-samples"))
+      {
+        incrementArgument();
+        softmaxSamples = getIntFromCurrentArgument();
+      }
       else if(isCurrentArg("-k", "--kernel"))
       {
         incrementArgument();
@@ -307,8 +348,8 @@ void CCldeepgp::learn()
 
   if(numLayers < 1)
     exitError("-L must be >= 1.");
-  if(inducingType != "points" && inducingType != "weightspace")
-    exitError("--inducing must be points or weightspace.");
+  if(inducingType != "points" && inducingType != "weightspace" && inducingType != "hermite")
+    exitError("--inducing must be points, weightspace or hermite.");
   if(numSamples < 1)
     exitError("--samples must be positive.");
   if(!(chi > 0.0) || !(beta > 0.0))
@@ -316,10 +357,35 @@ void CCldeepgp::learn()
   if(getFileFormat() != 0)
     exitError("deepgp currently writes only the native text .model format (-f 0).");
 
+  const bool multiclass = (likelihoodType == "robustmax" || likelihoodType == "softmax");
+  if(!multiclass && likelihoodType != "gaussian")
+    exitError("--likelihood must be gaussian, robustmax or softmax.");
+  if(multiclass)
+  {
+    if(numClasses < 0 || numClasses == 1)
+      exitError("--num-classes must be at least 2 (or 0 to infer from the labels).");
+    if(!(robustMaxEps > 0.0 && robustMaxEps < 1.0))
+      exitError("--robustmax-eps must be in (0, 1).");
+    if(softmaxSamples < 2)
+      exitError("--softmax-samples must be at least 2.");
+  }
+
   CMatrix X;
   CMatrix y;
   readData(X, y, trainDataFileName);
-  if(centreData)
+  if(multiclass)
+  {
+    // Integer labels (or an existing one-hot block) become N x K one-hot here, at the boundary.
+    try
+    {
+      y = ndlnoise::oneHotLabels(y, (unsigned int)numClasses);
+    }
+    catch(ndlexceptions::Error& e)
+    {
+      exitError(e.getMessage());
+    }
+  }
+  else if(centreData)
     centreColumns(y);
 
   const unsigned int Din = X.getCols();
@@ -365,6 +431,16 @@ void CCldeepgp::learn()
   }
 
   ndlutil::init_genrand((unsigned long)getSeed());
+  // CIP-0043: capability queries instead of kernel-name comparisons.
+  for(unsigned int ell = 0; ell < (unsigned int)numLayers; ell++)
+  {
+    if(inducingType == "weightspace" && !kerns[ell]->supportsRidgeWindows())
+      exitError("--inducing weightspace needs a ridge-capable kernel (mlp, relu, reluard), not " +
+                kernelType + ".");
+    if(inducingType == "hermite" && !kerns[ell]->supportsHermiteWindows())
+      exitError("--inducing hermite needs a Hermite-capable kernel (mlp, relu, reluard), not " +
+                kernelType + ".");
+  }
   CDeepGp model(X, y, kerns, dims, Mvec, beta, chi, getVerbosity());
   for(unsigned int ell = 0; ell < (unsigned int)numLayers; ell++)
   {
@@ -373,6 +449,15 @@ void CCldeepgp::learn()
   }
   if(dropResidual)
     model.setDropResidual(true);
+  if(multiclass)
+  {
+    if(likelihoodType == "robustmax")
+      model.adoptLikelihood(unique_ptr<CNoise>(
+          new CRobustMaxNoise(&y, Dout, robustMaxEps)));
+    else
+      model.adoptLikelihood(unique_ptr<CNoise>(
+          new CSoftmaxNoise(&y, Dout, (unsigned int)softmaxSamples, (unsigned int)getSeed())));
+  }
   model.setNumSamples((unsigned int)numSamples);
   model.setNatGradGamma(natGradGamma);
   model.setSeed((uint64_t)getSeed());
@@ -477,7 +562,7 @@ void CCldeepgp::helpInfo()
   cout << "  --hidden D      hidden width for intermediate dims (default Din)"
        << endl;
   cout << "  -M M|M1,M2,...  inducing count per layer (default 10)" << endl;
-  cout << "  --inducing T    points | weightspace (default points)" << endl;
+  cout << "  --inducing T    points | weightspace | hermite (default points)" << endl;
   cout << "  --residual on|off  Nyström residual; off = finite-network bound"
        << endl;
   cout << "  --batch B       minibatch size (default N)" << endl;
@@ -486,8 +571,13 @@ void CCldeepgp::helpInfo()
   cout << "  --beta b        observation precision init (default 1)" << endl;
   cout << "  --natgrad-gamma final-layer CVI step in [0,1] (default 0)" << endl;
   cout << "  --adam-lr a     Adam learning rate (default 1e-2)" << endl;
-  cout << "  -k TYPE         rbf | mlp | lin (default rbf)" << endl;
-  cout << "  -C bool         centre outputs (default true)" << endl;
+  cout << "  -k TYPE         rbf | mlp | relu | reluard | lin (default rbf)" << endl;
+  cout << "  --likelihood L  gaussian | robustmax | softmax (default gaussian); the" << endl;
+  cout << "                  multi-class likelihoods take integer labels 0..K-1 (or one-hot)" << endl;
+  cout << "  --num-classes K number of classes (default: max label + 1)" << endl;
+  cout << "  --robustmax-eps e  robust-max label noise (default 1e-3)" << endl;
+  cout << "  --softmax-samples S  fixed Monte Carlo draws for softmax (default 256)" << endl;
+  cout << "  -C bool         centre outputs (default true; ignored for multi-class)" << endl;
   cout << "  -# iters        Adam iterations (default 100)" << endl;
   cout << endl;
   cout << "Stream type is deepgp. See docs/tutorials/deepgp.md." << endl;

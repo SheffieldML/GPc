@@ -338,6 +338,39 @@ class MLP(_Atomic):
         )
 
 
+class ReLU(_Atomic):
+    """ReLU covariance (CIP-0043): the Cho-Saul arc-cosine kernel of order 1 in the MLP parameterisation.
+
+    The parameters are those of :class:`MLP` (``variance``, ``weight_variance``,
+    ``bias_variance``, optional ARD input scales). ``ReLU(d)`` with all three
+    variances 1 equals ``0.5 * ArcCosine(d, order=1)`` on the augmented input.
+    The weight scale is absorbed by ``variance`` (a flat direction of the
+    parameterisation), so there is no ``mlp_init='scaled'`` analogue.
+    """
+
+    _type = "relu"
+    _ard_type = "reluard"
+
+    def __init__(
+        self,
+        input_dim: int,
+        variance: float = 1.0,
+        weight_variance: float = 1.0,
+        bias_variance: float = 1.0,
+        ARD: bool = False,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        """Create a ReLU kernel descriptor (``relu.*`` paths)."""
+        super().__init__(
+            input_dim,
+            ARD=ARD,
+            variance=variance,
+            weight_variance=weight_variance,
+            bias_variance=bias_variance,
+            active_dims=active_dims,
+        )
+
+
 class ArcCosine(_Atomic):
     """Cho–Saul arc-cosine kernel (order 0 or 1)."""
 
@@ -722,15 +755,290 @@ class IndexWhite(Kern):
         return f"IndexWhite({self.input_dim}, output_dim={self.output_dim}{dims})"
 
 
+class Sim(Kern):
+    """First-order latent force covariance function (SIM / GPy ``EQ_ODE1``).
+
+    Each output ``d`` obeys ``dy_d/dt = sum_q W[d,q] u_q(t - delay[d]) - decay[d] y_d(t)``
+    with zero initial conditions, driven by independent squared-exponential latent forces
+    ``u_q`` with lengthscales ``lengthscale[q]``. Input must have 2 columns: ``[time, index]``,
+    with ``0 <= index < output_dim`` for observed outputs and ``output_dim <= index < output_dim + rank``
+    for latent forces.
+    """
+
+    def __init__(
+        self,
+        input_dim: int = 2,
+        output_dim: int = 1,
+        rank: int = 1,
+        *,
+        lengthscale: Sequence[float] | None = None,
+        decay: Sequence[float] | None = None,
+        W: Sequence[Sequence[float]] | None = None,
+        delay: Sequence[float] | None = None,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        """Create a first-order latent force (SIM / EQ_ODE1) descriptor."""
+        if int(input_dim) != 2:
+            raise ValueError("Sim requires input_dim == 2 (time + index)")
+        if int(output_dim) < 1:
+            raise ValueError("output_dim must be >= 1")
+        if int(rank) < 1:
+            raise ValueError("rank must be >= 1")
+        self.input_dim = 2
+        self.output_dim = int(output_dim)
+        self.rank = int(rank)
+        self.lengthscale = [float(v) for v in lengthscale] if lengthscale is not None else None
+        self.decay = [float(v) for v in decay] if decay is not None else None
+        self.W = [[float(v) for v in row] for row in W] if W is not None else None
+        self.delay = [float(v) for v in delay] if delay is not None else None
+        self.active_dims = [int(d) for d in active_dims] if active_dims is not None else None
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part: dict[str, Any] = {
+            "type": "sim",
+            "input_dim": self.input_dim,
+            "output_dim": self.output_dim,
+            "rank": self.rank,
+        }
+        if self.lengthscale is not None:
+            part["lengthscale"] = list(self.lengthscale)
+        if self.decay is not None:
+            part["decay"] = list(self.decay)
+        if self.W is not None:
+            part["W"] = [list(r) for r in self.W]
+        if self.delay is not None:
+            part["delay"] = list(self.delay)
+        if self.active_dims is not None:
+            part["active_dims"] = list(self.active_dims)
+        return [part]
+
+    def __repr__(self) -> str:
+        dims = f", active_dims={self.active_dims!r}" if self.active_dims is not None else ""
+        return f"Sim(output_dim={self.output_dim}, rank={self.rank}{dims})"
+
+
+EQ_ODE1 = Sim
+
+
+class Lfm(Kern):
+    """Second-order latent force covariance function (LFM / GPy ``EQ_ODE2``).
+
+    Each output ``d`` obeys ``y_d'' + C[d] y_d' + B[d] y_d = sum_q W[d,q] u_q(t)``
+    with zero initial conditions, covering underdamped, critically damped, and overdamped
+    regimes continuously across ``C^2 = 4 B``. Input must have 2 columns: ``[time, index]``.
+    """
+
+    def __init__(
+        self,
+        input_dim: int = 2,
+        output_dim: int = 1,
+        rank: int = 1,
+        *,
+        lengthscale: Sequence[float] | None = None,
+        C: Sequence[float] | None = None,
+        B: Sequence[float] | None = None,
+        W: Sequence[Sequence[float]] | None = None,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        """Create a second-order latent force (LFM / EQ_ODE2) descriptor."""
+        if int(input_dim) != 2:
+            raise ValueError("Lfm requires input_dim == 2 (time + index)")
+        if int(output_dim) < 1:
+            raise ValueError("output_dim must be >= 1")
+        if int(rank) < 1:
+            raise ValueError("rank must be >= 1")
+        self.input_dim = 2
+        self.output_dim = int(output_dim)
+        self.rank = int(rank)
+        self.lengthscale = [float(v) for v in lengthscale] if lengthscale is not None else None
+        self.C = [float(v) for v in C] if C is not None else None
+        self.B = [float(v) for v in B] if B is not None else None
+        self.W = [[float(v) for v in row] for row in W] if W is not None else None
+        self.active_dims = [int(d) for d in active_dims] if active_dims is not None else None
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        part: dict[str, Any] = {
+            "type": "lfm",
+            "input_dim": self.input_dim,
+            "output_dim": self.output_dim,
+            "rank": self.rank,
+        }
+        if self.lengthscale is not None:
+            part["lengthscale"] = list(self.lengthscale)
+        if self.C is not None:
+            part["C"] = list(self.C)
+        if self.B is not None:
+            part["B"] = list(self.B)
+        if self.W is not None:
+            part["W"] = [list(r) for r in self.W]
+        if self.active_dims is not None:
+            part["active_dims"] = list(self.active_dims)
+        return [part]
+
+    def __repr__(self) -> str:
+        dims = f", active_dims={self.active_dims!r}" if self.active_dims is not None else ""
+        return f"Lfm(output_dim={self.output_dim}, rank={self.rank}{dims})"
+
+
+EQ_ODE2 = Lfm
+
+
+class Conv(Kern):
+    """Convolutional covariance on flattened images (CIP-0040, ``CConvKern``).
+
+    ``k(x, x') = sum_{p,p'} w_p w_{p'} k_g(x[p], x'[p'])`` where ``x[p]`` is the
+    ``p``-th patch and ``k_g`` is the patch kernel ``base``. Images are flattened
+    row-major with the channel fastest (``H x W x C``); patches are the valid
+    windows at ``stride``, flattened in the same ``(h, w, C)`` order.
+
+    Parameters
+    ----------
+    base :
+        Patch kernel: :class:`RBF`, :class:`MLP` or :class:`Linear` with
+        ``input_dim == patch_h * patch_w * C``.
+    image_shape :
+        ``(H, W, C)``.
+    patch_shape :
+        ``(h, w)``.
+    stride :
+        Patch stride (default 1).
+    weights :
+        ``'learned'`` (one weight per patch position), ``'tied'`` (one shared
+        weight) or ``'fixed'`` (``w = 1 / P``, no parameters).
+    location :
+        If given, the translation-insensitive kernel of Dutordoir et al. (2020):
+        ``k(x, x') = sum_{p,p'} k_g(x[p], x'[p']) k_loc(l_p, l_p')`` with ``k_loc``
+        a squared-exponential kernel (initial lengthscale ``location``, learned on
+        the log scale) over patch locations scaled to ``[0, 1]^2``. It replaces
+        the patch weights (``weights`` must be left at ``'learned'`` or ``'fixed'``;
+        no weights are used) and needs ``inducing='patches'``, whose inducing
+        variables are then (patch, location) pairs.
+
+    Use it as ``DeepGP(X, Y, kernel=[Conv(...), 'rbf'], inducing='patches')``;
+    the model's inducing variables are then patches, and
+    ``model.inducing_filters()`` returns them as images. It is not accepted by
+    the ``CGp``-based models (``SparseGPRegression`` and friends): use
+    ``DeepGP(layers=1)``, with ``likelihood='probit'`` for classification.
+    """
+
+    def __init__(
+        self,
+        base: Kern,
+        image_shape: Sequence[int],
+        patch_shape: Sequence[int],
+        stride: int = 1,
+        weights: str = "learned",
+        location: float | None = None,
+    ) -> None:
+        """Create a convolutional kernel descriptor."""
+        if not isinstance(base, _Atomic):
+            raise TypeError("Conv base must be an atomic kernel (RBF, MLP or Linear)")
+        if base.active_dims is not None:
+            raise ValueError("Conv base must not use active_dims")
+        if base._type not in ("rbf", "mlp", "lin", "linear"):
+            raise ValueError(
+                f"Conv base must be RBF, MLP or Linear (got {type(base).__name__})"
+            )
+        shape = [int(v) for v in image_shape]
+        pshape = [int(v) for v in patch_shape]
+        if len(shape) != 3 or len(pshape) != 2:
+            raise ValueError("image_shape must be (H, W, C) and patch_shape (h, w)")
+        if min(shape + pshape) < 1 or int(stride) < 1:
+            raise ValueError("image_shape, patch_shape and stride must be positive")
+        if pshape[0] > shape[0] or pshape[1] > shape[1]:
+            raise ValueError("patch_shape must fit inside image_shape")
+        if weights not in ("learned", "tied", "fixed"):
+            raise ValueError("weights must be 'learned', 'tied' or 'fixed'")
+        if location is not None:
+            if not float(location) > 0.0:
+                raise ValueError("location lengthscale must be positive")
+            if weights == "tied":
+                raise ValueError("location replaces the patch weights; use weights='fixed'")
+            weights = "fixed"
+            location = float(location)
+        q = pshape[0] * pshape[1] * shape[2]
+        if base.input_dim != q:
+            raise ValueError(
+                f"base.input_dim is {base.input_dim} but a patch has "
+                f"h*w*C = {q} entries"
+            )
+        self.base = base
+        self.image_shape = tuple(shape)
+        self.patch_shape = tuple(pshape)
+        self.stride = int(stride)
+        self.weights = weights
+        self.location = location
+        self.input_dim = shape[0] * shape[1] * shape[2]
+
+    @property
+    def num_patches(self) -> int:
+        """Number of patch positions ``P``."""
+        H, W, _ = self.image_shape
+        h, w = self.patch_shape
+        return ((H - h) // self.stride + 1) * ((W - w) // self.stride + 1)
+
+    def to_parts(self) -> list[dict[str, Any]]:
+        """One ``conv`` part (consumed by ``DeepGP`` and ``Conv.K``)."""
+        part: dict[str, Any] = {
+            "type": "conv",
+            "input_dim": self.input_dim,
+            "image_shape": list(self.image_shape),
+            "patch_shape": list(self.patch_shape),
+            "stride": self.stride,
+            "weights": self.weights,
+            "patch": self.base.to_parts()[0],
+        }
+        if self.location is not None:
+            part["location_lengthscale"] = self.location
+        return [part]
+
+    def K(self, X: Any, X2: Any | None = None) -> Any:
+        """Evaluate the convolutional covariance ``K(X)`` or ``K(X, X2)``."""
+        import numpy as np
+
+        from ._gpc import conv_kern_K
+
+        Xa = np.ascontiguousarray(X, dtype=float)
+        X2a = None if X2 is None else np.ascontiguousarray(X2, dtype=float)
+        return conv_kern_K(self.to_parts()[0], Xa, X2a)
+
+    def __repr__(self) -> str:
+        return (
+            f"Conv({self.base!r}, image_shape={self.image_shape}, "
+            f"patch_shape={self.patch_shape}, stride={self.stride}, "
+            f"weights={self.weights!r}, location={self.location!r})"
+        )
+
+
 def normalize_kernel_arg(kernel: object) -> str | list[dict[str, Any]]:
     """Return a string name or a parts list for the C++ constructor."""
     if isinstance(kernel, str):
         return kernel
+    if isinstance(kernel, Conv) or (
+        isinstance(kernel, Sequence)
+        and not isinstance(kernel, (str, bytes))
+        and any(isinstance(p, dict) and p.get("type") == "conv" for p in kernel)
+    ):
+        raise NotImplementedError(
+            "Conv kernels are supported by DeepGP only (use DeepGP(layers=1, "
+            "kernel=Conv(...), inducing='patches'); add likelihood='probit' for "
+            "classification)"
+        )
     if isinstance(kernel, Kern):
         return kernel.to_parts()
     if isinstance(kernel, Sequence) and not isinstance(kernel, (str, bytes)):
-        # Already a parts list of dicts
-        return list(kernel)  # type: ignore[arg-type]
+        items = list(kernel)
+        if any(isinstance(p, Kern) for p in items):
+            raise TypeError(
+                "Pass compound kernels using '+' or '*' (e.g. k1 + k2), "
+                "not a list of gpc.kern.Kern objects"
+            )
+        if not all(isinstance(p, dict) for p in items):
+            raise TypeError(
+                "A kernel parts list must contain dicts; "
+                "use gpc.kern objects combined with '+' or '*'"
+            )
+        return items  # type: ignore[return-value]
     raise TypeError(
         "kernel must be a string name, a gpc.kern.Kern, or a parts list; "
         f"got {type(kernel)!r}"
@@ -739,6 +1047,7 @@ def normalize_kernel_arg(kernel: object) -> str | list[dict[str, Any]]:
 
 __all__ = [
     "Kern",
+    "Conv",
     "Add",
     "Prod",
     "RBF",
@@ -747,6 +1056,7 @@ __all__ = [
     "White",
     "Bias",
     "MLP",
+    "ReLU",
     "ArcCosine",
     "Matern32",
     "Mat32",
@@ -764,5 +1074,9 @@ __all__ = [
     "ExpQuadCosine",
     "Coregionalize",
     "IndexWhite",
+    "Sim",
+    "EQ_ODE1",
+    "Lfm",
+    "EQ_ODE2",
     "normalize_kernel_arg",
 ]

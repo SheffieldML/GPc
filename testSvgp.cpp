@@ -282,12 +282,277 @@ static void runCase(bool withWhite)
   }
 }
 
+// CIP-003F A1 / A4: routed O(B) paths and BLAS-3 data-term gradients must equal
+// the original element-loop / full-data paths (setLegacyPaths) to round-off.
+static double maxAbs(const CMatrix& A)
+{
+  double m = 0.0;
+  for(unsigned int i = 0; i < A.getRows(); i++)
+    for(unsigned int j = 0; j < A.getCols(); j++)
+      m = max(m, fabs(A.getVal(i, j)));
+  return m;
+}
+
+static void routedEquivalenceCase(const string& inducingType)
+{
+  const string tag = " [routed/BLAS-3 vs legacy, " + inducingType + "]";
+  const double tol = 1e-10;
+  const unsigned int N = 60, M = 7, q = 3;
+  const double beta = 5.0;
+  mt19937 rng(321);
+  normal_distribution<double> nd(0.0, 1.0);
+  CMatrix X(N, q), y(N, 2), Z(M, q);
+  for(unsigned int i = 0; i < N; i++)
+    {
+      for(unsigned int d = 0; d < q; d++)
+        X.setVal(nd(rng), i, d);
+      y.setVal(tanh(X.getVal(i, 0)) + 0.1 * nd(rng), i, 0);
+      y.setVal(sin(X.getVal(i, 1)) + 0.1 * nd(rng), i, 1);
+    }
+  for(unsigned int k = 0; k < M; k++)
+    for(unsigned int d = 0; d < q; d++)
+      Z.setVal(0.7 * nd(rng), k, d);
+  const bool ws = (inducingType == "weightspace");
+  CRbfKern rbf(X);
+  CMlpKern mlp(X);
+  for(unsigned int i = 0; i < 3; i++)
+    mlp.setParam(0.5, i);
+  CKern* kern = ws ? static_cast<CKern*>(&mlp) : static_cast<CKern*>(&rbf);
+  CSvgp sv(kern, &X, &y, Z, beta, 0);
+  if(ws)
+    sv.setInducingType("weightspace");
+  sv.naturalGradientStep(0.7);  // non-trivial q
+  sv.setQParamMode(CSvgp::QModeCholesky);
+
+  // Batches: small (routed), half (4B >= N, full-data path), shuffled full.
+  vector<vector<unsigned int> > batches(3);
+  for(unsigned int k = 0; k < 8; k++)
+    batches[0].push_back((7 * k + 3) % N);
+  for(unsigned int k = 0; k < N / 2; k++)
+    batches[1].push_back((11 * k + 1) % N);
+  for(unsigned int k = 0; k < N; k++)
+    batches[2].push_back((k * 7) % N);  // gcd(7, 60) = 1: a permutation
+  for(unsigned int b = 0; b < batches.size(); b++)
+    {
+      const vector<unsigned int>& batch = batches[b];
+      const string bt = tag + " batch " + to_string(b);
+      CMatrix gK1, gZ1, gK0, gZ0, gQ1, gQ0;
+      double gB1 = 0.0, gB0 = 0.0;
+      sv.setLegacyPaths(false);
+      const double e1 = sv.elboGrad(gK1, gZ1, gB1, batch, 0);
+      sv.qParamsGrad(gQ1, batch);
+      sv.setLegacyPaths(true);
+      const double e0 = sv.elboGrad(gK0, gZ0, gB0, batch, 0);
+      sv.qParamsGrad(gQ0, batch);
+      sv.setLegacyPaths(false);
+      expect(fabs(e1 - e0) < tol * max(1.0, fabs(e0)), "elboGrad value" + bt);
+      expect(maxAbsDiff(gK1, gK0) < tol * (1.0 + maxAbs(gK0)), "gKern" + bt);
+      expect(maxAbsDiff(gZ1, gZ0) < tol * (1.0 + maxAbs(gZ0)), "gZ" + bt);
+      expect(fabs(gB1 - gB0) < tol * (1.0 + fabs(gB0)), "gBeta" + bt);
+      expect(maxAbsDiff(gQ1, gQ0) < tol * (1.0 + maxAbs(gQ0)), "q-gradients" + bt);
+    }
+
+  // Explicit-input path with input gradients (A4 site adjoint).
+  {
+    const vector<unsigned int>& batch = batches[0];
+    CMatrix XB(batch.size(), q);
+    for(unsigned int k = 0; k < batch.size(); k++)
+      for(unsigned int d = 0; d < q; d++)
+        XB.setVal(X.getVal(batch[k], d), k, d);
+    const double c = (double)N / (double)batch.size();
+    CMatrix gK1, gZ1, gX1, gK0, gZ0, gX0;
+    double gB1 = 0.0, gB0 = 0.0;
+    sv.setLegacyPaths(false);
+    sv.elboGradAt(gK1, gZ1, gB1, &gX1, XB, batch, c);
+    sv.setLegacyPaths(true);
+    sv.elboGradAt(gK0, gZ0, gB0, &gX0, XB, batch, c);
+    sv.setLegacyPaths(false);
+    expect(maxAbsDiff(gK1, gK0) < tol * (1.0 + maxAbs(gK0)), "elboGradAt gKern" + tag);
+    expect(maxAbsDiff(gZ1, gZ0) < tol * (1.0 + maxAbs(gZ0)), "elboGradAt gZ" + tag);
+    expect(maxAbsDiff(gX1, gX0) < tol * (1.0 + maxAbs(gX0)), "elboGradAt gX" + tag);
+  }
+
+  // Natural-gradient step on a small batch leaves the same q either way.
+  {
+    CSvgp a(kern, &X, &y, Z, beta, 0), b(kern, &X, &y, Z, beta, 0);
+    if(ws)
+      {
+        a.setInducingType("weightspace");
+        b.setInducingType("weightspace");
+      }
+    b.setLegacyPaths(true);
+    a.naturalGradientStep(0.5, batches[0]);
+    b.naturalGradientStep(0.5, batches[0]);
+    expect(maxAbsDiff(a.getQMean(), b.getQMean()) < tol, "natural-gradient mean" + tag);
+    expect(maxAbsDiff(a.getQCov(0), b.getQCov(0)) < tol, "natural-gradient cov" + tag);
+  }
+
+  // Step cost must not touch full-data matrices for a small batch.
+  {
+    CSvgp lz(kern, &X, &y, Z, beta, 0);
+    if(ws)
+      lz.setInducingType("weightspace");
+    lz.updateKernelMatrices();
+    CMatrix gK, gZ;
+    double gB = 0.0;
+    lz.elboGrad(gK, gZ, gB, batches[0], 0);
+    expect(!lz.fullDataBuilt(), "small-batch elboGrad leaves full data unbuilt" + tag);
+  }
+}
+
+// Lazy vs eager full-data matrices must give identical results.
+static void lazyEquivalenceCase(const string& inducingType)
+{
+  const string tag = " [lazy vs eager, " + inducingType + "]";
+  const double tol = 1e-10;
+  const unsigned int N = 40, M = 8, q = 2;
+  const double beta = 7.0;
+  mt19937 rng(123);
+  normal_distribution<double> nd(0.0, 1.0);
+  CMatrix X(N, q), y(N, 2), Z(M, q);
+  for(unsigned int i = 0; i < N; i++)
+    {
+      for(unsigned int d = 0; d < q; d++)
+        X.setVal(nd(rng), i, d);
+      y.setVal(tanh(X.getVal(i, 0)) + 0.1 * nd(rng), i, 0);
+      y.setVal(sin(X.getVal(i, 1)) + 0.1 * nd(rng), i, 1);
+    }
+  for(unsigned int k = 0; k < M; k++)
+    for(unsigned int d = 0; d < q; d++)
+      Z.setVal(0.7 * nd(rng), k, d);
+
+  CRbfKern kernE(X), kernL(X);
+  CMlpKern mlpE(X), mlpL(X);
+  for(unsigned int i = 0; i < 3; i++)
+    {
+      mlpE.setParam(1.0, i);
+      mlpL.setParam(1.0, i);
+    }
+  const bool ws = (inducingType == "weightspace");
+  CKern* ke = ws ? static_cast<CKern*>(&mlpE) : static_cast<CKern*>(&kernE);
+  CKern* kl = ws ? static_cast<CKern*>(&mlpL) : static_cast<CKern*>(&kernL);
+
+  CSvgp eager(ke, &X, &y, Z, beta, 0);
+  CSvgp lazy(kl, &X, &y, Z, beta, 0);
+  if(ws)
+    {
+      eager.setInducingType("weightspace");
+      lazy.setInducingType("weightspace");
+    }
+  lazy.setLazyFullData(true);
+  lazy.updateKernelMatrices();
+  expect(lazy.isLazyFullData() && !lazy.fullDataBuilt(),
+         "lazy: full-data matrices not built after update" + tag);
+
+  // Explicit-input API must not trigger the full-data build.
+  vector<unsigned int> rows;
+  for(unsigned int k = 0; k < 6; k++)
+    rows.push_back(3 * k);
+  CMatrix XB(rows.size(), q);
+  for(unsigned int k = 0; k < rows.size(); k++)
+    for(unsigned int d = 0; d < q; d++)
+      XB.setVal(X.getVal(rows[k], d), k, d);
+  const double cB = (double)N / (double)rows.size();
+  {
+    CMatrix gKe, gZe, gKl, gZl;
+    double gBe = 0.0, gBl = 0.0;
+    const double Ee = eager.elboGradAt(gKe, gZe, gBe, 0, XB, rows, cB);
+    const double El = lazy.elboGradAt(gKl, gZl, gBl, 0, XB, rows, cB);
+    CMatrix me, ve, ml, vl;
+    eager.marginalsAt(XB, me, ve);
+    lazy.marginalsAt(XB, ml, vl);
+    expect(!lazy.fullDataBuilt(), "lazy: *At API leaves full data unbuilt" + tag);
+    expect(fabs(Ee - El) < tol && maxAbsDiff(gKe, gKl) < tol &&
+               maxAbsDiff(gZe, gZl) < tol && fabs(gBe - gBl) < tol,
+           "elboGradAt equal (obj, kern, Z, beta)" + tag);
+    expect(maxAbsDiff(me, ml) < tol && maxAbsDiff(ve, vl) < tol,
+           "marginalsAt equal" + tag);
+    eager.naturalGradientStepAt(0.3, XB, rows, cB);
+    lazy.naturalGradientStepAt(0.3, XB, rows, cB);
+    expect(!lazy.fullDataBuilt(), "lazy: naturalGradientStepAt leaves full data unbuilt" + tag);
+  }
+
+  // Full-data API: builds on demand and agrees, for full and partial batches.
+  vector<unsigned int> full(N);
+  for(unsigned int i = 0; i < N; i++)
+    full[i] = i;
+  vector<unsigned int> big, small;
+  for(unsigned int i = 0; i < N; i += 2)
+    big.push_back(i);       // B*4 >= N: uses gather-from-A path
+  small = vector<unsigned int>(rows.begin(), rows.begin() + 4);  // small-batch path
+  const vector<unsigned int>* batches[3] = {&full, &big, &small};
+  const char* names[3] = {"full", "half", "small"};
+  for(int b = 0; b < 3; b++)
+    {
+      const string bt = string(" (") + names[b] + " batch)" + tag;
+      eager.naturalGradientStep(0.2, *batches[b]);
+      lazy.naturalGradientStep(0.2, *batches[b]);
+      expect(maxAbsDiff(eager.getWhitenedMean(), lazy.getWhitenedMean()) < tol,
+             "naturalGradientStep q mean equal" + bt);
+      expect(maxAbsDiff(eager.getWhitenedCov(0), lazy.getWhitenedCov(0)) < tol,
+             "naturalGradientStep q cov equal" + bt);
+      expect(fabs(eager.elbo(*batches[b]) - lazy.elbo(*batches[b])) < tol,
+             "elbo(batch) equal" + bt);
+      CMatrix gKe, gZe, gKl, gZl;
+      double gBe = 0.0, gBl = 0.0;
+      const double Ee = eager.elboGrad(gKe, gZe, gBe, *batches[b]);
+      const double El = lazy.elboGrad(gKl, gZl, gBl, *batches[b]);
+      expect(fabs(Ee - El) < tol && maxAbsDiff(gKe, gKl) < tol &&
+                 maxAbsDiff(gZe, gZl) < tol && fabs(gBe - gBl) < tol,
+             "elboGrad(batch) equal" + bt);
+    }
+  expect(fabs(eager.elbo() - lazy.elbo()) < tol, "elbo() equal" + tag);
+  expect(lazy.fullDataBuilt(), "lazy: full data built after full-data API" + tag);
+
+  // Predictions.
+  {
+    CMatrix Xs(5, q);
+    for(unsigned int i = 0; i < 5; i++)
+      for(unsigned int d = 0; d < q; d++)
+        Xs.setVal(nd(rng), i, d);
+    CMatrix mu1, v1, mu2, v2;
+    eager.predictiveMeanVar(mu1, v1, Xs);
+    lazy.predictiveMeanVar(mu2, v2, Xs);
+    expect(maxAbsDiff(mu1, mu2) < tol && maxAbsDiff(v1, v2) < tol,
+           "predictiveMeanVar equal" + tag);
+  }
+
+  // Hyperparameter change: lazy cache must be invalidated, not stale.
+  {
+    CMatrix p1, p2;
+    eager.getOptParams(p1);
+    p2 = p1;
+    for(unsigned int i = 0; i < p1.getCols(); i++)
+      p2.setVal(p1.getVal(i) + 0.15, i);
+    eager.setOptParams(p2);
+    lazy.setOptParams(p2);
+    eager.updateKernelMatrices();
+    lazy.updateKernelMatrices();
+    expect(!lazy.fullDataBuilt(), "lazy: update invalidates full data" + tag);
+    expect(fabs(eager.elbo() - lazy.elbo()) < tol, "elbo() equal after hyper change" + tag);
+    CMatrix gKe, gZe, gKl, gZl;
+    double gBe = 0.0, gBl = 0.0;
+    eager.elboGrad(gKe, gZe, gBe);
+    lazy.elboGrad(gKl, gZl, gBl);
+    expect(maxAbsDiff(gKe, gKl) < tol && fabs(gBe - gBl) < tol,
+           "elboGrad equal after hyper change" + tag);
+  }
+
+  // Switching back to eager rebuilds.
+  lazy.setLazyFullData(false);
+  expect(lazy.fullDataBuilt(), "setLazyFullData(false) rebuilds" + tag);
+}
+
 int main()
 {
   try
     {
       runCase(false);
       runCase(true);
+      lazyEquivalenceCase("points");
+      lazyEquivalenceCase("weightspace");
+      routedEquivalenceCase("points");
+      routedEquivalenceCase("weightspace");
 
       // 4. M = N, Z = X, no white kernel.
       //    lengthscale 0.3: K_uu well conditioned -> optimum ELBO == exact marginal.
@@ -415,6 +680,74 @@ int main()
           }
         cout << "  info: FD vs analytic max relative diff=" << maxRel << " ELBO=" << L << endl;
         expect(maxRel < 2e-4, "Phase 2: analytic gradients match finite differences");
+      }
+
+      // 6b. KL gradient in the Cholesky parametrisation is exact for a badly scaled factor.
+      // Hidden deep-GP layers start with L_ii = 0.01; after a few Adam steps the off-diagonals
+      // are O(0.01-0.1), so S = L L^T is far from the identity. The old route through S^{-1}
+      // gives (I - S^{-1}) L = L - L^{-T} with the (zero) below-diagonal part lost to
+      // cancellation; that noise is what Adam saw on M^2/2 entries per output. The analytic
+      // gradient is m, L_rc (r > c) and L_ii^2 - 1 (log-diagonal parametrisation).
+      {
+        const unsigned int N = 10, M = 60;
+        mt19937 rng(31);
+        normal_distribution<double> nd(0.0, 1.0);
+        CMatrix X(N, 1), y(N, 1), Z(M, 1);
+        for(unsigned int i = 0; i < N; i++)
+          {
+            X.setVal(-1.0 + 2.0 * (double)i / (double)(N - 1), i, 0);
+            y.setVal(0.0, i, 0);
+          }
+        for(unsigned int k = 0; k < M; k++)
+          Z.setVal(-1.8 + 3.6 * (double)k / (double)(M - 1), k, 0);
+        CCmpndKern kern(X);
+        makeKern(kern, X, false);
+        CSvgp sv(&kern, &X, &y, Z, 10.0, 0);
+        sv.setQParamMode(CSvgp::QModeCholesky);
+        CMatrix q(1, sv.getQParamNum());
+        sv.getQParams(q);
+        unsigned int c = 0;
+        for(unsigned int r = 0; r < M; r++)
+          q.setVal(0.2 * nd(rng), c++);  // means
+        for(unsigned int col = 0; col < M; col++)
+          for(unsigned int r = col; r < M; r++)
+            q.setVal(r == col ? log(0.01) : 0.1 * nd(rng), c++);
+        sv.setQParams(q);
+        CMatrix g;
+        const double kl = sv.klQ(&g);
+        expect(isfinite(kl) && kl > 0.0, "KL gradient test: KL finite and positive");
+        double worst = 0.0;
+        c = 0;
+        for(unsigned int r = 0; r < M; r++)
+          worst = max(worst, fabs(g.getVal(c++) - q.getVal(r)));  // dKL/dm = m
+        for(unsigned int col = 0; col < M; col++)
+          for(unsigned int r = col; r < M; r++)
+            {
+              const double l = (r == col) ? exp(q.getVal(c)) : q.getVal(c);
+              const double exact = (r == col) ? l * l - 1.0 : l;
+              worst = max(worst, fabs(g.getVal(c) - exact));
+              c++;
+            }
+        cout << "  info: KL gradient max |analytic - exact| = " << worst << endl;
+        expect(worst < 1e-12, "KL gradient: m, L_rc and L_ii^2 - 1 exactly, ill-scaled factor");
+        // Cross-check against central differences of the (stable) KL value on a sample of entries.
+        double worstFd = 0.0;
+        for(unsigned int t = 0; t < 40; t++)
+          {
+            const unsigned int i = (unsigned int)((t * 977u) % q.getCols());
+            CMatrix qp(q), qm(q);
+            qp.setVal(q.getVal(i) + 1e-6, i);
+            qm.setVal(q.getVal(i) - 1e-6, i);
+            sv.setQParams(qp);
+            const double Lp = sv.klQ();
+            sv.setQParams(qm);
+            const double Lm = sv.klQ();
+            const double fd = (Lp - Lm) / 2e-6;
+            worstFd = max(worstFd, fabs(fd - g.getVal(i)) / max(1.0, fabs(fd)));
+          }
+        sv.setQParams(q);
+        cout << "  info: KL gradient vs FD max rel = " << worstFd << endl;
+        expect(worstFd < 1e-5, "KL gradient matches finite differences of the KL value");
       }
 
       // 7. Phase 3: Adam seed reproducibility + interleaved natgrad improves ELBO.

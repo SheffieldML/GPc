@@ -4,6 +4,7 @@
 #include "ndlassert.h"
 #include "ndlexceptions.h"
 #include "ndlutil.h"
+#include "ndlstrutil.h"
 #include <cmath>
 #include <iostream>
 
@@ -23,7 +24,7 @@ CSvgp::CSvgp(CKern* kernel, const CMatrix* X, const CMatrix* y, const CMatrix& Z
              double betaVal, int verbos)
   : pkern(kernel), pX(X), py(y), pnoise(0), Z(Zin), pInducing(0), beta(betaVal),
     verbosity(verbos), betaTransform(CTransform::defaultPositive()), natGradGamma(0.0),
-    dropResidual(false), qParamMode(QModeCvi)
+    dropResidual(false), qParamMode(QModeCvi), lazyFullData(true), fullDataValid(false), legacyPaths(false)
 {
   if(X->getRows() != y->getRows())
     throw ndlexceptions::Error("CSvgp: X and y must have the same number of rows");
@@ -72,6 +73,18 @@ void CSvgp::setInducing(CInducing* pInd)
   updateKernelMatrices();
 }
 
+vector<string> CSvgp::hermiteWarnings() const
+{
+  const CInducingHermite* ph = dynamic_cast<const CInducingHermite*>(pInducing);
+  return ph ? ph->warnings(*pkern, *pX) : vector<string>();
+}
+
+string CSvgp::hermiteLayoutDescription() const
+{
+  const CInducingHermite* ph = dynamic_cast<const CInducingHermite*>(pInducing);
+  return ph ? ph->describeLayout(*pkern, *pX) : string();
+}
+
 void CSvgp::setInducingType(const string& typeName)
 {
   if(typeName == "points")
@@ -92,12 +105,33 @@ void CSvgp::setInducingType(const string& typeName)
       s0 = 1.0;
     setInducing(new CInducingGreens(&Z, s0, false));
   }
+  else if(typeName == "patches")
+  {
+    // CIP-0040: M patches drawn evenly from the training images.
+    const CConvKern* ck = dynamic_cast<const CConvKern*>(pkern);
+    if(ck == 0)
+      throw ndlexceptions::Error("CSvgp::setInducingType(\"patches\") requires a convolutional kernel.");
+    CMatrix Zp;
+    CInducingPatches::initFromData(Zp, *ck, *pX, numInducing);
+    setInducing(new CInducingPatches(Zp));
+  }
   else if(typeName == "weightspace")
   {
     CMatrix W;
-    const unsigned int d = getInputDim();
+    const unsigned int d = pkern->wsDomainDim();
     const double s0 = CInducingWeightSpace::makeRidgeInit(W, numInducing, d, 7u);
     setInducing(new CInducingWeightSpace(W, s0, false, true));
+  }
+  else if(typeName == "hermite")
+  {
+    // CIP-003D: fixed Hermite ridge windows. E2 / E1 / E5 raise before anything changes.
+    const unsigned int d = pkern->wsDomainDim();
+    CInducingHermite::checkKernelSupport(*pkern, d);
+    CMatrix V;
+    vector<unsigned int> ks;
+    const HermiteDegreeFamily fam = pkern->hermiteDegreeFamily();
+    CInducingHermite::makeLayout(V, ks, numInducing, d, 7u, 9, fam);
+    setInducing(new CInducingHermite(V, ks, fam));
   }
   else
     throw ndlexceptions::Error("CSvgp::setInducingType: unknown type \"" + typeName + "\"");
@@ -113,7 +147,6 @@ void CSvgp::setBeta(double val)
 void CSvgp::updateKernelMatrices()
 {
   const unsigned int M = numInducing;
-  const unsigned int N = nData;
   Kuu.resize(M, M);
   pInducing->computeKuu(Kuu, *pkern);
   Kuu.setSymmetric(true);
@@ -122,6 +155,24 @@ void CSvgp::updateKernelMatrices()
   if(jit > 1e-2 && verbosity > 0)
     cout << "Warning: jitter of " << jit << " added to K_uu in CSvgp." << endl;
 
+  fullDataValid = false;
+  if(!lazyFullData)
+    ensureFullData();
+}
+
+void CSvgp::setLazyFullData(bool val)
+{
+  lazyFullData = val;
+  if(!val)
+    ensureFullData();
+}
+
+void CSvgp::ensureFullData() const
+{
+  if(fullDataValid)
+    return;
+  const unsigned int M = numInducing;
+  const unsigned int N = nData;
   Kuf.resize(M, N);
   pInducing->computeKuf(Kuf, *pkern, *pX);
   A.deepCopy(Kuf);
@@ -134,12 +185,13 @@ void CSvgp::updateKernelMatrices()
     diagK.setVal(pkern->diagComputeElement(*pX, i), i);
     diagQ.setVal(A.dotColCol(i, A, i), i);
   }
+  fullDataValid = true;
 }
 
 void CSvgp::setInducingCentres(const CMatrix& Znew)
 {
   pInducing->setCentres(Znew);
-  if(pInducing->typeName() != "weightspace")
+  if(pInducing->typeName() != "weightspace" && pInducing->typeName() != "patches")
   {
     // Points / WN / greens share member Z via non-owned pointer.
     if(Znew.getRows() != Z.getRows() || Znew.getCols() != Z.getCols())
@@ -212,6 +264,22 @@ CMatrix CSvgp::getQCov(unsigned int j) const
   return S;
 }
 
+void CSvgp::setLikelihood(CNoise* noise)
+{
+  if(noise != 0)
+  {
+    // CIP-003E: refuse a likelihood that cannot supply E_q[log p] gradients,
+    // or whose blocks do not tile the output columns.
+    noise->requireCapability(CNoise::CapExpectedLogLik, "CSvgp::setLikelihood");
+    if(outputDim % noise->blockSize() != 0)
+      throw ndlexceptions::Error("CSvgp::setLikelihood: likelihood couples blocks of "
+                                 + ndlstrutil::itoa(noise->blockSize())
+                                 + " outputs but the model has "
+                                 + ndlstrutil::itoa(outputDim) + ".");
+  }
+  pnoise = noise;
+}
+
 double CSvgp::expectedLogLik(double yv, double mu, double var,
                              double& gMu, double& gVar, unsigned int j) const
 {
@@ -227,6 +295,54 @@ double CSvgp::expectedLogLik(double yv, double mu, double var,
   gMu = beta * r;
   gVar = -0.5 * beta;
   return -ndlutil::HALFLOGTWOPI + 0.5 * log(beta) - 0.5 * beta * (r * r + var);
+}
+
+// CIP-003E: E_q[log p(y_i | f_i)] for every row of a batch, with the gradients
+// w.r.t. the marginal means/variances of all latents. Scalar-block likelihoods
+// (and the Gaussian default) keep the per-element path in its original order;
+// blockSize() > 1 goes through the block oracle, the K latents of a datum being
+// independent under q. Returns sum over rows/latents of c * E[log p].
+double CSvgp::expectedLogLikBatch(const vector<unsigned int>& rows,
+                                  const CMatrix& mu, const CMatrix& var, double c,
+                                  CMatrix& gMuB, CMatrix& gVarB) const
+{
+  const unsigned int B = rows.size();
+  gMuB.resize(B, outputDim);
+  gVarB.resize(B, outputDim);
+  double L = 0.0;
+  double gMu = 0.0, gVar = 0.0;
+  const unsigned int bs = (pnoise != 0) ? pnoise->blockSize() : 1;
+  if(bs == 1)
+  {
+    for(unsigned int j = 0; j < outputDim; j++)
+      for(unsigned int k = 0; k < B; k++)
+      {
+        L += c * expectedLogLik(py->getVal(rows[k], j), mu.getVal(k, j),
+                                var.getVal(k, j), gMu, gVar, j);
+        gMuB.setVal(gMu, k, j);
+        gVarB.setVal(gVar, k, j);
+      }
+    return L;
+  }
+  vector<double> by(bs), bm(bs), bv(bs), bgm(bs), bgv(bs);
+  for(unsigned int k = 0; k < B; k++)
+    for(unsigned int j0 = 0; j0 < outputDim; j0 += bs)
+    {
+      for(unsigned int b = 0; b < bs; b++)
+      {
+        by[b] = py->getVal(rows[k], j0 + b);
+        bm[b] = mu.getVal(k, j0 + b);
+        bv[b] = var.getVal(k, j0 + b);
+      }
+      L += c * pnoise->expectedLogLikelihoodBlock(by.data(), bm.data(), bv.data(), j0,
+                                                  bgm.data(), bgv.data());
+      for(unsigned int b = 0; b < bs; b++)
+      {
+        gMuB.setVal(bgm[b], k, j0 + b);
+        gVarB.setVal(bgv[b], k, j0 + b);
+      }
+    }
+  return L;
 }
 
 double CSvgp::expectedLogLikBetaDeriv(double yv, double mu, double var) const
@@ -294,6 +410,7 @@ void CSvgp::formAB(const vector<unsigned int>& batch, CMatrix& AB,
     return;
   }
 
+  ensureFullData();
   for(unsigned int k = 0; k < B; k++)
   {
     const unsigned int i = batch[k];
@@ -321,7 +438,8 @@ void CSvgp::fillMarginalsFromX(const CMatrix& XB, CMatrix& muOut,
       double v = wsAB.dotColCol(k, wsSAB, k);
       if(!dropResidual)
         v += wsDK.getVal(k) - wsDQ.getVal(k);
-      clampLatentVar(v, wsDK.getVal(k));
+      if(!pkern->diagIsEstimated())
+        clampLatentVar(v, wsDK.getVal(k));
       varOut.setVal(v, k, j);
     }
   }
@@ -349,7 +467,9 @@ void CSvgp::fillMarginals(const vector<unsigned int>& batch,
   const CMatrix* pA = &A;
   const CMatrix* pDK = &diagK;
   const CMatrix* pDQ = &diagQ;
-  if(!isFullOrderedBatch(batch))
+  if(isFullOrderedBatch(batch))
+    ensureFullData();
+  else
   {
     formAB(batch, wsAB, wsDK, wsDQ);
     pA = &wsAB;
@@ -370,7 +490,8 @@ void CSvgp::fillMarginals(const vector<unsigned int>& batch,
       double v = pA->dotColCol(k, wsSAB, k);
       if(!dropResidual)
         v += pDK->getVal(k) - pDQ->getVal(k);
-      clampLatentVar(v, pDK->getVal(k));
+      if(!pkern->diagIsEstimated())
+        clampLatentVar(v, pDK->getVal(k));
       varOut.setVal(v, k, j);
     }
   }
@@ -433,17 +554,7 @@ double CSvgp::dataTermAt(const CMatrix& XB, const vector<unsigned int>& yRows,
   if(!(c > 0.0))
     throw ndlexceptions::Error("CSvgp::dataTermAt: c must be positive");
   fillMarginalsFromX(XB, wsMu, wsVar);
-  double L = 0.0;
-  double gMu = 0.0, gVar = 0.0;
-  for(unsigned int j = 0; j < outputDim; j++)
-    for(unsigned int k = 0; k < yRows.size(); k++)
-    {
-      const unsigned int i = yRows[k];
-      L += c * expectedLogLik(py->getVal(i, j),
-                              wsMu.getVal(k, j), wsVar.getVal(k, j),
-                              gMu, gVar, j);
-    }
-  return L;
+  return expectedLogLikBatch(yRows, wsMu, wsVar, c, wsGMu, wsGVar);
 }
 
 double CSvgp::dataTerm(const vector<unsigned int>& batch) const
@@ -455,17 +566,7 @@ double CSvgp::dataTerm(const vector<unsigned int>& batch) const
   if(isFullOrderedBatch(batch))
   {
     fillMarginals(batch, wsMu, wsVar);
-    double L = 0.0;
-    double gMu = 0.0, gVar = 0.0;
-    for(unsigned int j = 0; j < outputDim; j++)
-      for(unsigned int k = 0; k < batch.size(); k++)
-      {
-        const unsigned int i = batch[k];
-        L += c * expectedLogLik(py->getVal(i, j),
-                                wsMu.getVal(k, j), wsVar.getVal(k, j),
-                                gMu, gVar, j);
-      }
-    return L;
+    return expectedLogLikBatch(batch, wsMu, wsVar, c, wsGMu, wsGVar);
   }
   gatherXB(batch, wsXB);
   return dataTermAt(wsXB, batch, c);
@@ -522,6 +623,7 @@ void CSvgp::naturalGradientStep(double gamma, const vector<unsigned int>& batch)
     pA = &wsAB;
   }
 
+  expectedLogLikBatch(batch, wsMu, wsVar, 1.0, wsGMu, wsGVar);
   for(unsigned int j = 0; j < outputDim; j++)
   {
     // Current natural parameters.
@@ -548,7 +650,7 @@ void CSvgp::naturalGradientStep(double gamma, const vector<unsigned int>& batch)
     {
       const unsigned int i = batch[k];
       const double mu = wsMu.getVal(k, j);
-      expectedLogLik(py->getVal(i, j), mu, wsVar.getVal(k, j), gMu, gVar, j);
+      gMu = wsGMu.getVal(k, j); gVar = wsGVar.getVal(k, j);
       wsCoeffs.setVal(c * (gMu - 2.0 * gVar * mu), k);
       const double alpha = -2.0 * c * gVar;
       alphas.setVal(alpha, k);
@@ -581,22 +683,37 @@ void CSvgp::naturalGradientStep(double gamma, const vector<unsigned int>& batch)
     CMatrix theta1star(M, 1);
     theta1star.gemv(*pA, wsCoeffs, 1.0, 0.0, "n");
 
-    // Interpolate in natural-parameter space.
-    P.scale(1.0 - gamma);
-    P.axpy(Pstar, gamma);
-    theta1.scale(1.0 - gamma);
-    theta1.axpy(theta1star, gamma);
-    // Symmetrise against round-off before factorising.
-    for(unsigned int r = 0; r < M; r++)
-      for(unsigned int s = 0; s < r; s++)
-      {
-        const double v = 0.5 * (P.getVal(r, s) + P.getVal(s, r));
-        P.setVal(v, r, s);
-        P.setVal(v, s, r);
-      }
-    P.setSymmetric(true);
-    CMatrix cholP(P);
-    cholP.chol();
+    // Interpolate in natural-parameter space. With sites of either sign (probit,
+    // robust-max) the full target can be indefinite, so the step is halved until
+    // the interpolated precision is positive definite (the first attempt is the
+    // plain step, so log-concave likelihoods are unchanged). If no step works q
+    // is left as it is.
+    CMatrix P0(P), theta0(theta1), cholP(M, M);
+    bool pd = false;
+    double stepG = gamma;
+    for(unsigned int tries = 0; tries < 40 && !pd; tries++)
+    {
+      P.deepCopy(P0);
+      theta1.deepCopy(theta0);
+      P.scale(1.0 - stepG);
+      P.axpy(Pstar, stepG);
+      theta1.scale(1.0 - stepG);
+      theta1.axpy(theta1star, stepG);
+      // Symmetrise against round-off before factorising.
+      for(unsigned int r = 0; r < M; r++)
+        for(unsigned int s = 0; s < r; s++)
+        {
+          const double v = 0.5 * (P.getVal(r, s) + P.getVal(s, r));
+          P.setVal(v, r, s);
+          P.setVal(v, s, r);
+        }
+      P.setSymmetric(true);
+      cholP.deepCopy(P);
+      try { cholP.chol(); pd = true; }
+      catch(ndlexceptions::Error&) { stepG *= 0.5; }
+    }
+    if(!pd)
+      continue;
     CMatrix Snew(M, M);
     Snew.setSymmetric(true);
     Snew.pdinv(cholP);
@@ -679,27 +796,51 @@ double CSvgp::elboGradAt(CMatrix& gKern, CMatrix& gZ, double& gBeta,
 
   CMatrix mj(M, 1);
   double gMu = 0.0, gVar = 0.0;
+  expectedLogLikBatch(yRows, wsMu, wsVar, 1.0, wsGMu, wsGVar);
+  CMatrix coefMu(B, 1);
   for(unsigned int j = 0; j < outputDim; j++)
   {
     mj.copyColCol(0, qMean, j);
     wsSAB.resize(M, B);
     wsSAB.symm(qCov[j], wsAB, 1.0, 0.0, "u", "l");
+    if(legacyPaths)
+    {
+      for(unsigned int k = 0; k < B; k++)
+      {
+        const unsigned int i = yRows[k];
+        const double yv = py->getVal(i, j);
+        const double mu = wsMu.getVal(k, j);
+        const double var = wsVar.getVal(k, j);
+        gMu = wsGMu.getVal(k, j); gVar = wsGVar.getVal(k, j);
+        gBeta += c * expectedLogLikBetaDeriv(yv, mu, var);
+        gLambda.addVal(c * gVar, k);
+        for(unsigned int r = 0; r < M; r++)
+        {
+          const double da = c * gMu * mj.getVal(r)
+            + 2.0 * c * gVar * (wsSAB.getVal(r, k) - wsAB.getVal(r, k));
+          Abar.setVal(Abar.getVal(r, k) + da, r, k);
+        }
+      }
+      continue;
+    }
+    // CIP-003F A4: site adjoint as a rank-one update plus a column-scaled
+    // difference, i.e. Abar += m_j (c gMu)^T + (S_j A_B - A_B) diag(2 c gVar).
+    wsABS.deepCopy(wsSAB);
+    wsABS.axpy(wsAB, -1.0);
     for(unsigned int k = 0; k < B; k++)
     {
       const unsigned int i = yRows[k];
       const double yv = py->getVal(i, j);
       const double mu = wsMu.getVal(k, j);
       const double var = wsVar.getVal(k, j);
-      expectedLogLik(yv, mu, var, gMu, gVar, j);
+      gMu = wsGMu.getVal(k, j); gVar = wsGVar.getVal(k, j);
       gBeta += c * expectedLogLikBetaDeriv(yv, mu, var);
       gLambda.addVal(c * gVar, k);
-      for(unsigned int r = 0; r < M; r++)
-      {
-        const double da = c * gMu * mj.getVal(r)
-          + 2.0 * c * gVar * (wsSAB.getVal(r, k) - wsAB.getVal(r, k));
-        Abar.setVal(Abar.getVal(r, k) + da, r, k);
-      }
+      coefMu.setVal(c * gMu, k);
+      wsABS.scaleCol(k, 2.0 * c * gVar);
     }
+    Abar.axpy(wsABS, 1.0);
+    Abar.ger(mj, coefMu, 1.0);
   }
 
   CMatrix KufBar, Ubar;
@@ -762,6 +903,13 @@ double CSvgp::elboGrad(CMatrix& gKern, CMatrix& gZ, double& gBeta,
     gatherXB(batch, wsXB);
     return elboGradAt(gKern, gZ, gBeta, gXOrNull, wsXB, batch, c);
   }
+  // CIP-003F A1: small minibatches cost O(B), not O(N): route through the
+  // explicit-input path (no full-data matrices, no M x N adjoint).
+  if(!legacyPaths && batch.size() * 4 < nData)
+  {
+    gatherXB(batch, wsXB);
+    return elboGradAt(gKern, gZ, gBeta, 0, wsXB, batch, c);
+  }
 
   const unsigned int M = numInducing;
   const unsigned int N = nData;
@@ -785,6 +933,7 @@ double CSvgp::elboGrad(CMatrix& gKern, CMatrix& gZ, double& gBeta,
 
   CMatrix mj(M, 1);
   double gMu = 0.0, gVar = 0.0;
+  expectedLogLikBatch(batch, wsMu, wsVar, 1.0, wsGMu, wsGVar);
   for(unsigned int j = 0; j < outputDim; j++)
   {
     mj.copyColCol(0, qMean, j);
@@ -796,7 +945,7 @@ double CSvgp::elboGrad(CMatrix& gKern, CMatrix& gZ, double& gBeta,
       const double yv = py->getVal(i, j);
       const double mu = wsMu.getVal(k, j);
       const double var = wsVar.getVal(k, j);
-      expectedLogLik(yv, mu, var, gMu, gVar, j);
+      gMu = wsGMu.getVal(k, j); gVar = wsGVar.getVal(k, j);
       gBeta += c * expectedLogLikBetaDeriv(yv, mu, var);
       gLambda.addVal(c * gVar, i);
       // ∂L/∂a = c gMu m~ + 2 c gVar (S~ a - a)
@@ -810,6 +959,7 @@ double CSvgp::elboGrad(CMatrix& gKern, CMatrix& gZ, double& gBeta,
   }
 
   CMatrix KufBar, Ubar;
+  ensureFullData();
   trsmAdjointUT(KufBar, Ubar, cholKuu, A, Abar);
   CMatrix KuuBar;
   cholAdjointUpperBlocked(KuuBar, cholKuu, Ubar);
@@ -854,6 +1004,7 @@ void CSvgp::naturalGradientStepAt(double gamma, const CMatrix& XB,
   fillMarginalsFromX(XB, wsMu, wsVar);
   const CMatrix& AB = wsAB;
 
+  expectedLogLikBatch(yRows, wsMu, wsVar, 1.0, wsGMu, wsGVar);
   for(unsigned int j = 0; j < outputDim; j++)
   {
     CMatrix Scopy(qCov[j]);
@@ -876,7 +1027,7 @@ void CSvgp::naturalGradientStepAt(double gamma, const CMatrix& XB,
     {
       const unsigned int i = yRows[k];
       const double mu = wsMu.getVal(k, j);
-      expectedLogLik(py->getVal(i, j), mu, wsVar.getVal(k, j), gMu, gVar, j);
+      gMu = wsGMu.getVal(k, j); gVar = wsGVar.getVal(k, j);
       wsCoeffs.setVal(c * (gMu - 2.0 * gVar * mu), k);
       const double alpha = -2.0 * c * gVar;
       alphas.setVal(alpha, k);
@@ -908,20 +1059,33 @@ void CSvgp::naturalGradientStepAt(double gamma, const CMatrix& XB,
     CMatrix theta1star(M, 1);
     theta1star.gemv(AB, wsCoeffs, 1.0, 0.0, "n");
 
-    P.scale(1.0 - gamma);
-    P.axpy(Pstar, gamma);
-    theta1.scale(1.0 - gamma);
-    theta1.axpy(theta1star, gamma);
-    for(unsigned int r = 0; r < M; r++)
-      for(unsigned int s = 0; s < r; s++)
-      {
-        const double v = 0.5 * (P.getVal(r, s) + P.getVal(s, r));
-        P.setVal(v, r, s);
-        P.setVal(v, s, r);
-      }
-    P.setSymmetric(true);
-    CMatrix cholP(P);
-    cholP.chol();
+    // Step halving as in naturalGradientStep (indefinite targets).
+    CMatrix P0(P), theta0(theta1), cholP(M, M);
+    bool pd = false;
+    double stepG = gamma;
+    for(unsigned int tries = 0; tries < 40 && !pd; tries++)
+    {
+      P.deepCopy(P0);
+      theta1.deepCopy(theta0);
+      P.scale(1.0 - stepG);
+      P.axpy(Pstar, stepG);
+      theta1.scale(1.0 - stepG);
+      theta1.axpy(theta1star, stepG);
+      // Symmetrise against round-off before factorising.
+      for(unsigned int r = 0; r < M; r++)
+        for(unsigned int s = 0; s < r; s++)
+        {
+          const double v = 0.5 * (P.getVal(r, s) + P.getVal(s, r));
+          P.setVal(v, r, s);
+          P.setVal(v, s, r);
+        }
+      P.setSymmetric(true);
+      cholP.deepCopy(P);
+      try { cholP.chol(); pd = true; }
+      catch(ndlexceptions::Error&) { stepG *= 0.5; }
+    }
+    if(!pd)
+      continue;
     CMatrix Snew(M, M);
     Snew.setSymmetric(true);
     Snew.pdinv(cholP);
@@ -967,15 +1131,29 @@ void CSvgp::packInducingGrad(CMatrix& gFlat, unsigned int offset,
                              const CMatrix& gZ) const
 {
   // Match CInducing::getParams layout: column-major over centres(), then optional s.
-  // learnS gradient is not yet returned by gradFromKuuKuf; leave those slots 0.
   unsigned int counter = offset;
   const unsigned int M = gZ.getRows();
   const unsigned int d = gZ.getCols();
+  // Families with fixed windows (e.g. Hermite) have no learnable inducing parameters;
+  // never pack gZ past what the optimiser vector reserves for them.
+  const unsigned int nInd = pInducing->getNumParams();
   for(unsigned int j = 0; j < d; j++)
     for(unsigned int i = 0; i < M; i++)
-      gFlat.setVal(gZ.getVal(i, j), counter++);
-  while(counter < offset + pInducing->getNumParams())
+      if(counter < offset + nInd)
+        gFlat.setVal(gZ.getVal(i, j), counter++);
+  while(counter < offset + nInd)
     gFlat.setVal(0.0, counter++);
+  // Learned window widths occupy the last numLearnedWindowWidths() slots of the
+  // inducing block (CInducing::getParams: centres, then s). Their gradient is the
+  // one gradFromKuuKuf left in the inducing object, already chained through the
+  // unconstrained parametrisation. Zero here made learn_window_width a no-op.
+  if(pInducing->learnsWindowWidth())
+  {
+    const unsigned int nS = pInducing->numLearnedWindowWidths();
+    DIMENSIONMATCH(nS <= nInd);
+    for(unsigned int i = 0; i < nS; i++)
+      gFlat.setVal(pInducing->windowWidthGradAt(i), offset + nInd - nS + i);
+  }
 }
 
 double CSvgp::objectiveGradBatch(const vector<unsigned int>& batch, CMatrix& g)
@@ -1152,6 +1330,53 @@ void CSvgp::setQParams(const CMatrix& param, unsigned int offset)
   syncCovFromChol();
 }
 
+// d(data term)/d m~ and d(data term)/d S~_j at sites A_B (M x B), using the site
+// derivatives already in wsGMu / wsGVar.  CIP-003F A4: one gemv and one gemm per
+// output instead of B x M^2 element updates.  legacyPaths keeps the element loops.
+void CSvgp::accumulateDataTermQGrads(const CMatrix& Ab, double c, CMatrix& gM,
+                                     vector<CMatrix>& gS) const
+{
+  const unsigned int M = numInducing;
+  const unsigned int B = Ab.getCols();
+  if(legacyPaths)
+  {
+    for(unsigned int j = 0; j < outputDim; j++)
+      for(unsigned int k = 0; k < B; k++)
+      {
+        const double gMu = wsGMu.getVal(k, j), gVar = wsGVar.getVal(k, j);
+        for(unsigned int r = 0; r < M; r++)
+          gM.setVal(gM.getVal(r, j) + c * gMu * Ab.getVal(r, k), r, j);
+        for(unsigned int r = 0; r < M; r++)
+          for(unsigned int s = 0; s <= r; s++)
+          {
+            const double v = c * gVar * Ab.getVal(r, k) * Ab.getVal(s, k);
+            gS[j].setVal(gS[j].getVal(r, s) + v, r, s);
+            if(s != r)
+              gS[j].setVal(gS[j].getVal(s, r) + v, s, r);
+          }
+      }
+    return;
+  }
+  CMatrix coef(B, 1);
+  for(unsigned int j = 0; j < outputDim; j++)
+  {
+    for(unsigned int k = 0; k < B; k++)
+      coef.setVal(c * wsGMu.getVal(k, j), k);
+    gM.gemvColCol(j, Ab, coef, 0, 1.0, 1.0, "n");
+    wsABS.deepCopy(Ab);
+    for(unsigned int k = 0; k < B; k++)
+      wsABS.scaleCol(k, c * wsGVar.getVal(k, j));
+    CMatrix G(M, M);
+    G.gemm(wsABS, Ab, 1.0, 0.0, "n", "t");
+    // Mirror the upper triangle so the result is exactly symmetric.
+    for(unsigned int r = 0; r < M; r++)
+      for(unsigned int s = 0; s < r; s++)
+        G.setVal(G.getVal(s, r), r, s);
+    gS[j].axpy(G, 1.0);
+    gS[j].setSymmetric(true);
+  }
+}
+
 void CSvgp::dataTermQGrads(const vector<unsigned int>& batch,
                            CMatrix& gM, vector<CMatrix>& gS) const
 {
@@ -1177,29 +1402,8 @@ void CSvgp::dataTermQGrads(const vector<unsigned int>& batch,
     pA = &wsAB;
   }
 
-  CMatrix mj(M, 1);
-  double gMu = 0.0, gVar = 0.0;
-  for(unsigned int j = 0; j < outputDim; j++)
-  {
-    mj.copyColCol(0, qMean, j);
-    for(unsigned int k = 0; k < B; k++)
-    {
-      const unsigned int i = batch[k];
-      expectedLogLik(py->getVal(i, j), wsMu.getVal(k, j), wsVar.getVal(k, j),
-                     gMu, gVar, j);
-      for(unsigned int r = 0; r < M; r++)
-        gM.setVal(gM.getVal(r, j) + c * gMu * pA->getVal(r, k), r, j);
-      // ∂E[log p]/∂S = gVar * a a^T  (and data term scaled by c)
-      for(unsigned int r = 0; r < M; r++)
-        for(unsigned int s = 0; s <= r; s++)
-        {
-          const double v = c * gVar * pA->getVal(r, k) * pA->getVal(s, k);
-          gS[j].setVal(gS[j].getVal(r, s) + v, r, s);
-          if(s != r)
-            gS[j].setVal(gS[j].getVal(s, r) + v, s, r);
-        }
-    }
-  }
+  expectedLogLikBatch(batch, wsMu, wsVar, 1.0, wsGMu, wsGVar);
+  accumulateDataTermQGrads(*pA, c, gM, gS);
 }
 
 void CSvgp::dataTermQGradsAt(const CMatrix& XB, const vector<unsigned int>& yRows,
@@ -1220,26 +1424,8 @@ void CSvgp::dataTermQGradsAt(const CMatrix& XB, const vector<unsigned int>& yRow
     gS[j].setSymmetric(true);
   }
   fillMarginalsFromX(XB, wsMu, wsVar);
-  double gMu = 0.0, gVar = 0.0;
-  for(unsigned int j = 0; j < outputDim; j++)
-  {
-    for(unsigned int k = 0; k < B; k++)
-    {
-      const unsigned int i = yRows[k];
-      expectedLogLik(py->getVal(i, j), wsMu.getVal(k, j), wsVar.getVal(k, j),
-                     gMu, gVar, j);
-      for(unsigned int r = 0; r < M; r++)
-        gM.setVal(gM.getVal(r, j) + c * gMu * wsAB.getVal(r, k), r, j);
-      for(unsigned int r = 0; r < M; r++)
-        for(unsigned int s = 0; s <= r; s++)
-        {
-          const double v = c * gVar * wsAB.getVal(r, k) * wsAB.getVal(s, k);
-          gS[j].setVal(gS[j].getVal(r, s) + v, r, s);
-          if(s != r)
-            gS[j].setVal(gS[j].getVal(s, r) + v, s, r);
-        }
-    }
-  }
+  expectedLogLikBatch(yRows, wsMu, wsVar, 1.0, wsGMu, wsGVar);
+  accumulateDataTermQGrads(wsAB, c, gM, gS);
 }
 
 void CSvgp::qParamsGradAt(CMatrix& gQ, const CMatrix& XB,
@@ -1271,26 +1457,12 @@ void CSvgp::qParamsGrad(CMatrix& gQ, const vector<unsigned int>& batch) const
   vector<CMatrix> gS;
   dataTermQGrads(batch, gM, gS);
 
-  // Subtract KL grads: ∂KL/∂m = m, ∂KL/∂S = 0.5 (I - S^{-1}).
-  for(unsigned int j = 0; j < outputDim; j++)
-  {
-    CMatrix cholS;
-    upperCholOfS(j, cholS);
-    CMatrix Sinv(M, M);
-    Sinv.setSymmetric(true);
-    Sinv.pdinv(cholS);
-
-    for(unsigned int r = 0; r < M; r++)
-      gM.setVal(gM.getVal(r, j) - qMean.getVal(r, j), r, j);
-
-    for(unsigned int r = 0; r < M; r++)
-      for(unsigned int s = 0; s < M; s++)
-      {
-        const double dkl = 0.5 * ((r == s ? 1.0 : 0.0) - Sinv.getVal(r, s));
-        gS[j].setVal(gS[j].getVal(r, s) - dkl, r, s);
-      }
-  }
   packQGradsFromMS(gQ, gM, gS);
+  // Subtract the KL gradient analytically (see klGradPackedQ).
+  CMatrix gKl;
+  klGradPackedQ(gKl);
+  for(unsigned int i = 0; i < nQ; i++)
+    gQ.setVal(gQ.getVal(i) - gKl.getVal(i), i);
 }
 
 void CSvgp::packQGradsFromMS(CMatrix& gQ, const CMatrix& gM,
@@ -1438,6 +1610,33 @@ void CSvgp::marginalsGradAt(const CMatrix& XB, const CMatrix& gMean,
   }
 }
 
+// Packed gradient of sum_j KL(q(v_j) || N(0, I)) in the Cholesky parametrisation, in the
+// layout of packQGradsFromMS: per output the means, then the lower factor column by column
+// with the diagonal as log(L_ii). With KL_j = 0.5 (|L|_F^2 - M - 2 sum log L_ii + |m|^2) the
+// gradients are m, L_rc (r > c) and L_ii^2 - 1. Going through S^{-1} instead gives
+// (I - S^{-1}) L = L - L^{-T}, whose below-diagonal part is zero in exact arithmetic; with
+// S = L L^T the explicit inverse loses that to cancellation (condition number squared) when
+// L has a small diagonal, which is how q is initialised in hidden layers.
+void CSvgp::klGradPackedQ(CMatrix& gQ) const
+{
+  if(qParamMode != QModeCholesky)
+    throw ndlexceptions::Error("CSvgp::klGradPackedQ requires QModeCholesky");
+  const unsigned int M = numInducing;
+  gQ.resize(1, getQParamNum());
+  unsigned int counter = 0;
+  for(unsigned int j = 0; j < outputDim; j++)
+  {
+    for(unsigned int r = 0; r < M; r++)
+      gQ.setVal(qMean.getVal(r, j), counter++);
+    for(unsigned int c = 0; c < M; c++)
+      for(unsigned int r = c; r < M; r++)
+      {
+        const double l = qChol[j].getVal(r, c);
+        gQ.setVal(r == c ? l * l - 1.0 : l, counter++);
+      }
+  }
+}
+
 double CSvgp::klQ(CMatrix* gQOrNull) const
 {
   double kl = 0.0;
@@ -1452,28 +1651,7 @@ double CSvgp::klQ(CMatrix* gQOrNull) const
     return kl;
   }
 
-  const unsigned int M = numInducing;
-  CMatrix gM(M, outputDim);
-  gM.zeros();
-  vector<CMatrix> gS(outputDim, CMatrix(M, M));
-  for(unsigned int j = 0; j < outputDim; j++)
-  {
-    CMatrix cholS;
-    upperCholOfS(j, cholS);
-    CMatrix Sinv(M, M);
-    Sinv.setSymmetric(true);
-    Sinv.pdinv(cholS);
-
-    for(unsigned int r = 0; r < M; r++)
-      gM.setVal(qMean.getVal(r, j), r, j);
-
-    gS[j].zeros();
-    for(unsigned int r = 0; r < M; r++)
-      for(unsigned int s = 0; s < M; s++)
-        gS[j].setVal(0.5 * ((r == s ? 1.0 : 0.0) - Sinv.getVal(r, s)), r, s);
-    gS[j].setSymmetric(true);
-  }
-  packQGradsFromMS(*gQOrNull, gM, gS);
+  klGradPackedQ(*gQOrNull);
   return kl;
 }
 

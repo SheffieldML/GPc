@@ -27,6 +27,11 @@ bool isMlpKernelName(const std::string& kernel)
   return kernel == "mlp" || kernel == "MLP";
 }
 
+bool isReluKernelName(const std::string& kernel)
+{
+  return kernel == "relu" || kernel == "ReLU" || kernel == "RELU";
+}
+
 bool isArccosKernelName(const std::string& kernel)
 {
   return kernel == "arccos" || kernel == "arccosine" || kernel == "ArcCosine"
@@ -112,7 +117,8 @@ enum class SignalKind
   Rbf,
   Eq,
   Mlp,
-  ArcCos
+  ArcCos,
+  Relu
 };
 
 SignalKind parseSignalKind(const std::string& kernel)
@@ -125,9 +131,11 @@ SignalKind parseSignalKind(const std::string& kernel)
     return SignalKind::Mlp;
   if(isArccosKernelName(kernel))
     return SignalKind::ArcCos;
+  if(isReluKernelName(kernel))
+    return SignalKind::Relu;
   throw ndlexceptions::Error(
       "Unknown kernel '" + kernel
-      + "'. Use 'rbf', 'eq' / 'ExpQuad', 'mlp', or 'arccos' / 'arccosine'.");
+      + "'. Use 'rbf', 'eq' / 'ExpQuad', 'mlp', 'relu', or 'arccos' / 'arccosine'.");
 }
 
 std::string signalKindLabel(SignalKind kind)
@@ -140,6 +148,8 @@ std::string signalKindLabel(SignalKind kind)
     return "mlp";
   case SignalKind::ArcCos:
     return "arccos";
+  case SignalKind::Relu:
+    return "relu";
   case SignalKind::Rbf:
   default:
     return "rbf";
@@ -180,6 +190,15 @@ void addFtcStyleCompound(CCmpndKern& kern,
     kern.setByPath("mlp.variance", 1.0);
     break;
   }
+  case SignalKind::Relu:
+  {
+    CReluKern relu(X);
+    kern.addKern(&relu);
+    kern.setByPath("relu.weightVariance", 1.0);
+    kern.setByPath("relu.biasVariance", 1.0);
+    kern.setByPath("relu.variance", 1.0);
+    break;
+  }
   case SignalKind::ArcCos:
   {
     CArcCosineKern ac(X);
@@ -218,6 +237,16 @@ void addWeightSpaceCompound(CCmpndKern& kern,
     kern.setByPath("mlp.variance", 1.0);
     break;
   }
+  case SignalKind::Relu:
+  {
+    CReluKern relu(X);
+    kern.addKern(&relu);
+    addOptionalWhite(kern, X);
+    kern.setByPath("relu.weightVariance", 1.0);
+    kern.setByPath("relu.biasVariance", 1.0);
+    kern.setByPath("relu.variance", 1.0);
+    break;
+  }
   case SignalKind::ArcCos:
   {
     CArcCosineKern ac(X);
@@ -229,7 +258,7 @@ void addWeightSpaceCompound(CCmpndKern& kern,
   }
   default:
     throw ndlexceptions::Error(
-        "inducing='weightspace' requires kernel='mlp' or 'arccos' "
+        "inducing='weightspace' requires kernel='mlp', 'relu' or 'arccos' "
         "(CIP-0028; RBF/ExpQuad use point or whitenoise inducing).");
   }
 }
@@ -306,7 +335,7 @@ void applyAtomicParams(CKern& k, const py::dict& d)
     k.setByPath("variance", dictGet(d, "variance", 1.0));
     return;
   }
-  if(isMlpKernelName(type) || isType(type, {"mlpard"}))
+  if(isMlpKernelName(type) || isReluKernelName(type) || isType(type, {"mlpard", "reluard"}))
   {
     k.setByPath("weight_variance", dictGet(d, "weight_variance", 1.0));
     k.setByPath("bias_variance", dictGet(d, "bias_variance", 1.0));
@@ -333,6 +362,54 @@ void applyAtomicParams(CKern& k, const py::dict& d)
   if(isType(type, {"coregionalize", "Coregionalize", "coregion"}))
   {
     // Defaults come from setInitParam (W / kappa); optional overrides via paths.
+    return;
+  }
+  if(isType(type, {"sim", "Sim", "SIM", "eq_ode1", "EQ_ODE1"}))
+  {
+    auto setVec = [&](const char* key, const std::string& prefix) {
+      if(!d.contains(key) || d[key].is_none()) return;
+      py::sequence seq = py::reinterpret_borrow<py::sequence>(d[key]);
+      for(ssize_t i = 0; i < py::len(seq); ++i)
+        k.setByPath(prefix + std::to_string(static_cast<long long>(i)), py::cast<double>(seq[i]));
+    };
+    setVec("lengthscale", "lengthscale_");
+    setVec("decay", "decay_");
+    setVec("delay", "delay_");
+    if(d.contains("W") && !d["W"].is_none())
+    {
+      py::sequence rows = py::reinterpret_borrow<py::sequence>(d["W"]);
+      for(ssize_t r = 0; r < py::len(rows); ++r)
+      {
+        py::sequence cols = py::reinterpret_borrow<py::sequence>(rows[r]);
+        for(ssize_t c = 0; c < py::len(cols); ++c)
+          k.setByPath("W_" + std::to_string(static_cast<long long>(r)) + "_" +
+                      std::to_string(static_cast<long long>(c)), py::cast<double>(cols[c]));
+      }
+    }
+    return;
+  }
+  if(isType(type, {"lfm", "Lfm", "LFM", "eq_ode2", "EQ_ODE2"}))
+  {
+    auto setVec = [&](const char* key, const std::string& prefix) {
+      if(!d.contains(key) || d[key].is_none()) return;
+      py::sequence seq = py::reinterpret_borrow<py::sequence>(d[key]);
+      for(ssize_t i = 0; i < py::len(seq); ++i)
+        k.setByPath(prefix + std::to_string(static_cast<long long>(i)), py::cast<double>(seq[i]));
+    };
+    setVec("lengthscale", "lengthscale_");
+    setVec("C", "C_");
+    setVec("B", "B_");
+    if(d.contains("W") && !d["W"].is_none())
+    {
+      py::sequence rows = py::reinterpret_borrow<py::sequence>(d["W"]);
+      for(ssize_t r = 0; r < py::len(rows); ++r)
+      {
+        py::sequence cols = py::reinterpret_borrow<py::sequence>(rows[r]);
+        for(ssize_t c = 0; c < py::len(cols); ++c)
+          k.setByPath("W_" + std::to_string(static_cast<long long>(r)) + "_" +
+                      std::to_string(static_cast<long long>(c)), py::cast<double>(cols[c]));
+      }
+    }
     return;
   }
   if(isType(type, {"indexwhite", "IndexWhite"}))
@@ -368,7 +445,7 @@ makeAtomicKernFromPart(const CMatrix& X, const py::dict& d)
   const unsigned int inDim = partInputDim(d, X);
   const bool ard = dictGetBool(d, "ARD", false)
       || isType(type, {"rbfard", "linard", "polyard", "mlpard",
-                       "matern32ard", "matern52ard", "ratquadard"});
+                       "matern32ard", "matern52ard", "ratquadard", "reluard"});
   std::unique_ptr<CKern> k;
   std::string label;
 
@@ -388,6 +465,24 @@ makeAtomicKernFromPart(const CMatrix& X, const py::dict& d)
       throw ndlexceptions::Error("IndexWhite requires output_dim >= 1");
     k = std::make_unique<CIndexWhiteKern>(1, outputDim);
     label = "indexwhite";
+  }
+  else if(isType(type, {"sim", "Sim", "SIM", "eq_ode1", "EQ_ODE1"}))
+  {
+    const unsigned int outputDim = dictGetUInt(d, "output_dim", 1);
+    const unsigned int rank = dictGetUInt(d, "rank", 1);
+    if(outputDim < 1 || rank < 1)
+      throw ndlexceptions::Error("Sim requires output_dim >= 1 and rank >= 1");
+    k = std::make_unique<CSimKern>(outputDim, rank);
+    label = "sim";
+  }
+  else if(isType(type, {"lfm", "Lfm", "LFM", "eq_ode2", "EQ_ODE2"}))
+  {
+    const unsigned int outputDim = dictGetUInt(d, "output_dim", 1);
+    const unsigned int rank = dictGetUInt(d, "rank", 1);
+    if(outputDim < 1 || rank < 1)
+      throw ndlexceptions::Error("Lfm requires output_dim >= 1 and rank >= 1");
+    k = std::make_unique<CLfmKern>(outputDim, rank);
+    label = "lfm";
   }
   else if(isRbfKernelName(type) || isType(type, {"rbfard"}))
   {
@@ -421,6 +516,14 @@ makeAtomicKernFromPart(const CMatrix& X, const py::dict& d)
     else
       k = std::make_unique<CMlpKern>(inDim);
     label = ard ? "mlpard" : "mlp";
+  }
+  else if(isReluKernelName(type) || isType(type, {"reluard"}))
+  {
+    if(ard)
+      k = std::make_unique<CReluardKern>(inDim);
+    else
+      k = std::make_unique<CReluKern>(inDim);
+    label = ard ? "reluard" : "relu";
   }
   else if(isArccosKernelName(type))
   {
@@ -607,6 +710,9 @@ std::string addPartsCompound(CCmpndKern& kern, const CMatrix& X, const py::list&
   bool first = true;
   for(py::handle h : parts)
   {
+    if(!py::isinstance<py::dict>(h))
+      throw ndlexceptions::Error(
+          "each element of a kernel parts list must be a dict (combine gpc.kern objects with '+' or '*')");
     py::dict d = py::reinterpret_borrow<py::dict>(h);
     auto built = buildKernFromPart(X, d);
     if(!first)
@@ -1219,7 +1325,7 @@ PySparseGPRegression::PySparseGPRegression(
     py::array_t<double, py::array::c_style | py::array::forcecast> Yin,
     py::array_t<double, py::array::c_style | py::array::forcecast> Zin,
     const std::string& approx,
-    bool inducing_fixed,
+    py::object inducing_fixed,
     int verbosity,
     py::object kernel,
     const std::string& inducing,
@@ -1227,14 +1333,16 @@ PySparseGPRegression::PySparseGPRegression(
     unsigned int arccos_order,
     bool learn_window_width,
     bool learn_window_widths,
-    const std::string& sparse_linalg)
+    const std::string& sparse_linalg,
+    bool odd_parity)
     : X(matrixFromNumpy(Xin)),
       Y(matrixFromNumpy(Yin)),
       Z(matrixFromNumpy(Zin)),
       approxType("dtcvar"),
-      inducingFixed(inducing_fixed),
+      inducingFixed(false),
       learnWindowWidth(learn_window_width),
-      learnWindowWidths(learn_window_widths)
+      learnWindowWidths(learn_window_widths),
+      oddParity(odd_parity)
 {
   checkXY(X, Y);
   if(arccos_order > 1)
@@ -1283,20 +1391,58 @@ PySparseGPRegression::PySparseGPRegression(
     inducingType = "weightspace";
     weightSpace = true;
   }
+  else if(inducing == "hermite")
+  {
+    inducingType = "hermite";
+  }
   else
   {
     throw ndlexceptions::Error(
         "SparseGPRegression inducing='" + inducing
-        + "' is not supported. Use 'points' (default) or 'weightspace'.");
+        + "' is not supported. Use 'points' (default), 'weightspace' or 'hermite'.");
+  }
+  const bool hermite = (inducingType == "hermite");
+
+  // inducing_fixed: None means "left at default". Hermite windows have no free
+  // parameters, so the default resolves to fixed; an explicit False is E4.
+  if(inducing_fixed.is_none())
+    inducingFixed = hermite;
+  else
+  {
+    inducingFixed = py::cast<bool>(inducing_fixed);
+    if(hermite && !inducingFixed)
+      throw ndlexceptions::Error(
+          "Hermite inducing (E4): windows have no free parameters; inducing_fixed=False "
+          "cannot be honoured. Omit inducing_fixed (it resolves to fixed) or pass True.");
+  }
+  // E3: any width option is a request Hermite cannot deliver.
+  if(hermite)
+  {
+    bool widthRequested = learn_window_width || learn_window_widths;
+    if(!window_width.is_none())
+    {
+      if(py::isinstance<py::float_>(window_width) || py::isinstance<py::int_>(window_width))
+        widthRequested = widthRequested || py::cast<double>(window_width) > 0.0;
+      else
+        widthRequested = true;
+    }
+    if(widthRequested)
+      throw ndlexceptions::Error(
+          "Hermite inducing (E3): Hermite windows have no width; window_width and "
+          "learn_window_width(s) cannot be used with inducing='hermite'.");
   }
 
   kern = std::make_unique<CCmpndKern>(X);
   if(kernelIsPartsList(kernel))
   {
+    if(hermite)
+      throw ndlexceptions::Error(
+          "Custom gpc.kern compounds are not supported with inducing='hermite'; "
+          "use kernel='mlp' or 'relu'.");
     if(weightSpace)
       throw ndlexceptions::Error(
           "Custom gpc.kern compounds are not supported with inducing='weightspace'; "
-          "use kernel='mlp' or 'arccos' string names.");
+          "use kernel='mlp', 'relu' or 'arccos' string names.");
     py::list parts = py::reinterpret_borrow<py::list>(kernel);
     kernelType = addPartsCompound(*kern, X, parts);
   }
@@ -1305,7 +1451,11 @@ PySparseGPRegression::PySparseGPRegression(
     const std::string kernelName = py::cast<std::string>(kernel);
     const SignalKind kind = parseSignalKind(kernelName);
     kernelType = signalKindLabel(kind);
-    if(weightSpace)
+    if(hermite && kind != SignalKind::Mlp && kind != SignalKind::Relu)
+      throw ndlexceptions::Error(
+          "Hermite inducing (E2): inducing='hermite' requires kernel='mlp' or 'relu', got '" +
+          kernelName + "'.");
+    if(weightSpace || hermite)
       addWeightSpaceCompound(*kern, X, kind, arccos_order);
     else
       addFtcStyleCompound(*kern, X, kind, arccos_order);
@@ -1328,6 +1478,13 @@ PySparseGPRegression::PySparseGPRegression(
     CInducing* pInd = model->getInducing();
     if(pInd == 0)
       throw ndlexceptions::Error("weight-space inducing object missing after setInducingType");
+    if(oddParity)
+    {
+      CInducingWeightSpace* pWs = dynamic_cast<CInducingWeightSpace*>(pInd);
+      if(pWs == 0)
+        throw ndlexceptions::Error("odd_parity requires weight-space inducing.");
+      pWs->setOddParity(true);
+    }
 
     // CIP-0032: window_width may be a scalar or length-M vector.
     bool haveVectorS = false;
@@ -1390,6 +1547,14 @@ PySparseGPRegression::PySparseGPRegression(
             "(s is packed with free inducing parameters).");
       pInd->setLearnWindowWidth(true);
     }
+  }
+  else if(hermite)
+  {
+    model->setInducingType("hermite"); // E1 / E2 / E4 / E5 raised in C++ before any change
+  }
+  else if(oddParity)
+  {
+    throw ndlexceptions::Error("odd_parity=True is only supported with inducing='weightspace'.");
   }
   else if(learnWindowWidth || learnWindowWidths)
   {
@@ -1470,6 +1635,41 @@ std::pair<py::array_t<double>, py::array_t<double>> PySparseGPRegression::predic
 py::array_t<double> PySparseGPRegression::inducing_inputs() const
 {
   return matrixToNumpy(Z);
+}
+
+py::array_t<double> PySparseGPRegression::inducing_windows() const
+{
+  const CInducingWeightSpace* pWs =
+      dynamic_cast<const CInducingWeightSpace*>(model->getInducing());
+  if(pWs == 0)
+    throw ndlexceptions::Error("inducing_windows() requires inducing='weightspace'.");
+  return matrixToNumpy(pWs->centres());
+}
+
+py::dict PySparseGPRegression::redundancy_report(unsigned int top_n,
+                                                 double overlap_thresh,
+                                                 double cond_thresh) const
+{
+  const CInducingWeightSpace* pWs =
+      dynamic_cast<const CInducingWeightSpace*>(model->getInducing());
+  if(pWs == 0)
+    throw ndlexceptions::Error("redundancy_report() requires inducing='weightspace'.");
+  const CInducingWeightSpace::RedundancyReport rep =
+      pWs->redundancyReport(top_n, overlap_thresh, cond_thresh);
+  py::list pairs;
+  for(size_t k = 0; k < rep.topPairs.size(); k++)
+  {
+    pairs.append(py::make_tuple(rep.topPairs[k].i, rep.topPairs[k].j, rep.topPairs[k].overlap));
+  }
+  py::dict out;
+  out["cond"] = rep.cond;
+  out["min_eig"] = rep.minEig;
+  out["max_eig"] = rep.maxEig;
+  out["max_overlap"] = rep.maxOverlap;
+  out["pinned_count"] = rep.pinnedCount;
+  out["collapsed"] = rep.collapsed;
+  out["top_pairs"] = pairs;
+  return out;
 }
 
 double PySparseGPRegression::window_width() const
@@ -1569,7 +1769,7 @@ void bind_gp(py::module_& m)
            py::arg("likelihood") = py::str("gaussian"),
            py::arg("inference") = "exact",
            "Construct FTC GP (Gaussian exact, or CIP-003A likelihood + Laplace).\n\n"
-           "kernel: string name ('rbf', 'eq'/'ExpQuad', 'mlp', 'arccos') builds the\n"
+           "kernel: string name ('rbf', 'eq'/'ExpQuad', 'mlp', 'relu', 'arccos') builds the\n"
            "CIP-0027 signal-only compound (noise is likelihood.variance), or a parts\n"
            "list from gpc.kern compounds.\n"
            "likelihood: 'gaussian' (default) or a CIP-003A family / gpc.likelihoods object.\n"
@@ -1698,7 +1898,7 @@ void bind_gp(py::module_& m)
                     py::array_t<double, py::array::c_style | py::array::forcecast>,
                     py::array_t<double, py::array::c_style | py::array::forcecast>,
                     const std::string&,
-                    bool,
+                    py::object,
                     int,
                     py::object,
                     const std::string&,
@@ -1706,12 +1906,13 @@ void bind_gp(py::module_& m)
                     unsigned int,
                     bool,
                     bool,
-                    const std::string&>(),
+                    const std::string&,
+                    bool>(),
            py::arg("X"),
            py::arg("Y"),
            py::arg("Z"),
            py::arg("approx") = "dtcvar",
-           py::arg("inducing_fixed") = false,
+           py::arg("inducing_fixed") = py::none(),
            py::arg("verbosity") = 0,
            py::arg("kernel") = py::str("rbf"),
            py::arg("inducing") = "points",
@@ -1720,13 +1921,15 @@ void bind_gp(py::module_& m)
            py::arg("learn_window_width") = false,
            py::arg("learn_window_widths") = false,
            py::arg("sparse_linalg") = "lq",
+           py::arg("odd_parity") = false,
            "Construct sparse Gaussian GP with inducing inputs Z.\n\n"
            "approx: 'dtcvar' (default), 'fitc', or 'dtc'.\n"
            "sparse_linalg: 'lq' (default), 'stable', or 'legacy' "
            "(inducing-side factor; orthogonal to approx; CIP-001B / CIP-0016).\n"
            "kernel: string name or gpc.kern parts list (parts list needs inducing='points').\n"
-           "inducing: 'points' (default) or 'weightspace' (mlp/arccos string kernels).\n"
-           "inducing_fixed defaults False (matches CGp); pass True to freeze Z/W.\n"
+           "inducing: 'points' (default), 'weightspace' (mlp/arccos string kernels) or 'hermite' (mlp only; CIP-003D).\n"
+           "inducing_fixed defaults to None: False for points/weightspace (matches CGp), True for hermite\n"
+           "(no free parameters; an explicit False raises E4). Pass True to freeze Z/W.\n"
            "window_width: scalar or length-M array (CIP-0032 per-unit s_m).\n"
            "learn_window_width: optimise global tied s; learn_window_widths: untied s_m.")
       .def("set_by_path",
@@ -1786,7 +1989,9 @@ void bind_gp(py::module_& m)
       .def_property_readonly(
           "kernel_type", &PySparseGPRegression::kernel_type, "Kernel label / compound summary.")
       .def_property_readonly(
-          "inducing_type", &PySparseGPRegression::inducing_type, "'points' or 'weightspace'.")
+          "inducing_type", &PySparseGPRegression::inducing_type, "'points', 'weightspace' or 'hermite'.")
+      .def("hermite_warnings", &PySparseGPRegression::hermite_warnings,
+           "W1-W3 (CIP-003D) as strings for Hermite inducing; empty otherwise.")
       .def_property_readonly(
           "inducing_fixed",
           &PySparseGPRegression::inducing_fixed,
@@ -1806,7 +2011,20 @@ void bind_gp(py::module_& m)
       .def_property_readonly(
           "window_widths",
           &PySparseGPRegression::window_widths,
-          "Per-unit weight-space window widths as a length-M array (CIP-0032).");
+          "Per-unit weight-space window widths as a length-M array (CIP-0032).")
+      .def_property_readonly(
+          "odd_parity",
+          &PySparseGPRegression::odd_parity,
+          "True if odd-parity weight-space windows are enabled (CIP-0045).")
+      .def("inducing_windows",
+           &PySparseGPRegression::inducing_windows,
+           "Weight-space window centres W (M x (d+2): direction | offset; CIP-0045).")
+      .def("redundancy_report",
+           &PySparseGPRegression::redundancy_report,
+           py::arg("top_n") = 5,
+           py::arg("overlap_thresh") = 0.98,
+           py::arg("cond_thresh") = 1e5,
+           "K_uu redundancy diagnostics: cond, max_overlap, pinned_count, collapsed, top_pairs (CIP-0045).");
   defineSampling(clsSparse);
 
   m.def(

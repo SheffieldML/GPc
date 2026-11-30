@@ -40,7 +40,7 @@ print(m.param_paths())
 print(m.objective())  # −log-likelihood (SCG minimises this)
 ```
 
-**Shorthand:** string `kernel='rbf'` / `'eq'` / `'mlp'` / `'arccos'` builds a **signal-only** compound; observation noise is `likelihood.variance` (CIP-0027).
+**Shorthand:** string `kernel='rbf'` / `'eq'` / `'mlp'` / `'relu'` / `'arccos'` builds a **signal-only** compound; observation noise is `likelihood.variance` (CIP-0027).
 
 Install / build: see [`../README.md`](../README.md).
 

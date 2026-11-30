@@ -81,11 +81,25 @@ void packOptIntoStochastic(CSvgp& layer, const CMatrix& gKern, const CMatrix& gZ
   unsigned int counter = 0;
   for(unsigned int i = 0; i < gKern.getCols(); i++)
     gOut.setVal(gKern.getVal(i), counter++);
+  // Fixed-window families (Hermite) reserve no inducing parameters: pack gZ only
+  // up to the count the optimiser vector holds.
+  const unsigned int zEnd = counter + layer.getInducing()->getNumParams();
   for(unsigned int j = 0; j < gZ.getCols(); j++)
     for(unsigned int i = 0; i < gZ.getRows(); i++)
-      gOut.setVal(gZ.getVal(i, j), counter++);
+      if(counter < zEnd)
+        gOut.setVal(gZ.getVal(i, j), counter++);
   while(counter < nOpt - 1)
     gOut.setVal(0.0, counter++);
+  // Learned window widths are the last slots of the inducing block; see
+  // CSvgp::packInducingGrad.
+  if(layer.getInducing()->learnsWindowWidth())
+  {
+    const unsigned int nS = layer.getInducing()->numLearnedWindowWidths();
+    const unsigned int nInd = layer.getInducing()->getNumParams();
+    DIMENSIONMATCH(nS <= nInd);
+    for(unsigned int i = 0; i < nS; i++)
+      gOut.setVal(layer.getInducing()->windowWidthGradAt(i), zEnd - nS + i);
+  }
   if(nOpt > 0 && counter == nOpt - 1)
     gOut.setVal(gBeta, counter++);
   for(unsigned int i = 0; i < gQ.getCols(); i++)
@@ -172,6 +186,8 @@ void CDeepGp::rebuildLayers(double beta)
     if(inducingTypes[ell] != "points")
       layers[ell]->setInducingType(inducingTypes[ell]);
     layers[ell]->setDropResidual(dropResidual);
+    // Deep-GP cores use only the explicit-input API; skip O(M N) full-data work.
+    layers[ell]->setLazyFullData(true);
     if(ell + 1 < numLayers)
     {
       CMatrix m(layers[ell]->getNumInducing(), layers[ell]->getOutputDim());
@@ -285,17 +301,9 @@ void CDeepGp::initKernVariances(double chi)
   const double hidVar = chi / (double)(numLayers - 1);
   for(unsigned int ell = 0; ell + 1 < numLayers; ell++)
   {
-    CKern* k = pkerns[ell];
-    if(k->getNumParams() >= 2)
-    {
-      try { k->setParam(hidVar, 1); }
-      catch(...) {}
-    }
-    else if(k->getNumParams() == 1)
-    {
-      try { k->setParam(hidVar, 0); }
-      catch(...) {}
-    }
+    // Signal strength via the kernel's own accessor. Writing to a parameter index
+    // instead is wrong for MLP ([weight, bias, variance]), where index 1 is the bias.
+    pkerns[ell]->setVariance(hidVar);
   }
 }
 
@@ -322,8 +330,10 @@ void CDeepGp::setLayerInducingType(unsigned int ell, const string& typeName)
 {
   if(ell >= numLayers)
     throw ndlexceptions::Error("CDeepGp::setLayerInducingType: layer out of range");
-  inducingTypes[ell] = typeName;
+  // Set on the layer first: a refused type (E1/E2/E5 for Hermite) must leave the
+  // recorded type, and therefore the stream, unchanged.
   layers[ell]->setInducingType(typeName);
+  inducingTypes[ell] = typeName;
   layers[ell]->setQParamMode(CSvgp::QModeCholesky);
   layers[ell]->setDropResidual(dropResidual);
   if(ell + 1 < numLayers)
@@ -341,6 +351,21 @@ void CDeepGp::setLayerInducingType(unsigned int ell, const string& typeName)
     layers[ell]->setWhitenedQ(m, S);
   }
   packLayerOffsets();
+}
+
+vector<string> CDeepGp::hermiteWarnings() const
+{
+  vector<string> out;
+  for(unsigned int ell = 0; ell < numLayers; ell++)
+  {
+    if(inducingTypes[ell] != "hermite")
+      continue;
+    for(const string& w : layers[ell]->hermiteWarnings())
+      out.push_back("layer " + to_string(ell) + ": " + w);
+    if(ell + 1 < numLayers)
+      out.push_back(CInducingHermite::hiddenLayerWarning(ell, numLayers));
+  }
+  return out;
 }
 
 string CDeepGp::getLayerInducingType(unsigned int ell) const
@@ -361,6 +386,9 @@ void CDeepGp::setLayerLearnWindowWidth(unsigned int ell, bool learn, bool untied
 {
   if(ell >= numLayers)
     throw ndlexceptions::Error("CDeepGp::setLayerLearnWindowWidth: layer out of range");
+  if(layers[ell]->getInducing()->typeName() == "hermite" && learn)
+    throw ndlexceptions::Error(
+        "Hermite inducing (E3): Hermite windows have no width; learn_window_width cannot be enabled.");
   CInducingWeightSpace* pWs =
       dynamic_cast<CInducingWeightSpace*>(layers[ell]->getInducing());
   if(pWs == 0)
@@ -374,6 +402,15 @@ void CDeepGp::setLayerLearnWindowWidth(unsigned int ell, bool learn, bool untied
 void CDeepGp::setLikelihood(CNoise* noise)
 {
   layers.back()->setLikelihood(noise);
+}
+
+void CDeepGp::adoptLikelihood(std::unique_ptr<CNoise> noise)
+{
+  if(!noise)
+    throw ndlexceptions::Error("CDeepGp::adoptLikelihood: null likelihood");
+  noise->setTarget(&Y);
+  setLikelihood(noise.get());
+  ownedLikelihood = std::move(noise);
 }
 
 CNoise* CDeepGp::getLikelihood() const
@@ -461,6 +498,10 @@ double CDeepGp::objectiveGradBatch(const vector<unsigned int>& batch, CMatrix& g
   const unsigned int Ptot = getStochasticNumParams();
   g.resize(1, Ptot);
   g.zeros();
+
+  // CIP-0040: kernels with an estimated diagonal draw fresh samples for each minibatch.
+  for(unsigned int ell = 0; ell < numLayers; ell++)
+    pkerns[ell]->advanceDiagSeed();
 
   if(numLayers == 1)
     return layers[0]->objectiveGradBatch(batch, g);
@@ -556,14 +597,20 @@ double CDeepGp::objectiveGradBatch(const vector<unsigned int>& batch, CMatrix& g
             gVar.setVal(gh * epss[ell].getVal(b, j) / (2.0 * s), b, j);
           }
       CMatrix gKernH, gZH, gQH, gXH;
-      layers[ell]->marginalsGradAt(Hs[ell], gMean, gVar, gKernH, gZH, gQH, &gXH);
+      // CIP-0040: the data inputs of layer 0 need no gradient (and a convolutional
+      // first layer cannot supply one), so skip the input-gradient path there.
+      layers[ell]->marginalsGradAt(Hs[ell], gMean, gVar, gKernH, gZH, gQH,
+                                   ell > 0 ? &gXH : 0);
 
-      CMatrix gHprev(B, layerDims[ell]);
-      gHprev.gemm(gH, meanP[ell], 1.0, 0.0, "n", "t");
-      for(unsigned int b = 0; b < B; b++)
-        for(unsigned int d = 0; d < layerDims[ell]; d++)
-          gHprev.setVal(gHprev.getVal(b, d) + gXH.getVal(b, d), b, d);
-      gH.deepCopy(gHprev);
+      if(ell > 0)
+      {
+        CMatrix gHprev(B, layerDims[ell]);
+        gHprev.gemm(gH, meanP[ell], 1.0, 0.0, "n", "t");
+        for(unsigned int b = 0; b < B; b++)
+          for(unsigned int d = 0; d < layerDims[ell]; d++)
+            gHprev.setVal(gHprev.getVal(b, d) + gXH.getVal(b, d), b, d);
+        gH.deepCopy(gHprev);
+      }
 
       CMatrix gThis;
       packOptIntoStochastic(*layers[ell], gKernH, gZH, 0.0, gQH, gThis);
@@ -754,10 +801,29 @@ void CDeepGp::predictMeanVar(const CMatrix& Xstar, CMatrix& mu, CMatrix& var,
     }
 }
 
+double CDeepGp::layerInputMeanSqNorm(unsigned int ell) const
+{
+  BOUNDCHECK(ell < numLayers);
+  const CMatrix& H = layerX[ell];
+  double s = 0.0;
+  for(unsigned int n = 0; n < H.getRows(); n++)
+    for(unsigned int d = 0; d < H.getCols(); d++)
+      s += H.getVal(n, d) * H.getVal(n, d);
+  return s / static_cast<double>(H.getRows());
+}
+
 double CDeepGp::jacobianSpread(unsigned int nProbe, uint64_t probeSeed) const
 {
+  double spread, meanLog;
+  jacobianStats(nProbe, probeSeed, true, spread, meanLog);
+  return spread;
+}
+
+void CDeepGp::jacobianStats(unsigned int nProbe, uint64_t probeSeed, bool prior,
+                            double& medianSpread, double& medianMeanLogSv) const
+{
   if(nProbe == 0)
-    throw ndlexceptions::Error("CDeepGp::jacobianSpread: nProbe >= 1");
+    throw ndlexceptions::Error("CDeepGp::jacobianStats: nProbe >= 1");
   // Rectangular maps (CIP-003C): J is Dout x Din with min(Din,Dout) singular
   // values, taken from the smaller of J^T J (Din x Din) and J J^T.
   const unsigned int Din = inputDim;
@@ -765,8 +831,9 @@ double CDeepGp::jacobianSpread(unsigned int nProbe, uint64_t probeSeed) const
   const unsigned int k = min(Din, Dout);
   mt19937_64 prng(probeSeed);
   normal_distribution<double> nd(0.0, 1.0);
-  vector<double> spreads;
+  vector<double> spreads, meanLogs;
   spreads.reserve(nProbe);
+  meanLogs.reserve(nProbe);
   const double h = 1e-4;
 
   for(unsigned int t = 0; t < nProbe; t++)
@@ -779,6 +846,11 @@ double CDeepGp::jacobianSpread(unsigned int nProbe, uint64_t probeSeed) const
     vector<CMatrix> vs(numLayers);
     for(unsigned int ell = 0; ell < numLayers; ell++)
     {
+      if(!prior)
+      {
+        vs[ell].deepCopy(layers[ell]->getWhitenedMean());
+        continue;
+      }
       const unsigned int Mi = layers[ell]->getNumInducing();
       const unsigned int Do = layers[ell]->getOutputDim();
       vs[ell].resize(Mi, Do);
@@ -808,18 +880,22 @@ double CDeepGp::jacobianSpread(unsigned int nProbe, uint64_t probeSeed) const
     G.setSymmetric(true);
     CMatrix lam(1, k);
     G.syev(lam, "n", "l");
-    double lmin = 1e300, lmax = 0.0;
+    double lmin = 1e300, lmax = 0.0, sumLog = 0.0;
     for(unsigned int i = 0; i < k; i++)
     {
       const double s = sqrt(max(fabs(lam.getVal(i)), 0.0));
       lmin = min(lmin, s);
       lmax = max(lmax, s);
+      sumLog += log(max(s, 1e-300));
     }
+    meanLogs.push_back(sumLog / static_cast<double>(k));
     const double spread = log(max(lmax, 1e-300)) - log(max(lmin, 1e-300));
     spreads.push_back(spread);
   }
   sort(spreads.begin(), spreads.end());
-  return spreads[spreads.size() / 2];
+  sort(meanLogs.begin(), meanLogs.end());
+  medianSpread = spreads[spreads.size() / 2];
+  medianMeanLogSv = meanLogs[meanLogs.size() / 2];
 }
 
 void CDeepGp::display(ostream& os) const
@@ -831,6 +907,8 @@ void CDeepGp::display(ostream& os) const
      << " dropResidual=" << (dropResidual ? 1 : 0) << endl;
   os << "  samples=" << numSamples
      << " natgrad_gamma=" << natGradGamma << endl;
+  if(!layers.empty() && layers.back()->getLikelihood() != 0)
+    os << "  likelihood=" << layers.back()->getLikelihood()->getType() << endl;
   os << "  dims:";
   for(unsigned int ell = 0; ell <= numLayers; ell++)
     os << " " << layerDims[ell];
@@ -864,6 +942,16 @@ void CDeepGp::writeParamsToStream(ostream& os) const
   {
     writeToStream(os, "numInducing", M[ell]);
     writeToStream(os, "inducingType", inducingTypes[ell]);
+    if(inducingTypes[ell] == "hermite")
+    {
+      // CIP-003D: V and ks stored explicitly (see CGp).
+      const CInducingHermite* ph =
+          dynamic_cast<const CInducingHermite*>(layers[ell]->getInducing());
+      if(ph == 0)
+        throw ndlexceptions::Error("CDeepGp: hermite layer without a hermite inducing object");
+      ph->directions().toStream(os);
+      ph->degreesAsRow().toStream(os);
+    }
   }
   X.toStream(os);
   Y.toStream(os);
@@ -880,6 +968,12 @@ void CDeepGp::writeParamsToStream(ostream& os) const
     if(np > 0)
       peWrite.deepCopy(pe);
     peWrite.toStream(os);
+  }
+  // Optional trailing block (absent in files written before CIP-003E Phase 6).
+  if(layers.back()->getLikelihood() != 0)
+  {
+    writeToStream(os, "hasLikelihood", true);
+    writeNoiseToStream(*layers.back()->getLikelihood(), os);
   }
 }
 
@@ -906,10 +1000,17 @@ void CDeepGp::readParamsFromStream(istream& is)
     layerDims[ell] = (unsigned int)readIntFromStream(is, "dim");
   M.resize(numLayers);
   inducingTypes.resize(numLayers);
+  vector<std::unique_ptr<CInducingHermite> > hermiteLoaded(numLayers);
+  vector<CMatrix> hermiteV(numLayers), hermiteKs(numLayers);
   for(unsigned int ell = 0; ell < numLayers; ell++)
   {
     M[ell] = (unsigned int)readIntFromStream(is, "numInducing");
     inducingTypes[ell] = readStringFromStream(is, "inducingType");
+    if(inducingTypes[ell] == "hermite")
+    {
+      hermiteV[ell].fromStream(is);
+      hermiteKs[ell].fromStream(is);
+    }
   }
   X.resize(nData, inputDim);
   Y.resize(nData, outputDim);
@@ -932,11 +1033,31 @@ void CDeepGp::readParamsFromStream(istream& is)
     savedParams[ell].fromStream(is);
   }
 
+  // E6: Hermite data validated here, before any layer is rebuilt; the window-space
+  // dimension comes from the kernel (the patch dimension for a convolutional layer).
+  for(unsigned int ell = 0; ell < numLayers; ell++)
+    if(inducingTypes[ell] == "hermite")
+      hermiteLoaded[ell].reset(CInducingHermite::fromStreamData(
+          hermiteV[ell], hermiteKs[ell], M[ell], pkerns[ell]->wsDomainDim()));
+
+  std::unique_ptr<CNoise> loadedLikelihood;
+  is >> std::ws;
+  if(is.peek() != std::char_traits<char>::eof())
+  {
+    if(readBoolFromStream(is, "hasLikelihood"))
+      loadedLikelihood.reset(readNoiseFromStream(is));
+  }
+
   rebuildLayers(betaStore);
+  ownedLikelihood.reset();
+  if(loadedLikelihood)
+    adoptLikelihood(std::move(loadedLikelihood));  // before parameters: it changes the free set
   for(unsigned int ell = 0; ell < numLayers; ell++)
   {
     meanP[ell].deepCopy(savedMeanP[ell]);
-    if(inducingTypes[ell] != "points")
+    if(hermiteLoaded[ell])
+      layers[ell]->setInducing(hermiteLoaded[ell].release()); // stored V, ks
+    else if(inducingTypes[ell] != "points")
       layers[ell]->setInducingType(inducingTypes[ell]);
     layers[ell]->setDropResidual(dropResidual);
     layers[ell]->setStochasticParams(savedParams[ell]);

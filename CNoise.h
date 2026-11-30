@@ -196,6 +196,14 @@ void laplacePointDerivs(const CNoise& noise,
                         double& W,
                         double& dWdf);
 
+// CIP-003E Phase 6: multi-class targets are one-hot N x K inside the library; integer
+// labels are converted here, at the boundary (loaders, CLI, Python), and nowhere else.
+// labels: N x 1 integers in 0..K-1 (numClasses = 0 infers K = max + 1, at least 2), or
+// an N x K matrix that is already one-hot (validated and copied). Throws on bad input.
+CMatrix oneHotLabels(const CMatrix& labels, unsigned int numClasses = 0);
+// Class index (argmax) of each row of a one-hot matrix, as an N x 1 matrix.
+CMatrix labelsFromOneHot(const CMatrix& Y);
+
 } // namespace ndlnoise
 
 // The basic noise class. The class allows its parameters to be transformed or optimised. Also noise models can be loaded from matlab files.
@@ -259,6 +267,48 @@ class CNoise : public CTransformable, public CRegularisable, public COptimisable
   // Distinct from ADF logLikelihood(mu, var, y) = log E_q[p(y|f)].
   virtual double expectedLogLikelihood(double y, double mu, double var,
                                        double& gMu, double& gVar) const;
+
+  // ---- CIP-003E Phase 1: block oracles and capabilities ----
+  // A likelihood term is a function of a block of blockSize() consecutive output
+  // columns. Independent likelihoods have blockSize 1 and the defaults below are
+  // the existing element-wise code, so behaviour is unchanged. y, mu, var, g* are
+  // arrays of length blockSize(); j0 is the first output column of the block
+  // (per-output biases are keyed on the column).
+  virtual unsigned int blockSize() const { return 1; }
+  enum Capability { CapExpectedLogLik = 1, CapPointDerivs = 2,
+                    CapCavityMoments = 4, CapPredictive = 8 };
+  virtual unsigned int capabilities() const;
+  // Throw NotImplementedError naming `consumer` and this noise type.
+  void requireCapability(unsigned int cap, const string& consumer) const;
+  void requireScalarBlocks(const string& consumer) const;
+
+  // VI: sum_k E_q[log p(y|f)] over the block; gMu/gVar are per output.
+  virtual double expectedLogLikelihoodBlock(const double* y, const double* mu,
+                                            const double* var, unsigned int j0,
+                                            double* gMu, double* gVar) const;
+  // Laplace: log p, gradient g (length blockSize), negative Hessian W
+  // (blockSize x blockSize) and optionally dW/df: for blockSize 1 a 1x1 matrix, for
+  // blockSize b a (b*b) x b matrix with entry (a*b+c, d) = dW_ac/df_d.
+  virtual void pointDerivsBlock(const double* y, const double* f, unsigned int j0,
+                                double* logp, double* g, CMatrix& negHessian,
+                                CMatrix* dNegHessian = 0) const;
+  // EP / ADF: derivatives of log Z (cavity N(mu, var)) in the sense of
+  // getGradInputs: dMu = dlogZ/dmu, dVar = dlogZ/dvar. (log Z itself is added with
+  // block EP in Phase 2.)
+  virtual void cavityMomentsBlock(const double* y, const double* mu, const double* var,
+                                  unsigned int j0, double* dMu, double* dVar) const;
+  // Explicit-argument element form behind getGradInputs; implemented by the
+  // likelihoods that advertise CapCavityMoments.
+  virtual void cavityMomentsElement(double y, double mu, double var, unsigned int j,
+                                    double& gmu, double& gvs) const;
+  // log Z = log E_{N(mu,var)}[p(y|f)] over the block (the normaliser behind
+  // cavityMomentsBlock). Default: sum of logZElement over the block's outputs.
+  virtual double logZBlock(const double* y, const double* mu, const double* var,
+                           unsigned int j0) const;
+  virtual double logZElement(double y, double mu, double var, unsigned int j) const;
+  // Class probabilities for one block of marginals (block likelihoods).
+  virtual void predictBlock(const double* mu, const double* var, unsigned int j0,
+                            double* prob) const;
   virtual void writeParamsToStream(ostream& out) const;
   virtual void readParamsFromStream(istream& in);
   // CIP-003B: reads an optional trailing numPriors block; leaves the stream untouched if absent.
@@ -534,6 +584,9 @@ class CGaussianNoise : public CNoise {
   double getParam(unsigned int index) const;
   void getGradParams(CMatrix& g) const;
   void getGradInputs(double& gmu, double& gvs, unsigned int i, unsigned int j) const;
+  void cavityMomentsElement(double y, double mu, double var, unsigned int j,
+                            double& gmu, double& gvs) const;
+  double logZElement(double y, double mu, double var, unsigned int j) const;
   void getNuG(CMatrix& g, CMatrix& nu, unsigned int index) const;
   void updateSites(CMatrix& m, CMatrix& beta, unsigned int actIndex, const CMatrix& g, const CMatrix& nu, unsigned int index) const;
   void test(const CMatrix& muout, const CMatrix& varSigmaOut, const CMatrix& yTest) const;
@@ -697,6 +750,9 @@ class CProbitNoise : public CNoise
   double getParam(unsigned int index) const;
   void getGradParams(CMatrix& g) const;
   void getGradInputs(double& gmu, double& gvs, unsigned int i, unsigned int j) const;
+  void cavityMomentsElement(double y, double mu, double var, unsigned int j,
+                            double& gmu, double& gvs) const;
+  double logZElement(double y, double mu, double var, unsigned int j) const;
   void test(const CMatrix& muout, const CMatrix& varSigmaOut, const CMatrix& yTest) const;
   void out(CMatrix& yPred, const CMatrix& muTest, const CMatrix& varSigmaTest) const;
   void out(CMatrix& yPred, CMatrix& probOut, const CMatrix& muTest, const CMatrix& varSigmaTest) const;
@@ -716,6 +772,20 @@ class CProbitNoise : public CNoise
   {
     return bias.getVal(0, index);
   }
+  // CIP-003E: GPy-convention probit. The likelihood is Phi(y f) with the unit
+  // softener inside the likelihood (sigma2 = 1), so the cavity moments are
+  // Phi(mu/sqrt(1+v)) and the latent is f, as in GPy's Bernoulli. Bias is
+  // fixed at zero. The default (false) keeps the CIP-0027 convention: a step
+  // function on f + eps with the softener as White in K, which is what IVM/ADF
+  // expect. Runtime state: not written to .model streams.
+  void setGpyMode(bool on)
+  {
+    gpyMode = on;
+    sigma2 = on ? 1.0 : 1e-6;
+    if(on && bias.getCols()>0)
+      bias.zeros();
+  }
+  bool isGpyMode() const { return gpyMode; }
   // CIP-0027: probit σ² is fixed (softener is White-in-K); expose for tests.
   double getSigma2() const { return sigma2; }
   
@@ -731,6 +801,7 @@ class CProbitNoise : public CNoise
   double sigma2;
   CMatrix bias;
   mutable double ellBias;
+  bool gpyMode = false;
 };
 
 // The null category noise model for semi-supervised learning (see Lawrence and Jordan in NIPS 2004).
@@ -762,6 +833,9 @@ class CNcnmNoise : public CNoise {
   double getParam(unsigned int index) const;
   void getGradParams(CMatrix& g) const;
   void getGradInputs(double& gmu, double& gvs, unsigned int i, unsigned int j) const;
+  void cavityMomentsElement(double y, double mu, double var, unsigned int j,
+                            double& gmu, double& gvs) const;
+  double logZElement(double y, double mu, double var, unsigned int j) const;
   void test(const CMatrix& muout, const CMatrix& varSigmaOut, const CMatrix& yTest) const;
   void out(CMatrix& yPred, const CMatrix& muTest, const CMatrix& varSigmaTest) const;
   void out(CMatrix& yPred, CMatrix& probOut, const CMatrix& muTest, const CMatrix& varSigmaTest) const;
@@ -850,6 +924,9 @@ class COrderedNoise : public CNoise {
   double getParam(unsigned int index) const;
   void getGradParams(CMatrix& g) const;
   void getGradInputs(double& gmu, double& gvs, unsigned int i, unsigned int j) const;
+  void cavityMomentsElement(double y, double mu, double var, unsigned int j,
+                            double& gmu, double& gvs) const;
+  double logZElement(double y, double mu, double var, unsigned int j) const;
   void test(const CMatrix& muout, const CMatrix& varSigmaOut, const CMatrix& yTest) const;
   void out(CMatrix& yPred, const CMatrix& muTest, const CMatrix& varSigmaTest) const;
   void out(CMatrix& yPred, CMatrix& probOut, const CMatrix& muTest, const CMatrix& varSigmaTest) const;
@@ -1209,6 +1286,165 @@ class CGammaNoise : public CNoise {
   double beta;
 };
 
+
+/** CIP-003E Phase 4: robust-max multi-class likelihood (Hernandez-Lobato et al. 2011).
+ *  One block of K latents per datum, one-hot targets. p(y=c|f) = 1-eps if c is the
+ *  argmax of f and eps/(K-1) otherwise, so the expectation under independent
+ *  Gaussian marginals needs only P(argmax = c), a one-dimensional integral
+ *  int N(f_c) prod_{k!=c} Phi((f_c-mu_k)/s_k) df_c done by composite
+ *  Gauss-Legendre with breakpoints at the Phi transitions (robust to small
+ *  variances, unlike fixed Gauss-Hermite). eps is a fixed hyperparameter. The
+ *  likelihood is piecewise constant in f, so there is no Laplace capability. */
+class CRobustMaxNoise : public CNoise {
+ public:
+  CRobustMaxNoise() : numClasses(2), eps(1e-3) { _init(); }
+  CRobustMaxNoise(CMatrix* pyin, unsigned int classes, double epsilon = 1e-3)
+    : numClasses(classes), eps(epsilon)
+  {
+    BOUNDCHECK(classes >= 2);
+    BOUNDCHECK(epsilon > 0.0 && epsilon < 1.0 - 1.0/classes);
+    _init();
+    setTarget(pyin);
+    initNames();
+    initVals();
+    initParams();
+  }
+  ~CRobustMaxNoise();
+
+  unsigned int blockSize() const { return numClasses; }
+  unsigned int capabilities() const;
+  unsigned int getNumClasses() const { return numClasses; }
+  double getEps() const { return eps; }
+  void setEps(double e) { BOUNDCHECK(e > 0.0 && e < 1.0 - 1.0/numClasses); eps = e; }
+
+  /** P(argmax f = c) for f_k ~ N(mu_k, var_k) independent, with derivatives in
+   *  every mu_k and var_k (either derivative pointer may be null). */
+  static double classProbability(const double* mu, const double* var,
+                                 unsigned int K, unsigned int c,
+                                 double* dMu, double* dVar);
+  /** d/d eps of the block expected log-likelihood (for tests / future learning of eps). */
+  double expectedLogLikelihoodDEps(const double* y, const double* mu, const double* var) const;
+
+  double expectedLogLikelihoodBlock(const double* y, const double* mu, const double* var,
+                                    unsigned int j0, double* gMu, double* gVar) const;
+  void cavityMomentsBlock(const double* y, const double* mu, const double* var,
+                          unsigned int j0, double* dMu, double* dVar) const;
+  double logZBlock(const double* y, const double* mu, const double* var,
+                   unsigned int j0) const;
+  void predictBlock(const double* mu, const double* var, unsigned int j0,
+                    double* prob) const;
+
+  void initStoreage();
+  void initNames();
+  void initVals();
+  void initParams();
+  ostream& display(ostream& os);
+  void setParams(const CMatrix& params);
+  void setParam(double val, unsigned int index);
+  void getParams(CMatrix& params) const;
+  double getParam(unsigned int index) const;
+  void getGradParams(CMatrix& g) const;
+  void getGradInputs(double& gmu, double& gvs, unsigned int i, unsigned int j) const;
+  void test(const CMatrix& muout, const CMatrix& varSigmaOut, const CMatrix& yTest) const;
+  void out(CMatrix& yPred, const CMatrix& muTest, const CMatrix& varSigmaTest) const;
+  void out(CMatrix& yPred, CMatrix& probOut, const CMatrix& muTest, const CMatrix& varSigmaTest) const;
+  void likelihoods(CMatrix& L, const CMatrix& muTest, const CMatrix& varSigmaTest, const CMatrix& yTest) const;
+  double logLikelihood(const CMatrix& muTest, const CMatrix& varSigmaTest, const CMatrix& yTest) const;
+  double logLikelihood() const
+  {
+    return logLikelihood(activeSites().mu, activeSites().varSigma, *py);
+  }
+  void writeParamsToStream(ostream& out) const;
+  void readParamsFromStream(istream& in);
+
+ private:
+  void _init();
+  unsigned int observedClass(const double* y) const;
+  unsigned int numClasses;
+  double eps;
+};
+
+/** CIP-003E Phase 5: softmax multi-class likelihood, p(y=c|f) = exp(f_c)/sum_k exp(f_k).
+ *  One block of K latents per datum, one-hot targets. Expectations and cavity
+ *  moments are reparameterised Monte Carlo over a fixed set of S standard normal
+ *  draws (antithetic pairs; seed fixed per object), so every estimate is a
+ *  deterministic, differentiable function of (mu, var): gradients are exact
+ *  derivatives of the sampled estimate and finite differences are meaningful.
+ *  The estimator is stochastic in the sense that it carries Monte Carlo error
+ *  ~ 1/sqrt(S); EP with it is not claimed monotone. Laplace uses the exact
+ *  point derivatives (gradient delta - pi, negative Hessian diag(pi) - pi pi^T). */
+class CSoftmaxNoise : public CNoise {
+ public:
+  CSoftmaxNoise() : numClasses(2), numSamples(256), seed(12345) { _init(); resample(); }
+  CSoftmaxNoise(CMatrix* pyin, unsigned int classes, unsigned int samples = 256,
+                unsigned int seedVal = 12345)
+    : numClasses(classes), numSamples(samples), seed(seedVal)
+  {
+    BOUNDCHECK(classes >= 2);
+    BOUNDCHECK(samples >= 2);
+    _init();
+    resample();
+    setTarget(pyin);
+    initNames();
+    initVals();
+    initParams();
+  }
+  ~CSoftmaxNoise();
+
+  unsigned int blockSize() const { return numClasses; }
+  unsigned int capabilities() const;
+  unsigned int getNumClasses() const { return numClasses; }
+  unsigned int getNumSamples() const { return numSamples; }
+  unsigned int getSeed() const { return seed; }
+  void setNumSamples(unsigned int s) { BOUNDCHECK(s >= 2); numSamples = s; resample(); }
+  void setSeed(unsigned int s) { seed = s; resample(); }
+
+  double expectedLogLikelihoodBlock(const double* y, const double* mu, const double* var,
+                                    unsigned int j0, double* gMu, double* gVar) const;
+  void pointDerivsBlock(const double* y, const double* f, unsigned int j0,
+                        double* logp, double* g, CMatrix& negHessian,
+                        CMatrix* dNegHessian = 0) const;
+  void cavityMomentsBlock(const double* y, const double* mu, const double* var,
+                          unsigned int j0, double* dMu, double* dVar) const;
+  double logZBlock(const double* y, const double* mu, const double* var,
+                   unsigned int j0) const;
+  void predictBlock(const double* mu, const double* var, unsigned int j0,
+                    double* prob) const;
+
+  void initStoreage();
+  void initNames();
+  void initVals();
+  void initParams();
+  ostream& display(ostream& os);
+  void setParams(const CMatrix& params);
+  void setParam(double val, unsigned int index);
+  void getParams(CMatrix& params) const;
+  double getParam(unsigned int index) const;
+  void getGradParams(CMatrix& g) const;
+  void getGradInputs(double& gmu, double& gvs, unsigned int i, unsigned int j) const;
+  void test(const CMatrix& muout, const CMatrix& varSigmaOut, const CMatrix& yTest) const;
+  void out(CMatrix& yPred, const CMatrix& muTest, const CMatrix& varSigmaTest) const;
+  void out(CMatrix& yPred, CMatrix& probOut, const CMatrix& muTest, const CMatrix& varSigmaTest) const;
+  void likelihoods(CMatrix& L, const CMatrix& muTest, const CMatrix& varSigmaTest, const CMatrix& yTest) const;
+  double logLikelihood(const CMatrix& muTest, const CMatrix& varSigmaTest, const CMatrix& yTest) const;
+  double logLikelihood() const
+  {
+    return logLikelihood(activeSites().mu, activeSites().varSigma, *py);
+  }
+  void writeParamsToStream(ostream& out) const;
+  void readParamsFromStream(istream& in);
+
+ private:
+  void _init();
+  void resample();
+  unsigned int observedClass(const double* y) const;
+  // softmax probabilities of one sample f (length K), returns log-sum-exp.
+  static double softmaxOf(const double* f, unsigned int K, double* pi);
+  unsigned int numClasses;
+  unsigned int numSamples;
+  unsigned int seed;
+  std::vector<double> draws;  // numSamples x numClasses standard normals
+};
 
 void writeNoiseToStream(const CNoise& noise, ostream& out);
 CNoise* readNoiseFromStream(istream& in);

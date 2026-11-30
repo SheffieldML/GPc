@@ -51,6 +51,9 @@ class CSvgp : public CStochasticOptimisable {
   void setInducing(CInducing* pInd);
   void setInducingType(const string& typeName);
   CInducing* getInducing() { return pInducing; }
+  // CIP-003D: W1-W3 for Hermite inducing on this layer's inputs (empty otherwise).
+  vector<string> hermiteWarnings() const;
+  string hermiteLayoutDescription() const;
   const CInducing* getInducing() const { return pInducing; }
   // Centres storage for families that need a non-owned CMatrix* (points, WN, greens).
   CMatrix& getCentresStorage() { return Z; }
@@ -58,6 +61,21 @@ class CSvgp : public CStochasticOptimisable {
 
   // Recompute K_uu, K_uf, diag K after kernel or inducing changes.
   void updateKernelMatrices();
+
+  // Lazy full-data matrices: when true, updateKernelMatrices() computes only
+  // K_uu and its Cholesky; K_uf, A, diag K, diag Q (all N-sized) are built on
+  // first use by the full-data API (elbo(), elboGrad(batch), full batches).
+  // The explicit-input API (*At, marginalsAt, ...) never needs them, so deep-GP
+  // layer cores avoid O(M N) work per step. Results are identical either way.
+  void setLazyFullData(bool val);
+  bool isLazyFullData() const { return lazyFullData; }
+  bool fullDataBuilt() const { return fullDataValid; }
+
+  // CIP-003F equivalence oracle: when true, use the original element-loop and
+  // full-data code paths instead of the O(B) routed / BLAS-3 ones. Results agree
+  // to round-off; tests compare the two. Default false.
+  void setLegacyPaths(bool val) { legacyPaths = val; }
+  bool isLegacyPaths() const { return legacyPaths; }
 
   // Full-batch ELBO.
   double elbo() const;
@@ -89,7 +107,7 @@ class CSvgp : public CStochasticOptimisable {
   CKern* getKern() { return pkern; }
   const CKern* getKern() const { return pkern; }
   // Optional non-Gaussian likelihood (Phase 4). Null => internal Gaussian beta.
-  void setLikelihood(CNoise* noise) { pnoise = noise; }
+  void setLikelihood(CNoise* noise);
   CNoise* getLikelihood() const { return pnoise; }
 
   // CIP-0035 Phase 4: drop Nyström residual k−Q from q(f) variance (finite-network
@@ -162,6 +180,8 @@ class CSvgp : public CStochasticOptimisable {
                        CMatrix* gXOrNull) const;
   // sum_j KL(q(v_j) || N(0,I)); optional ∂KL/∂packed-q into gQOrNull (Cholesky).
   double klQ(CMatrix* gQOrNull = 0) const;
+  // Packed dKL/dq in Cholesky mode without forming S^{-1} (see CSvgp.cpp).
+  void klGradPackedQ(CMatrix& gQ) const;
 
   // Packed unconstrained parameters: kern transforms, then inducing params
   // (CInducing::getParams), then betaTransform(beta).
@@ -203,6 +223,10 @@ class CSvgp : public CStochasticOptimisable {
   double expectedLogLik(double yv, double mu, double var,
                         double& gMu, double& gVar, unsigned int j = 0) const;
   double expectedLogLikBetaDeriv(double yv, double mu, double var) const;
+  // CIP-003E: batch/block form over all latents (see CSvgp.cpp).
+  double expectedLogLikBatch(const vector<unsigned int>& rows, const CMatrix& mu,
+                             const CMatrix& var, double c,
+                             CMatrix& gMuB, CMatrix& gVarB) const;
   // Marginals of q(f_i) for output j at training point i.
   void marginal(unsigned int i, unsigned int j, double& mu, double& var) const;
   // CIP-002D QW6: batch form of A_B and marginals (BLAS-3).
@@ -216,6 +240,10 @@ class CSvgp : public CStochasticOptimisable {
   double dataTerm(const vector<unsigned int>& batch) const;
   double klPlusPrior() const;
   vector<unsigned int> allIndices() const;
+  // Build K_uf, A, diag K, diag Q from the current K_uu factor (no-op if valid).
+  void ensureFullData() const;
+  void accumulateDataTermQGrads(const CMatrix& Ab, double c, CMatrix& gM,
+                                vector<CMatrix>& gS) const;
 
   CKern* pkern;
   const CMatrix* pX;
@@ -236,10 +264,14 @@ class CSvgp : public CStochasticOptimisable {
   // Kernel quantities.
   CMatrix Kuu;      // M x M (jitter-modified if jitChol needed it)
   CMatrix cholKuu;  // upper Cholesky U of Kuu (Kuu = U^T U, L = U^T)
-  CMatrix Kuf;      // M x N
-  CMatrix A;        // M x N, L^{-1} K_uf (whitened projection)
-  CMatrix diagK;    // N x 1
-  CMatrix diagQ;    // N x 1, column norms^2 of A = diag(K_fu K_uu^{-1} K_uf)
+  // Full-data quantities are mutable caches: see ensureFullData().
+  mutable CMatrix Kuf;      // M x N
+  mutable CMatrix A;        // M x N, L^{-1} K_uf (whitened projection)
+  mutable CMatrix diagK;    // N x 1
+  mutable CMatrix diagQ;    // N x 1, column norms^2 of A = diag(K_fu K_uu^{-1} K_uf)
+  bool lazyFullData;        // default true (CIP-003F A1); false = eager
+  mutable bool fullDataValid;
+  bool legacyPaths;         // CIP-003F oracle switch (see setLegacyPaths)
 
   // Whitened variational parameters q(v_j) = N(qMean(:,j), qCov[j]).
   CMatrix qMean;         // M x d
@@ -252,6 +284,7 @@ class CSvgp : public CStochasticOptimisable {
   mutable CMatrix wsDK;
   mutable CMatrix wsDQ;
   mutable CMatrix wsMu;
+  mutable CMatrix wsGMu, wsGVar; // per-site dE/dmu, dE/dvar (CIP-003E)
   mutable CMatrix wsVar;
   mutable CMatrix wsSAB;
   mutable CMatrix wsABS;

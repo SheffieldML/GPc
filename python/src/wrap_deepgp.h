@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -29,7 +30,7 @@ public:
            int hidden = -1,
            py::object num_inducing = py::int_(10),
            py::object kernel = py::str("rbf"),
-           const std::string& inducing = "points",
+           py::object inducing = py::str("points"),
            double chi = 1.0,
            double beta = 1.0,
            bool drop_residual = false,
@@ -37,7 +38,15 @@ public:
            unsigned int num_categories = 3,
            int verbosity = 0,
            bool learn_window_width = false,
-           bool learn_window_widths = false);
+           bool learn_window_widths = false,
+           unsigned int num_classes = 0,
+           double likelihood_eps = 1e-3,
+           unsigned int likelihood_samples = 256,
+           unsigned int likelihood_seed = 12345,
+           const std::string& diag = "exact",
+           unsigned int diag_samples = 64,
+           bool diag_force = false,
+           py::object mlp_init = py::str("unit"));
 
   void optimize(unsigned int iters = 100,
                 int batch_size = -1,
@@ -63,6 +72,18 @@ public:
       uint64_t seed = 0) const;
 
   // Discard Adam moments / step count (otherwise kept between optimize calls).
+  // Class probabilities (N x K) at Xtest for a multi-class likelihood; samples/seed as predict().
+  py::array_t<double> predict_proba(
+      py::array_t<double, py::array::c_style | py::array::forcecast> Xtest,
+      unsigned int samples = 0,
+      uint64_t seed = 0) const;
+
+  double layer_input_mean_sqnorm(unsigned int ell) const;
+  // CIP-0040: inducing patches as (M, h, w, C); patch weights (P).
+  py::array_t<double> conv_filters() const;
+  py::array_t<double> conv_patch_weights() const;
+  py::array_t<double> conv_locations() const;
+
   void reset_optimizer();
   unsigned long optimizer_steps() const { return adam ? adam->getStepCount() : 0; }
 
@@ -73,8 +94,17 @@ public:
   static std::unique_ptr<PyDeepGP> load(const std::string& path);
 
   void set_drop_residual(bool val);
+  // Per-layer kernel parameters, named as CGp::paramPaths (e.g. 'kern.weight_variance').
+  std::vector<std::string> layer_param_paths(unsigned int ell) const;
+  double get_layer_param(unsigned int ell, const std::string& path) const;
+  // KL(q(v) || N(0, I)) summed over the layer's outputs (diagnostic).
+  double layer_kl(unsigned int ell) const;
+  void set_layer_param(unsigned int ell, const std::string& path, double val);
   bool drop_residual() const;
-  double jacobian_spread(unsigned int n_probe = 32, uint64_t probe_seed = 0) const;
+  double jacobian_spread(unsigned int n_probe = 32, uint64_t probe_seed = 0,
+                         bool prior = true) const;
+  std::tuple<double, double> jacobian_stats(unsigned int n_probe = 32, uint64_t probe_seed = 0,
+                                            bool prior = true) const;
 
   ModelDescription describe() const;
   std::string to_string() const;
@@ -86,6 +116,12 @@ public:
   unsigned int hidden_dim() const;
   const std::string& kernel_type() const { return kernelType; }
   const std::string& inducing_type() const { return inducingType; }
+  const std::vector<std::string>& layer_kernel_types() const { return layerKernelTypes; }
+  const std::vector<std::string>& layer_inducing_types() const { return layerInducingTypes; }
+  std::vector<std::string> hermite_warnings() const
+  {
+    return model ? model->hermiteWarnings() : std::vector<std::string>();
+  }
   const std::string& likelihood_type() const { return likelihoodType; }
   double chi() const;
   std::string approx() const { return "deepgp"; }
@@ -97,6 +133,8 @@ private:
   CMatrix Y;
   std::string kernelType;
   std::string inducingType;
+  std::vector<std::string> layerKernelTypes;
+  std::vector<std::string> layerInducingTypes;
   std::string likelihoodType;
   std::vector<std::unique_ptr<CKern> > ownedKerns;
   std::unique_ptr<CNoise> ownedNoise;
@@ -105,6 +143,11 @@ private:
   bool learnWindowWidth = false;
   bool learnWindowWidths = false;
 };
+
+py::array_t<double> conv_kern_K(
+    py::dict part,
+    py::array_t<double, py::array::c_style | py::array::forcecast> X,
+    py::object X2);
 
 void bind_deepgp(py::module_& m);
 

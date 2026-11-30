@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable, Sequence
+import warnings
+from typing import Any, Callable, Optional, Sequence
 
 import numpy as np
 
@@ -131,8 +132,28 @@ class GPRegression(_GPRegression):
         )
 
 
+def _emit_hermite_warnings(model: Any) -> None:
+    """Surface the CIP-003D layout warnings (W1-W4) as ``UserWarning``.
+
+    The text is generated once in C++; ``warnings.warn`` is used unconditionally
+    because C++ stderr is easy to miss in a notebook.
+    """
+    for text in model.hermite_warnings():
+        warnings.warn(text, UserWarning, stacklevel=3)
+
+
 class SparseGPRegression(_SparseGPRegression):
-    """Sparse Gaussian regression; ``str``/``repr`` use a paramz-inspired table."""
+    """Sparse Gaussian regression; ``str``/``repr`` use a paramz-inspired table.
+
+    ``inducing`` is ``'points'`` (default), ``'weightspace'`` or ``'hermite'``.
+    ``'hermite'`` (CIP-003D, ``kernel='mlp'`` only) uses fixed Hermite ridge
+    windows with no free parameters. Leaving ``inducing_fixed`` unset resolves to
+    fixed for Hermite (and ``str(model)`` says so); an explicit
+    ``inducing_fixed=False`` raises, as do ``window_width`` and
+    ``learn_window_width(s)``, and ``Z`` rows above the capacity for the input
+    dimension. Conditioning, near-capacity and low-captured-variance cases emit a
+    ``UserWarning``; ``describe()`` always shows the delivered layout.
+    """
 
     def __init__(
         self,
@@ -141,7 +162,7 @@ class SparseGPRegression(_SparseGPRegression):
         Z: np.ndarray,
         kernel: Any = "rbf",
         approx: str = "dtcvar",
-        inducing_fixed: bool = False,
+        inducing_fixed: Optional[bool] = None,
         verbosity: int = 0,
         inducing: str = "points",
         window_width: Any = -1.0,
@@ -149,6 +170,7 @@ class SparseGPRegression(_SparseGPRegression):
         learn_window_width: bool = False,
         learn_window_widths: bool = False,
         sparse_linalg: str = "lq",
+        odd_parity: bool = False,
     ) -> None:
         spec = kern_mod.normalize_kernel_arg(kernel)
         super().__init__(
@@ -165,7 +187,9 @@ class SparseGPRegression(_SparseGPRegression):
             learn_window_width=learn_window_width,
             learn_window_widths=learn_window_widths,
             sparse_linalg=sparse_linalg,
+            odd_parity=odd_parity,
         )
+        _emit_hermite_warnings(self)
 
     def __str__(self) -> str:  # noqa: D105
         return format_model_description(
@@ -525,20 +549,55 @@ class DeepGP(_DeepGP):
     num_inducing :
         Int or length-``L`` sequence of inducing counts.
     kernel :
-        ``'rbf'``, ``'mlp'``, or ``'lin'`` (same type on every layer).
+        ``'rbf'``, ``'mlp'``, ``'relu'``, ``'lin'``, ``'rbfard'``, ``'mlpard'`` or ``'reluard'``: a string (same type on every layer)
+        or a length-``layers`` sequence (one per layer, CIP-0041).
     inducing :
-        ``'points'`` or ``'weightspace'`` (MLP only).
+        ``'points'``, ``'patches'``, ``'weightspace'`` or ``'hermite'`` (the last two need a
+        ridge kernel on that layer: ``'mlp'``, ``'mlpard'``, ``'relu'`` or ``'reluard'``): a string for every layer or a
+        length-``layers`` sequence, e.g. ``['weightspace', 'points', 'points']``.
+        Invalid combinations raise with the layer index. ``'hermite'`` uses fixed Hermite ridge windows
+        (CIP-003D): no width, no offset, no learnable inducing parameters. It
+        raises if ``num_inducing`` exceeds the capacity for the layer's input
+        dimension, and warns (``UserWarning``) about conditioning, near-capacity
+        fill, low captured variance and use in hidden layers; see
+        ``describe()`` for the delivered layout.
+        ``'patches'`` (CIP-0040) needs a first-layer :class:`gpc.kern.Conv`
+        kernel and is implied by it.
+    diag, diag_samples, diag_force :
+        ``diag='estimate'`` replaces the exact ``O(P^2)`` convolutional kernel
+        diagonal by an unbiased U-statistic over ``diag_samples`` patches,
+        redrawn each minibatch. It is unbiased only for a single-layer model
+        with a Gaussian likelihood and is refused otherwise unless
+        ``diag_force=True`` (then biased). A larger ``stride`` is the exact way
+        to reduce the cost.
+    mlp_init :
+        ``'unit'`` (default: weight, bias and signal variance all 1) or
+        ``'scaled'``: a string for every layer or a length-``layers`` sequence;
+        ``'scaled'`` needs ``kernel='mlp'`` on that layer (``'relu'`` is refused: it is
+        positively homogeneous, so the weight scale is absorbed by the variance). It sets the weight
+        variance to ``1 / mean ||h||^2`` (``h`` is the layer input pushed through
+        the mean maps) and the bias variance to 0.1, so that ``||xhat||^2``
+        starts near one whatever the input scale.
     chi, beta :
         Hidden variance scale and observation precision init.
     drop_residual :
         If True, omit Nyström residual (finite-network bound).
     likelihood :
-        ``'gaussian'``, ``'probit'``, or ``'ordered'``.
+        ``'gaussian'``, ``'probit'``, ``'ordered'``, ``'robustmax'`` or
+        ``'softmax'``, or a :class:`gpc.likelihoods.RobustMax` /
+        :class:`gpc.likelihoods.Softmax` instance. The multi-class likelihoods take
+        integer labels ``0..K-1`` (or one-hot ``N x K``) as ``Y``; the output
+        dimension becomes ``K``. Use ``predict_proba`` for class probabilities.
     num_categories :
         Categories for ordered likelihood.
+    num_classes :
+        Number of classes for the multi-class likelihoods (default: inferred from
+        the labels, or taken from a likelihood instance).
     learn_window_width, learn_window_widths :
-        Weight-space only. Optimise a tied window width ``s`` per layer, or
-        untied per-unit widths ``s_m`` (mutually exclusive; see
+        Weight-space only (``inducing='hermite'`` raises: the windows have no
+        width); with per-layer ``inducing`` they apply to the weight-space
+        layers. Optimise a tied window width ``s`` per layer, or untied
+        per-unit widths ``s_m`` (mutually exclusive; see
         :class:`SparseGPRegression`).
 
     Notes
@@ -562,17 +621,48 @@ class DeepGP(_DeepGP):
         layers: int = 2,
         hidden: int = -1,
         num_inducing: Any = 10,
-        kernel: str = "rbf",
-        inducing: str = "points",
+        kernel: Any = "rbf",
+        inducing: Any = "points",
         chi: float = 1.0,
         beta: float = 1.0,
         drop_residual: bool = False,
-        likelihood: str = "gaussian",
+        likelihood: Any = "gaussian",
         num_categories: int = 3,
         verbosity: int = 0,
         learn_window_width: bool = False,
         learn_window_widths: bool = False,
+        num_classes: int = 0,
+        diag: str = "exact",
+        diag_samples: int = 64,
+        diag_force: bool = False,
+        mlp_init: Any = "unit",
     ) -> None:
+        from .kern import Conv as _Conv
+
+        if isinstance(kernel, _Conv):
+            kernel = [kernel.to_parts()[0]] + ["rbf"] * (int(layers) - 1)
+        elif isinstance(kernel, (list, tuple)):
+            kernel = [
+                k.to_parts()[0] if isinstance(k, _Conv) else k for k in kernel
+            ]
+        mc: dict[str, Any] = {}
+        if not isinstance(likelihood, str):
+            from . import likelihoods as _lik
+
+            if isinstance(likelihood, _lik.RobustMax):
+                mc = {"likelihood_eps": likelihood.eps}
+            elif isinstance(likelihood, _lik.Softmax):
+                mc = {
+                    "likelihood_samples": likelihood.num_samples,
+                    "likelihood_seed": likelihood.seed,
+                }
+            else:
+                raise TypeError(
+                    "DeepGP likelihood must be a string, RobustMax or Softmax; got "
+                    f"{type(likelihood).__name__}"
+                )
+            num_classes = int(likelihood.num_classes)
+            likelihood = likelihood.type
         super().__init__(
             X,
             Y,
@@ -589,7 +679,33 @@ class DeepGP(_DeepGP):
             verbosity=verbosity,
             learn_window_width=learn_window_width,
             learn_window_widths=learn_window_widths,
+            num_classes=num_classes,
+            diag=diag,
+            diag_samples=diag_samples,
+            diag_force=diag_force,
+            mlp_init=mlp_init,
+            **mc,
         )
+        _emit_hermite_warnings(self)
+
+    def inducing_filters(self) -> np.ndarray:
+        """Inducing patches of a convolutional first layer, ``(M, h, w, C)``.
+
+        Requires ``kernel=Conv(...)`` with ``inducing='patches'``. Patches are
+        learned in the (unscaled) pixel space of the input images.
+        """
+        return self.conv_filters()
+
+    def inducing_locations(self) -> np.ndarray:
+        """Inducing (patch-grid row, column) locations ``(M, 2)`` in ``[0, 1]^2``.
+
+        Requires ``kernel=Conv(..., location=...)`` (CIP-0040 Phase 3).
+        """
+        return self.conv_locations()
+
+    def patch_weights(self) -> np.ndarray:
+        """Patch-position weights ``w_p`` of the convolutional first layer."""
+        return self.conv_patch_weights()
 
     def __str__(self) -> str:  # noqa: D105
         return format_model_description(

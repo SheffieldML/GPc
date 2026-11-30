@@ -2359,6 +2359,33 @@ void PySparseGPRegression::set_opt_params(
   model->setOptParams(p);
 }
 
+// CIP-0046: untransformed snapshot. set_raw_opt_params(raw_opt_params()) restores the state
+// bit for bit, unlike opt_params/set_opt_params (transforms are not exactly invertible).
+py::array_t<double> PySparseGPRegression::raw_opt_params() const
+{
+  const unsigned int n = model->getOptNumParams();
+  CMatrix v(1, n);
+  model->getRawOptParams(v);
+  py::array_t<double> out(static_cast<py::ssize_t>(n));
+  auto r = out.mutable_unchecked<1>();
+  for(unsigned int i = 0; i < n; i++)
+    r(i) = v.getVal(i);
+  return out;
+}
+
+void PySparseGPRegression::set_raw_opt_params(
+    py::array_t<double, py::array::c_style | py::array::forcecast> v)
+{
+  const unsigned int n = model->getOptNumParams();
+  auto r = v.unchecked<1>();
+  if(static_cast<unsigned int>(r.shape(0)) != n)
+    throw ndlexceptions::Error("set_raw_opt_params: vector length does not match opt_num_params().");
+  CMatrix p(1, n);
+  for(unsigned int i = 0; i < n; i++)
+    p.setVal(r(i), i);
+  model->setRawOptParams(p);
+}
+
 void PySparseGPRegression::set_window_unit(
     unsigned int j, py::array_t<double, py::array::c_style | py::array::forcecast> dir,
     double a, double s)
@@ -2758,9 +2785,14 @@ void bind_gp(py::module_& m)
       .def("opt_num_params", &PySparseGPRegression::opt_num_params,
            "Length of the full optimiser vector (CIP-0046).")
       .def("opt_params", &PySparseGPRegression::opt_params,
-           "Full optimiser vector (kernel, noise, beta, windows), a copy; exact snapshot (CIP-0046).")
+           "Full optimiser vector (kernel, noise, beta, windows), a copy. Transformed: "
+           "set_opt_params(opt_params()) is not bit-exact; use raw_opt_params to roll back (CIP-0046).")
       .def("set_opt_params", &PySparseGPRegression::set_opt_params, py::arg("values"),
-           "Set the full optimiser vector; refreshes the model state exactly as optimisation does (CIP-0046).")
+           "Set the transformed optimiser vector; refreshes the model state as optimisation does (CIP-0046).")
+      .def("raw_opt_params", &PySparseGPRegression::raw_opt_params,
+           "Untransformed optimiser vector, a copy. set_raw_opt_params(raw_opt_params()) is bit-exact (CIP-0046).")
+      .def("set_raw_opt_params", &PySparseGPRegression::set_raw_opt_params, py::arg("values"),
+           "Set the untransformed optimiser vector bit for bit (CIP-0046).")
       .def("set_window_unit", &PySparseGPRegression::set_window_unit, py::arg("unit"),
            py::arg("direction"), py::arg("offset"), py::arg("width"),
            "Overwrite one weight-space window: raw direction (d+1), raw offset, width (CIP-0046).")

@@ -172,6 +172,12 @@ public:
   virtual unsigned int getOptNumParams() const;
   virtual void getOptParams(CMatrix& param) const;
   virtual void setOptParams(const CMatrix& param);
+  // CIP-0046: bit-exact snapshot of the sparse-GP optimiser state. Same layout as
+  // getOptParams, but every block is raw (kernel params, beta and inducing W and widths
+  // without transforms). getOptParams/setOptParams is not exactly invertible in floating
+  // point, so use these to roll back. Sparse approximations only; GP-LVM X is not covered.
+  void getRawOptParams(CMatrix& param) const;
+  void setRawOptParams(const CMatrix& param);
 
   virtual string getNoiseType() const;
 

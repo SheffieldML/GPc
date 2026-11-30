@@ -204,6 +204,8 @@ public:
   unsigned int opt_num_params() const;
   py::array_t<double> opt_params() const;
   void set_opt_params(py::array_t<double, py::array::c_style | py::array::forcecast> v);
+  py::array_t<double> raw_opt_params() const;
+  void set_raw_opt_params(py::array_t<double, py::array::c_style | py::array::forcecast> v);
   // CIP-0046 Phase 2: overwrite one weight-space window unit (direction, offset, width) through the
   // optimiser vector, so the K_uu cache is refreshed exactly as in optimisation.
   void set_window_unit(unsigned int j,

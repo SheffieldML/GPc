@@ -2375,24 +2375,20 @@ class CWhiteHeteroscedasticKern: public CKern {
   CMatrix variances;  // 1 x numData
 };
 
-// CIP-004A Phase 2a: GPy PeriodicExponential, value path only.
+// CIP-004A Phase 2: GPy spectral periodic kernels (GPy periodic.py).
 // K(x,x') = F(x) G^{-1} F(x')^T with the truncated Fourier basis
 // F_k(x) = cos(omega_k x + phi_k), omega_k = 2 pi (floor(k/2)+1) / period,
 // phi_k = -pi/2 (k even) or 0 (k odd), and the RKHS Gram matrix G built from
 // the spectral integral over [lower, upper] (GPy periodic.py, Gram_matrix).
 // Parameters: variance, lengthscale, period. n_freq, lower, upper are fixed.
-// Analytic parameter gradients (Phase 2b) port GPy's update_gradients_full. Input gradients
-// are an addition over GPy 1.16rc2, which defines none for periodic kernels.
-class CPeriodicExpKern: public CKern {
+// CPeriodicSpectralKern holds the shared machinery: Gram matrix, basis, streams, and the
+// analytic parameter gradients (ported from GPy's update_gradients_full) and input gradients
+// (an addition over GPy 1.16rc2, which defines none for periodic kernels). A subclass supplies
+// the family (exponential, Matern-3/2, ...) through the protected coefficient hooks.
+class CPeriodicSpectralKern: public CKern {
  public:
-  CPeriodicExpKern();
-  CPeriodicExpKern(unsigned int inDim, unsigned int nFreq, double lower, double upper);
-  CPeriodicExpKern(const CPeriodicExpKern&);
-  ~CPeriodicExpKern();
-  CPeriodicExpKern* clone() const
-  {
-    return new CPeriodicExpKern(*this);
-  }
+  CPeriodicSpectralKern(const CPeriodicSpectralKern&);
+  virtual ~CPeriodicSpectralKern();
   using CKern::compute;
   unsigned int getNFreq() const { return nFreq; }
   double getLower() const { return lower; }
@@ -2415,9 +2411,28 @@ class CPeriodicExpKern: public CKern {
   void writeParamsToStream(ostream& out) const;
   void readParamsFromStream(istream& in);
 
+ protected:
+  // Validates the constructor arguments; family names the kernel in error messages.
+  CPeriodicSpectralKern(unsigned int inDim, unsigned int nFreq, double lower, double upper, const char* family);
+  // Registers the subclass type and name with the three positive parameters, then builds the Gram matrix.
+  void _initSpectral(const std::string& type, const std::string& name);
+
+  // Family hooks. Each basis function is factorised into _gramColumns() cosine terms: term j has
+  // amplitude _coef(lengthscale, j) * omega^j and phase phi + j pi/2. The Gram matrix is
+  // G = (_gramScale(l) * Gint + sum_m _boundaryWeight(l, m) F^(m)(lower) F^(m)(lower)^T) / variance,
+  // with m = 0, ..., _boundaryOrders()-1 and F^(m) the m-th derivative of the basis.
+  virtual unsigned int _gramColumns() const = 0;
+  virtual double _coef(double ell, unsigned int j) const = 0;
+  virtual double _dcoef(double ell, unsigned int j) const = 0;
+  virtual double _gramScale(double ell) const = 0;
+  virtual double _dGramScale(double ell) const = 0;
+  virtual unsigned int _boundaryOrders() const = 0;
+  virtual double _boundaryWeight(double ell, unsigned int m) const = 0;
+  virtual double _dBoundaryWeight(double ell, unsigned int m) const = 0;
+
  private:
-  void _init();
   void _updateGram();  // rebuilds basis frequencies/phases and Ginv after any parameter change
+  void _gramDerivative(unsigned int index, CMatrix& dG) const;  // dG/dtheta for lengthscale (1) or period (2), including 1/variance
   double _input(const CMatrix& X, unsigned int row) const;
   void _basisRow(double x, std::vector<double>& F) const;
   unsigned int nFreq;
@@ -2429,6 +2444,52 @@ class CPeriodicExpKern: public CKern {
   std::vector<double> basisOmega;  // length 2 nFreq
   std::vector<double> basisPhase;  // length 2 nFreq
   CMatrix Ginv;                    // (2 nFreq) x (2 nFreq), cached inverse of the Gram matrix
+};
+
+// PeriodicExponential (GPy): one lengthscale-dependent cosine pair, boundary order 1.
+class CPeriodicExpKern: public CPeriodicSpectralKern {
+ public:
+  CPeriodicExpKern();
+  CPeriodicExpKern(unsigned int inDim, unsigned int nFreq, double lower, double upper);
+  CPeriodicExpKern(const CPeriodicExpKern&);
+  ~CPeriodicExpKern();
+  CPeriodicExpKern* clone() const
+  {
+    return new CPeriodicExpKern(*this);
+  }
+
+ protected:
+  unsigned int _gramColumns() const;
+  double _coef(double ell, unsigned int j) const;
+  double _dcoef(double ell, unsigned int j) const;
+  double _gramScale(double ell) const;
+  double _dGramScale(double ell) const;
+  unsigned int _boundaryOrders() const;
+  double _boundaryWeight(double ell, unsigned int m) const;
+  double _dBoundaryWeight(double ell, unsigned int m) const;
+};
+
+// PeriodicMatern32 (GPy): three cosine terms and two boundary orders.
+class CPeriodicMatern32Kern: public CPeriodicSpectralKern {
+ public:
+  CPeriodicMatern32Kern();
+  CPeriodicMatern32Kern(unsigned int inDim, unsigned int nFreq, double lower, double upper);
+  CPeriodicMatern32Kern(const CPeriodicMatern32Kern&);
+  ~CPeriodicMatern32Kern();
+  CPeriodicMatern32Kern* clone() const
+  {
+    return new CPeriodicMatern32Kern(*this);
+  }
+
+ protected:
+  unsigned int _gramColumns() const;
+  double _coef(double ell, unsigned int j) const;
+  double _dcoef(double ell, unsigned int j) const;
+  double _gramScale(double ell) const;
+  double _dGramScale(double ell) const;
+  unsigned int _boundaryOrders() const;
+  double _boundaryWeight(double ell, unsigned int m) const;
+  double _dBoundaryWeight(double ell, unsigned int m) const;
 };
 
 // Coregionalize Kernel --- GPy Coregionalize: B = W W' + diag(kappa), K_nm = B_{i_n,i_m}.

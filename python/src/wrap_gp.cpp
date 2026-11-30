@@ -324,7 +324,7 @@ void applyAtomicParams(CKern& k, const py::dict& d)
     k.setByPath("period", dictGet(d, "period", 1.0));
     return;
   }
-  if(isType(type, {"periodicexp", "PeriodicExponential"}))
+  if(isType(type, {"periodicexp", "PeriodicExponential", "periodicmatern32", "PeriodicMatern32"}))
   {
     k.setByPath("variance", dictGet(d, "variance", 1.0));
     k.setByPath("lengthscale", dictGet(d, "lengthscale", 1.0));
@@ -561,15 +561,25 @@ makeAtomicKernFromPart(const CMatrix& X, const py::dict& d)
       k = std::make_unique<CRatQuadKern>(inDim);
     label = ard ? "ratquadard" : "ratquad";
   }
-  else if(isType(type, {"periodicexp", "PeriodicExponential"}))
+  else if(isType(type, {"periodicexp", "PeriodicExponential", "periodicmatern32", "PeriodicMatern32"}))
   {
+    const bool matern32 = isType(type, {"periodicmatern32", "PeriodicMatern32"});
+    const char* family = matern32 ? "PeriodicMatern32" : "PeriodicExponential";
     if(inDim != 1)
-      throw ndlexceptions::Error("PeriodicExponential requires 1-D inputs (input_dim == 1).");
+      throw ndlexceptions::Error(std::string(family) + " requires 1-D inputs (input_dim == 1).");
     const unsigned int nFreq = dictGetUInt(d, "n_freq", 10);
     const double lower = dictGet(d, "lower", 0.0);
     const double upper = dictGet(d, "upper", 4.0 * M_PI);
-    k = std::make_unique<CPeriodicExpKern>(inDim, nFreq, lower, upper);
-    label = "periodicexp";
+    if(matern32)
+    {
+      k = std::make_unique<CPeriodicMatern32Kern>(inDim, nFreq, lower, upper);
+      label = "periodicmatern32";
+    }
+    else
+    {
+      k = std::make_unique<CPeriodicExpKern>(inDim, nFreq, lower, upper);
+      label = "periodicexp";
+    }
   }
   else if(isType(type, {"stdperiodic", "std_periodic", "StdPeriodic"}))
   {

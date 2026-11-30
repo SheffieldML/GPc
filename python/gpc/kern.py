@@ -509,7 +509,8 @@ class PeriodicExponential(_Atomic):
 
     Implemented as a finite spectral (cosine) basis with ``n_freq`` frequencies
     on the interval ``[lower, upper]``, following GPy's periodic.py. Requires
-    ``input_dim == 1``. Analytic gradients are added in CIP-004A Phase 2b.
+    ``input_dim == 1``. Parameter gradients port GPy's ``update_gradients_full``
+    (CIP-004A Phase 2b).
     """
 
     _type = "periodicexp"
@@ -528,6 +529,42 @@ class PeriodicExponential(_Atomic):
         """Create a PeriodicExponential descriptor (requires ``input_dim == 1``)."""
         if int(input_dim) != 1:
             raise ValueError("PeriodicExponential requires input_dim == 1")
+        super().__init__(
+            input_dim,
+            variance=variance,
+            lengthscale=lengthscale,
+            period=period,
+            n_freq=n_freq,
+            lower=lower,
+            upper=upper,
+            active_dims=active_dims,
+        )
+
+
+class PeriodicMatern32(_Atomic):
+    """Periodic Matern 3/2 kernel (GPy ``PeriodicMatern32``).
+
+    The same spectral construction as :class:`PeriodicExponential` (GPy
+    periodic.py) with the Matern 3/2 spectral density. Requires ``input_dim == 1``.
+    Parameter gradients port GPy's ``update_gradients_full`` (CIP-004A Phase 2c).
+    """
+
+    _type = "periodicmatern32"
+
+    def __init__(
+        self,
+        input_dim: int = 1,
+        variance: float = 1.0,
+        lengthscale: float = 1.0,
+        period: float = 2.0 * math.pi,
+        n_freq: int = 10,
+        lower: float = 0.0,
+        upper: float = 4.0 * math.pi,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        """Create a PeriodicMatern32 descriptor (requires ``input_dim == 1``)."""
+        if int(input_dim) != 1:
+            raise ValueError("PeriodicMatern32 requires input_dim == 1")
         super().__init__(
             input_dim,
             variance=variance,
@@ -1236,6 +1273,7 @@ __all__ = [
     "RatQuad",
     "StdPeriodic",
     "PeriodicExponential",
+    "PeriodicMatern32",
     "Cosine",
     "Brownian",
     "WienerVelocity",

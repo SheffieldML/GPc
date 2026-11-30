@@ -1,4 +1,5 @@
-// CIP-004A Phase 2a: unit tests for the GPy PeriodicExponential value path.
+// CIP-004A Phase 2: unit tests for the GPy spectral periodic kernels (PeriodicExponential,
+// Phase 2a/2b, and PeriodicMatern32, Phase 2c; the Matern-3/2 checks are at the end of the file).
 //   1. Exact periodicity: K(x + period, x') == K(x, x') (the spectral basis has
 //      frequencies 2*pi*m/period).
 //   2. K(X,X) symmetric and positive semidefinite; Kdiag equals diag(K); the
@@ -212,7 +213,7 @@ static CMatrix weights(unsigned int rows, unsigned int cols)
 }
 
 // Central finite-difference check of getGradParam(p, X, X2, cov) against sum(cov .* dK/dtheta_p).
-static void fdCheck(const string& label, CPeriodicExpKern& k, const CMatrix& X, const CMatrix& X2)
+static void fdCheck(const string& label, CKern& k, const CMatrix& X, const CMatrix& X2)
 {
   const unsigned int n = X.getRows(), m = X2.getRows();
   const CMatrix cov = weights(n, m);
@@ -263,7 +264,7 @@ static void testGradientsFD()
 }
 
 // Finite-difference check of getGradX(g, X, row, X2) against d K(X, X2)[row, k] / d X[row, col].
-static void fdCheckGradX(const string& label, CPeriodicExpKern& k, const CMatrix& X, unsigned int row,
+static void fdCheckGradX(const string& label, CKern& k, const CMatrix& X, unsigned int row,
                          const CMatrix& X2, unsigned int col)
 {
   const double eps = 1e-6;
@@ -288,7 +289,7 @@ static void fdCheckGradX(const string& label, CPeriodicExpKern& k, const CMatrix
 }
 
 // Finite-difference check of getDiagGradX against d K(x_i, x_i) / d X[i, col] (total derivative).
-static void fdCheckDiagGradX(const string& label, CPeriodicExpKern& k, const CMatrix& X, unsigned int col)
+static void fdCheckDiagGradX(const string& label, CKern& k, const CMatrix& X, unsigned int col)
 {
   const double eps = 1e-6;
   CMatrix g(X.getRows(), X.getCols());
@@ -347,6 +348,141 @@ static void testGradientsX()
   fdCheckDiagGradX("two-column", k2, X2d, 1);
 }
 
+// CIP-004A Phase 2c: PeriodicMatern32 (GPy periodic.py). Same checks as the exponential kernel.
+static void testMatern32Values()
+{
+  CPeriodicMatern32Kern k(1, 6, 0.0, 4.0 * M_PI);
+  k.setParam(1.7, 0);
+  k.setParam(0.8, 1);
+  k.setParam(2.5, 2);
+
+  // Exact periodicity in the input.
+  vector<double> x = grid(15, -1.0, 4.0);
+  vector<double> xShift(x.size());
+  for(unsigned int i = 0; i < x.size(); i++)
+    xShift[i] = x[i] + 2.5;
+  CMatrix X = column(x), XS = column(xShift);
+  CMatrix K(x.size(), x.size()), KS(x.size(), x.size());
+  k.compute(K, X, X);
+  k.compute(KS, XS, X);
+  checkNear("matern32 periodicity", maxAbsDiff(K, KS), 0.0, 1e-10);
+
+  // Symmetry, Kdiag = diag(K), and positive semidefiniteness.
+  const unsigned int n = 20;
+  CMatrix Xg = column(grid(n, 0.0, 6.0));
+  CMatrix Kg(n, n), Kg2(n, n);
+  k.compute(Kg, Xg);
+  k.compute(Kg2, Xg, Xg);
+  checkNear("matern32 compute(K,X) == compute(K,X,X)", maxAbsDiff(Kg, Kg2), 0.0, 1e-14);
+  double asym = 0.0;
+  for(unsigned int i = 0; i < n; i++)
+    for(unsigned int j = 0; j < n; j++)
+      asym = std::max(asym, std::fabs(Kg.getVal(i, j) - Kg.getVal(j, i)));
+  checkNear("matern32 K(X,X) symmetric", asym, 0.0, 1e-12);
+  for(unsigned int i = 0; i < n; i++)
+    checkNear("matern32 Kdiag at " + to_string(i), k.diagComputeElement(Xg, i), Kg.getVal(i, i), 1e-12);
+  for(unsigned int trial = 0; trial < 5; trial++)
+  {
+    double q = 0.0;
+    for(unsigned int i = 0; i < n; i++)
+      for(unsigned int j = 0; j < n; j++)
+      {
+        const double vi = std::sin(0.3 * (i + 1) * (trial + 1) + 0.1 * trial);
+        const double vj = std::sin(0.3 * (j + 1) * (trial + 1) + 0.1 * trial);
+        q += vi * Kg.getVal(i, j) * vj;
+      }
+    checkTrue("matern32 PSD trial " + to_string(trial), q >= -1e-10);
+  }
+
+  // Variance scales K linearly.
+  CMatrix K1(n, n), K3(n, n);
+  k.setParam(1.0, 0);
+  k.compute(K1, Xg);
+  k.setParam(3.0, 0);
+  k.compute(K3, Xg);
+  double maxErr = 0.0;
+  for(unsigned int i = 0; i < n; i++)
+    for(unsigned int j = 0; j < n; j++)
+      maxErr = std::max(maxErr, std::fabs(K3.getVal(i, j) - 3.0 * K1.getVal(i, j)));
+  checkNear("matern32 variance scales K linearly", maxErr, 0.0, 1e-12);
+}
+
+static void testMatern32StreamAndGuards()
+{
+  CPeriodicMatern32Kern k(1, 5, 0.0, 4.0 * M_PI);
+  k.setParam(2.2, 0);
+  k.setParam(0.6, 1);
+  k.setParam(1.9, 2);
+  const unsigned int n = 12;
+  CMatrix X = column(grid(n, -2.0, 5.0));
+  CMatrix K(n, n);
+  k.compute(K, X);
+
+  stringstream ss;
+  writeKernToStream(k, ss);
+  unique_ptr<CKern> k2(readKernFromStream(ss));
+  checkTrue("periodicmatern32 stream type", k2->getType() == "periodicmatern32");
+  checkNear("periodicmatern32 stream variance", k2->getParam(0), 2.2, 1e-14);
+  checkNear("periodicmatern32 stream lengthscale", k2->getParam(1), 0.6, 1e-14);
+  checkNear("periodicmatern32 stream period", k2->getParam(2), 1.9, 1e-14);
+  CMatrix K2(n, n);
+  k2->compute(K2, X);
+  checkNear("periodicmatern32 stream round-trip K", maxAbsDiff(K, K2), 0.0, 1e-12);
+
+  CPeriodicMatern32Kern kc(k);
+  CMatrix Kc(n, n);
+  kc.compute(Kc, X);
+  checkNear("periodicmatern32 copy keeps parameters", kc.getParam(0), 2.2, 1e-14);
+  checkNear("periodicmatern32 copy K", maxAbsDiff(K, Kc), 0.0, 1e-12);
+
+  bool threw = false;
+  try { CPeriodicMatern32Kern bad(2, 5, 0.0, 4.0 * M_PI); } catch(const ndlexceptions::Error&) { threw = true; }
+  checkTrue("periodicmatern32 rejects inDim != 1", threw);
+  threw = false;
+  try { CPeriodicMatern32Kern bad(1, 0, 0.0, 4.0 * M_PI); } catch(const ndlexceptions::Error&) { threw = true; }
+  checkTrue("periodicmatern32 rejects n_freq < 1", threw);
+  threw = false;
+  try { CPeriodicMatern32Kern bad(1, 5, 2.0, 2.0); } catch(const ndlexceptions::Error&) { threw = true; }
+  checkTrue("periodicmatern32 rejects upper <= lower", threw);
+  threw = false;
+  try { k.setParam(0.0, 1); } catch(const ndlexceptions::Error&) { threw = true; }
+  checkTrue("periodicmatern32 rejects zero lengthscale", threw);
+}
+
+static void testMatern32Gradients()
+{
+  struct Case { double variance, lengthscale, period; unsigned int nFreq; double lower, upper; };
+  const Case cases[] = {
+    {1.0, 1.0, 2.0 * M_PI, 10, 0.0, 4.0 * M_PI},
+    {2.3, 0.7, 3.0, 6, 0.0, 4.0 * M_PI},
+    {0.5, 2.5, 1.2, 4, -1.0, 3.0},
+    {1.8, 0.2, 5.0, 12, 0.0, 10.0},
+  };
+  for(const Case& c : cases)
+  {
+    CPeriodicMatern32Kern k(1, c.nFreq, c.lower, c.upper);
+    k.setParam(c.variance, 0);
+    k.setParam(c.lengthscale, 1);
+    k.setParam(c.period, 2);
+    CMatrix X = column(grid(9, c.lower - 1.0, c.upper + 1.0));
+    CMatrix X2 = column(grid(7, c.lower - 0.5, c.upper + 0.5));
+    const string tag = "matern32 var=" + to_string(c.variance) + " len=" + to_string(c.lengthscale)
+                     + " per=" + to_string(c.period) + " nFreq=" + to_string(c.nFreq);
+    fdCheck("self " + tag, k, X, X);
+    fdCheck("cross " + tag, k, X, X2);
+  }
+
+  CPeriodicMatern32Kern k(1, 6, 0.0, 4.0 * M_PI);
+  k.setParam(1.6, 0);
+  k.setParam(0.9, 1);
+  k.setParam(2.7, 2);
+  CMatrix X = column(grid(6, -1.0, 4.5));
+  CMatrix X2 = column(grid(5, -0.5, 5.0));
+  for(unsigned int row : {0u, 3u, 5u})
+    fdCheckGradX("matern32 1-D", k, X, row, X2, 0);
+  fdCheckDiagGradX("matern32 1-D", k, X, 0);
+}
+
 int main()
 {
   try
@@ -358,6 +494,9 @@ int main()
     testGuards();
     testGradientsFD();
     testGradientsX();
+    testMatern32Values();
+    testMatern32StreamAndGuards();
+    testMatern32Gradients();
   }
   catch(const exception& e)
   {

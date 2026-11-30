@@ -122,6 +122,8 @@ bool typesCompatible(const string& type, const string& name)
     return true;
   if(type=="periodicexp" && (name=="PeriodicExponential" || name=="periodic_exponential"))
     return true;
+  if(type=="periodicmatern32" && (name=="PeriodicMatern32" || name=="periodic_matern32"))
+    return true;
   return false;
 }
 
@@ -144,6 +146,7 @@ string CKern::gpyComponentName() const
   if(t=="wienervelocity") return "WienerVelocity";
   if(t=="whitehetero") return "white_hetero";
   if(t=="periodicexp") return "PeriodicExponential";
+  if(t=="periodicmatern32") return "PeriodicMatern32";
   if(t=="sim") return "eq_ode1";
   if(t=="lfm") return "eq_ode2";
   if(t=="rbfard") return "rbf";
@@ -10791,288 +10794,14 @@ void CWhiteHeteroscedasticKern::readParamsFromStream(istream& in)
 }
 
 // ---------------------------------------------------------------------------
-// CIP-004A Phase 2a: PeriodicExponential, value path (GPy periodic.py).
-// ---------------------------------------------------------------------------
-
-CPeriodicExpKern::CPeriodicExpKern()
-  : CKern(), nFreq(10), lower(0.0), upper(4.0*M_PI), variance(1.0), lengthscale(1.0), period(2.0*M_PI)
-{
-  _init();
-  setInputDim(1);
-}
-CPeriodicExpKern::CPeriodicExpKern(unsigned int inDim, unsigned int nFreqIn, double lowerIn, double upperIn)
-  : CKern(), nFreq(nFreqIn), lower(lowerIn), upper(upperIn), variance(1.0), lengthscale(1.0), period(2.0*M_PI)
-{
-  if(inDim != 1)
-    throw ndlexceptions::Error("PeriodicExponential is defined for input_dim == 1 (GPy).");
-  if(nFreq < 1)
-    throw ndlexceptions::Error("PeriodicExponential requires n_freq >= 1.");
-  if(!(upper > lower))
-    throw ndlexceptions::Error("PeriodicExponential requires upper > lower.");
-  _init();
-  setInputDim(inDim);
-}
-CPeriodicExpKern::CPeriodicExpKern(const CPeriodicExpKern& kern)
-  : CKern(kern), nFreq(kern.nFreq), lower(kern.lower), upper(kern.upper),
-    variance(kern.variance), lengthscale(kern.lengthscale), period(kern.period)
-{
-  _init();
-  setInputDim(kern.getInputDim());  // resets parameters to their initial values ...
-  activeDims = kern.activeDims;
-  variance = kern.variance;         // ... so restore the copied parameters and the Gram
-  lengthscale = kern.lengthscale;
-  period = kern.period;
-  _updateGram();
-}
-CPeriodicExpKern::~CPeriodicExpKern()
-{
-}
-void CPeriodicExpKern::_init()
-{
-  nParams = 3;
-  setType("periodicexp");
-  setName("PeriodicExponential");
-  setStationary(false);
-  paramNames.clear();
-  clearTransforms();
-  setParamName("variance", 0);
-  setParamName("lengthscale", 1);
-  setParamName("period", 2);
-  addTransform(CTransform::defaultPositive(), 0);
-  addTransform(CTransform::defaultPositive(), 1);
-  addTransform(CTransform::defaultPositive(), 2);
-  _updateGram();
-}
-void CPeriodicExpKern::_updateGram()
-{
-  const unsigned int nB = 2*nFreq;
-  basisOmega.assign(nB, 0.0);
-  basisPhase.assign(nB, 0.0);
-  for(unsigned int k=0; k<nB; k++)
-  {
-    // Frequency index m = floor(k/2)+1, cos/sin pair per frequency (GPy basis_omega / basis_phi).
-    const unsigned int m = k/2 + 1;
-    basisOmega[k] = 2.0*M_PI*static_cast<double>(m)/period;
-    basisPhase[k] = (k%2 == 0) ? -0.5*M_PI : 0.0;
-  }
-  // Spectral factorisation of each basis function (GPy _cos_factorization with
-  // La = (1/lengthscale, omega), Lp = (phi, phi + pi/2)): f_k(x) = r_k cos(omega_k x + psi_k).
-  const double a0 = 1.0/lengthscale;
-  const double a1 = 1.0;
-  std::vector<double> r(nB), psi(nB), f(nB);
-  for(unsigned int k=0; k<nB; k++)
-  {
-    const double om = basisOmega[k];
-    const double ph = basisPhase[k];
-    const double r1 = a0*cos(ph) + a1*om*cos(ph + 0.5*M_PI);
-    const double r2 = a0*sin(ph) + a1*om*sin(ph + 0.5*M_PI);
-    r[k] = sqrt(r1*r1 + r2*r2);
-    psi[k] = atan2(r2, r1);
-    f[k] = cos(om*lower + ph);  // Flower: basis evaluated at the lower limit
-  }
-  // Gram: G = lengthscale/(2 variance) * M + f f^T / variance, with
-  // M_ij = r_i r_j * int_lower^upper cos(om_i x + psi_i) cos(om_j x + psi_j) dx.
-  CMatrix G(nB, nB);
-  for(unsigned int i=0; i<nB; i++)
-  {
-    for(unsigned int j=0; j<nB; j++)
-    {
-      const double wSum = basisOmega[i] + basisOmega[j];
-      const double pSum = psi[i] + psi[j];
-      const double pDif = psi[i] - psi[j];
-      const double sumTerm = (sin(wSum*upper + pSum) - sin(wSum*lower + pSum))/wSum;
-      double integral;
-      if(basisOmega[i] == basisOmega[j])
-        integral = 0.5*(sumTerm + (upper - lower)*cos(pDif));
-      else
-      {
-        const double wDif = basisOmega[i] - basisOmega[j];
-        integral = 0.5*(sumTerm + (sin(wDif*upper + pDif) - sin(wDif*lower + pDif))/wDif);
-      }
-      const double M = r[i]*r[j]*integral;
-      G.setVal(lengthscale/(2.0*variance)*M + f[i]*f[j]/variance, i, j);
-    }
-  }
-  Ginv = inv(G);
-}
-double CPeriodicExpKern::getVariance() const
-{
-  return variance;
-}
-void CPeriodicExpKern::setVariance(double val)
-{
-  setParam(val, 0);
-}
-void CPeriodicExpKern::setInitParam()
-{
-  variance = 1.0;
-  lengthscale = 1.0;
-  period = 2.0*M_PI;
-  _updateGram();
-}
-void CPeriodicExpKern::setParam(double val, unsigned int paramNum)
-{
-  if(paramNum > 2)
-    throw ndlexceptions::Error("CPeriodicExpKern: parameter index out of range.");
-  if(!(val > 0.0))
-    throw ndlexceptions::Error("PeriodicExponential parameters must be positive.");
-  switch(paramNum)
-  {
-    case 0: variance = val; break;
-    case 1: lengthscale = val; break;
-    default: period = val; break;
-  }
-  _updateGram();
-}
-double CPeriodicExpKern::getParam(unsigned int paramNum) const
-{
-  switch(paramNum)
-  {
-    case 0: return variance;
-    case 1: return lengthscale;
-    case 2: return period;
-    default: throw ndlexceptions::Error("CPeriodicExpKern: parameter index out of range.");
-  }
-}
-double CPeriodicExpKern::_input(const CMatrix& X, unsigned int row) const
-{
-  if(activeDims.size() != 1)
-    throw ndlexceptions::Error("CPeriodicExpKern: expects exactly one active dimension.");
-  const unsigned int col = activeDims[0];
-  if(col >= X.getCols())
-    throw ndlexceptions::Error("CPeriodicExpKern: input column out of range of X.");
-  return X.getVal(row, col);
-}
-void CPeriodicExpKern::_basisRow(double x, std::vector<double>& F) const
-{
-  const unsigned int nB = 2*nFreq;
-  F.resize(nB);
-  for(unsigned int k=0; k<nB; k++)
-    F[k] = cos(basisOmega[k]*x + basisPhase[k]);
-}
-double CPeriodicExpKern::computeElement(const CMatrix& X1, unsigned int index1,
-                                        const CMatrix& X2, unsigned int index2) const
-{
-  std::vector<double> F1, F2;
-  _basisRow(_input(X1, index1), F1);
-  _basisRow(_input(X2, index2), F2);
-  const unsigned int nB = 2*nFreq;
-  double s = 0.0;
-  for(unsigned int p=0; p<nB; p++)
-    for(unsigned int q=0; q<nB; q++)
-      s += F1[p]*Ginv.getVal(p, q)*F2[q];
-  return s;
-}
-double CPeriodicExpKern::diagComputeElement(const CMatrix& X, unsigned int index) const
-{
-  return computeElement(X, index, X, index);
-}
-void CPeriodicExpKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
-{
-  DIMENSIONMATCH(K.getRows()==X.getRows());
-  DIMENSIONMATCH(K.getCols()==X2.getRows());
-  const unsigned int nB = 2*nFreq;
-  std::vector<double> F;
-  // A = F(X) Ginv, one row per point of X; K = A F(X2)^T.
-  CMatrix A(X.getRows(), nB);
-  for(unsigned int i=0; i<X.getRows(); i++)
-  {
-    _basisRow(_input(X, i), F);
-    for(unsigned int q=0; q<nB; q++)
-    {
-      double s = 0.0;
-      for(unsigned int p=0; p<nB; p++)
-        s += F[p]*Ginv.getVal(p, q);
-      A.setVal(s, i, q);
-    }
-  }
-  for(unsigned int j=0; j<X2.getRows(); j++)
-  {
-    _basisRow(_input(X2, j), F);
-    for(unsigned int i=0; i<X.getRows(); i++)
-    {
-      double s = 0.0;
-      for(unsigned int q=0; q<nB; q++)
-        s += A.getVal(i, q)*F[q];
-      K.setVal(s, i, j);
-    }
-  }
-}
-void CPeriodicExpKern::compute(CMatrix& K, const CMatrix& X) const
-{
-  compute(K, X, X);
-  K.setSymmetric(true);
-}
-// Input gradients (CIP-004A Phase 2b). K(x, x') = F(x) Ginv F(x')^T with F_p(x) = cos(omega_p x + phi_p),
-// so dF_p/dx = -omega_p sin(omega_p x + phi_p). Only the active input column enters the kernel, so the
-// gradient is zero in every other column. GPy 1.16rc2 defines no input gradient for periodic kernels;
-// this is an addition, checked against finite differences in testGpyPhase2Kern.
-void CPeriodicExpKern::getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG) const
-{
-  DIMENSIONMATCH(g.getRows() == X2.getRows());
-  DIMENSIONMATCH(g.getCols() == X2.getCols());
-  DIMENSIONMATCH(X.getCols() == X2.getCols());
-  BOUNDCHECK(pointNo < X.getRows());
-  const unsigned int nB = 2*nFreq;
-  const double x = _input(X, pointNo);
-  const unsigned int col = activeDims[0];
-
-  // dK(x, x2_k)/dx = sum_pq dF_p(x) Ginv_pq F_q(x2_k) = sum_q dFG_q F_q(x2_k), with dFG = dF^T Ginv.
-  vector<double> dF(nB), dFG(nB, 0.0), F2(nB);
-  for(unsigned int p = 0; p < nB; p++)
-    dF[p] = -basisOmega[p] * sin(basisOmega[p] * x + basisPhase[p]);
-  for(unsigned int q = 0; q < nB; q++)
-    for(unsigned int p = 0; p < nB; p++)
-      dFG[q] += dF[p] * Ginv.getVal(p, q);
-
-  for(unsigned int k = 0; k < X2.getRows(); k++)
-  {
-    _basisRow(_input(X2, k), F2);
-    double val = 0.0;
-    for(unsigned int q = 0; q < nB; q++)
-      val += dFG[q] * F2[q];
-    for(unsigned int j = 0; j < X2.getCols(); j++)
-    {
-      const double v = (j == col) ? val : 0.0;
-      if(addG)
-        g.addVal(v, k, j);
-      else
-        g.setVal(v, k, j);
-    }
-  }
-}
-void CPeriodicExpKern::getDiagGradX(CMatrix& g, const CMatrix& X, bool addG) const
-{
-  DIMENSIONMATCH(g.dimensionsMatch(X));
-  if(!addG)
-    g.zeros();
-  const unsigned int nB = 2*nFreq;
-  vector<double> dF(nB), F(nB);
-  for(unsigned int i = 0; i < X.getRows(); i++)
-  {
-    const double x = _input(X, i);  // validates activeDims before it is read below
-    _basisRow(x, F);
-    for(unsigned int p = 0; p < nB; p++)
-      dF[p] = -basisOmega[p] * sin(basisOmega[p] * x + basisPhase[p]);
-    // d/dx [F(x) Ginv F(x)^T] = dF Ginv F^T + F Ginv dF^T.
-    double val = 0.0;
-    for(unsigned int p = 0; p < nB; p++)
-      for(unsigned int q = 0; q < nB; q++)
-        val += dF[p] * Ginv.getVal(p, q) * F[q] + F[p] * Ginv.getVal(p, q) * dF[q];
-    g.addVal(val, i, activeDims[0]);
-  }
-}
-// ---------------------------------------------------------------------------
-// CIP-004A Phase 2b: analytic parameter gradients for PeriodicExponential.
-// Port of GPy 1.16rc2 periodic.py, PeriodicExponential.update_gradients_full.
-// The Gram-matrix derivatives use the cosine factorisation of GPy's
-// _cos_factorization and the closed-form integrals of _int_computation and the
-// integration-by-parts terms IPPprim / IPPint, with the same NaN/inf fallbacks.
-// Checked against finite differences in testGpyPhase2Kern and against GPy in
-// tests/test_cip004a_phase2_gpy_parity.py.
+// CIP-004A Phase 2: GPy spectral periodic kernels (GPy periodic.py).
+// Value path (K, Kdiag), analytic parameter gradients (port of GPy's update_gradients_full) and
+// input gradients (an addition over GPy). Checked by finite differences in testGpyPhase2Kern and
+// against GPy in python/tests/test_cip004a_phase2_gpy_parity.py.
 // ---------------------------------------------------------------------------
 namespace {
 
+// Dense row-major matrix for the periodic spectral algebra.
 struct PDense
 {
   unsigned int rows, cols;
@@ -11108,28 +10837,28 @@ PDense pdMulT(const PDense& A, const PDense& B)
   return C;
 }
 
-// GPy _cos_factorization: r_k, psi_k with sum_j alpha_kj cos(phase_kj) + i sum_j alpha_kj sin(phase_kj)
-// = r_k exp(i psi_k). psi = atan2(r2, r1) agrees with GPy's arctan form modulo 2 pi, which leaves
-// every cos/sin of psi sums unchanged.
-void cosFactor(const vector<double>& a0, const vector<double>& a1,
-               const vector<double>& p0, const vector<double>& p1,
-               vector<double>& r, vector<double>& psi)
+// GPy _cos_factorization: sum_j amp_kj cos(phase_kj) + i sum_j amp_kj sin(phase_kj) = r_k exp(i psi_k).
+// psi = atan2(r2, r1) agrees with GPy's arctan form modulo 2 pi, which leaves every cos/sin of psi unchanged.
+void cosFactor(const PDense& amp, const PDense& phase, vector<double>& r, vector<double>& psi)
 {
-  const size_t n = a0.size();
-  r.assign(n, 0.0);
-  psi.assign(n, 0.0);
-  for(size_t k = 0; k < n; k++)
+  r.assign(amp.rows, 0.0);
+  psi.assign(amp.rows, 0.0);
+  for(unsigned int k = 0; k < amp.rows; k++)
   {
-    const double r1 = a0[k] * cos(p0[k]) + a1[k] * cos(p1[k]);
-    const double r2 = a0[k] * sin(p0[k]) + a1[k] * sin(p1[k]);
+    double r1 = 0.0, r2 = 0.0;
+    for(unsigned int j = 0; j < amp.cols; j++)
+    {
+      r1 += amp.at(k, j) * cos(phase.at(k, j));
+      r2 += amp.at(k, j) * sin(phase.at(k, j));
+    }
     r[k] = sqrt(r1 * r1 + r2 * r2);
     psi[k] = atan2(r2, r1);
   }
 }
 
-// GPy _int_computation: G_kl = r1_k r2_l / 2 * I_kl where I_kl is the integral over [lower, upper]
-// of cos(om1_k x + ph1_k) cos(om2_l x + ph2_l) (up to the sum/difference split), falling back to
-// Gint2 where the general formula is NaN (equal frequencies).
+// GPy _int_computation: G_kl = r1_k r2_l / 2 * I_kl, where I_kl is the integral over [lower, upper]
+// of cos(om1_k x + ph1_k) cos(om2_l x + ph2_l) (sum/difference split), falling back to the
+// alternative closed form where the general formula is NaN (equal frequencies).
 PDense intComp(const vector<double>& r1, const vector<double>& om1, const vector<double>& ph1,
                const vector<double>& r2, const vector<double>& om2, const vector<double>& ph2,
                double lower, double upper)
@@ -11152,7 +10881,7 @@ PDense intComp(const vector<double>& r1, const vector<double>& om1, const vector
   return G;
 }
 
-// GPy IPPprim and IPPint (integration-by-parts terms of dGint/dper), with the GPy fallbacks:
+// GPy IPPprim and IPPint (integration-by-parts terms of dGint/dperiod), with the GPy fallbacks:
 // IPPprim uses the second form when the first is NaN or inf; IPPint uses the second when the first is NaN.
 void ippTerms(const vector<double>& om, const vector<double>& ph,
               const vector<double>& om1, const vector<double>& ph1,
@@ -11187,95 +10916,386 @@ void ippTerms(const vector<double>& om, const vector<double>& ph,
     }
 }
 
-// dG/dtheta for theta = lengthscale (index 1) or period (index 2), including the 1/variance factor,
-// so that dK = F (-Ginv dG Ginv) F2^T (+ the period-only basis-derivative terms).
-PDense periodicExpDGram(unsigned int index, double variance, double lengthscale, double period,
-                        double lower, double upper, const vector<double>& om, const vector<double>& ph)
+// Basis derivatives at the lower limit: row m holds F^(m)_k(lower) = omega_k^m cos(omega_k lower + phi_k + m pi/2).
+vector<vector<double>> lowerDerivs(const vector<double>& om, const vector<double>& ph, double lower, unsigned int M)
 {
-  const size_t nB = om.size();
-  const unsigned int nBu = static_cast<unsigned int>(nB);
+  vector<vector<double>> F(M, vector<double>(om.size()));
+  for(unsigned int m = 0; m < M; m++)
+    for(size_t k = 0; k < om.size(); k++)
+      F[m][k] = pow(om[k], m) * cos(om[k] * lower + ph[k] + 0.5 * M_PI * m);
+  return F;
+}
 
-  // Basis factorisation: La = (1/lengthscale, omega), Lp = (phi, phi + pi/2).
-  vector<double> a0(nB, 1.0 / lengthscale), a1(om), pHalf(nB), r, psi;
-  for(size_t k = 0; k < nB; k++)
-    pHalf[k] = ph[k] + 0.5 * M_PI;
-  cosFactor(a0, a1, ph, pHalf, r, psi);
-  PDense Gint = intComp(r, om, psi, r, om, psi, lower, upper);
-
-  vector<double> Flower(nB);
-  for(size_t k = 0; k < nB; k++)
-    Flower[k] = cos(om[k] * lower + ph[k]);
-
-  PDense dG(nBu, nBu);
-  if(index == 1)
-  {
-    // dLa/dlengthscale = (-1/lengthscale^2, 0)
-    vector<double> da0(nB, -1.0 / (lengthscale * lengthscale)), da1(nB, 0.0), r1, psi1;
-    cosFactor(da0, da1, ph, pHalf, r1, psi1);
-    PDense T = intComp(r1, om, psi1, r, om, psi, lower, upper);
-    for(unsigned int k = 0; k < nBu; k++)
-      for(unsigned int l = 0; l < nBu; l++)
-      {
-        const double dGintLen = T.at(k, l) + T.at(l, k);
-        dG.at(k, l) = (0.5 * Gint.at(k, l) + lengthscale / 2.0 * dGintLen) / variance;
-      }
-    return dG;
-  }
-
-  // index == 2: period. dLa/dperiod = (-(1/lengthscale) omega/period, -omega^2/period),
-  // dLp/dperiod = (phi + pi/2, phi + pi); the amplitude term of the second factor is -omega/period.
-  vector<double> dLa0(nB), dLa1(nB), dLp1(nB);
-  vector<double> r2(nB), ph2(nB);
-  for(size_t k = 0; k < nB; k++)
-  {
-    dLa0[k] = -(1.0 / lengthscale) * om[k] / period;
-    dLa1[k] = -om[k] * om[k] / period;
-    dLp1[k] = ph[k] + M_PI;
-    r2[k] = -om[k] / period;
-    ph2[k] = pHalf[k];
-  }
-  vector<double> rP, psiP;
-  cosFactor(dLa0, dLa1, pHalf, dLp1, rP, psiP);
-
-  PDense prim(nBu, nBu), integ(nBu, nBu);
-  ippTerms(om, psi, om, psiP, lower, upper, prim, integ);
-
-  PDense Ssum(nBu, nBu);
-  for(unsigned int k = 0; k < nBu; k++)
-    for(unsigned int l = 0; l < nBu; l++)
-      Ssum.at(k, l) = rP[l] * r[k] / 2.0 * (prim.at(k, l) - integ.at(k, l));
-  PDense T = intComp(r2, om, ph2, r, om, psi, lower, upper);
-  for(unsigned int k = 0; k < nBu; k++)
-    for(unsigned int l = 0; l < nBu; l++)
-      Ssum.at(k, l) += T.at(k, l);
-  PDense dGint(nBu, nBu);
-  for(unsigned int k = 0; k < nBu; k++)
-    for(unsigned int l = 0; l < nBu; l++)
-      dGint.at(k, l) = Ssum.at(k, l) + Ssum.at(l, k);
-
-  vector<double> dFlower(nB);
-  for(size_t k = 0; k < nB; k++)
-    dFlower[k] = -lower * om[k] / period * cos(om[k] * lower + ph[k] + 0.5 * M_PI);
-
-  for(unsigned int k = 0; k < nBu; k++)
-    for(unsigned int l = 0; l < nBu; l++)
-      dG.at(k, l) = (lengthscale / 2.0 * dGint.at(k, l)
-                     + dFlower[k] * Flower[l] + Flower[k] * dFlower[l]) / variance;
-  return dG;
+// d/dperiod of F^(m)_k(lower). With omega = 2 pi n / period and theta = omega lower + phi + m pi/2:
+// d/dperiod [omega^m cos theta] = -(m omega^m / period) cos theta + (lower omega^(m+1) / period) sin theta.
+vector<vector<double>> lowerDerivsDPeriod(const vector<double>& om, const vector<double>& ph, double lower,
+                                          double period, unsigned int M)
+{
+  vector<vector<double>> dF(M, vector<double>(om.size()));
+  for(unsigned int m = 0; m < M; m++)
+    for(size_t k = 0; k < om.size(); k++)
+    {
+      const double theta = om[k] * lower + ph[k] + 0.5 * M_PI * m;
+      dF[m][k] = -(m * pow(om[k], m) / period) * cos(theta)
+                 + (lower * pow(om[k], m + 1) / period) * sin(theta);
+    }
+  return dF;
 }
 
 }  // namespace
 
-double CPeriodicExpKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& covGrad) const
+// Shared machinery. The Gram matrix and its derivatives are built from the family hooks; the
+// spectral integrals are the GPy _int_computation / IPP forms applied to the J-term factorisation.
+CPeriodicSpectralKern::CPeriodicSpectralKern(unsigned int inDim, unsigned int nFreqIn, double lowerIn,
+                                             double upperIn, const char* family)
+  : CKern(), nFreq(nFreqIn), lower(lowerIn), upper(upperIn), variance(1.0), lengthscale(1.0), period(2.0*M_PI)
+{
+  const std::string name(family);
+  if(inDim != 1)
+    throw ndlexceptions::Error(name + " is defined for input_dim == 1 (GPy).");
+  if(nFreq < 1)
+    throw ndlexceptions::Error(name + " requires n_freq >= 1.");
+  if(!(upper > lower))
+    throw ndlexceptions::Error(name + " requires upper > lower.");
+}
+CPeriodicSpectralKern::CPeriodicSpectralKern(const CPeriodicSpectralKern& kern)
+  : CKern(kern), nFreq(kern.nFreq), lower(kern.lower), upper(kern.upper),
+    variance(kern.variance), lengthscale(kern.lengthscale), period(kern.period),
+    basisOmega(kern.basisOmega), basisPhase(kern.basisPhase), Ginv(kern.Ginv)
+{
+  // CKern's copy does not carry the transforms; restore the three positive transforms.
+  clearTransforms();
+  addTransform(CTransform::defaultPositive(), 0);
+  addTransform(CTransform::defaultPositive(), 1);
+  addTransform(CTransform::defaultPositive(), 2);
+}
+CPeriodicSpectralKern::~CPeriodicSpectralKern()
+{
+}
+void CPeriodicSpectralKern::_initSpectral(const std::string& type, const std::string& name)
+{
+  nParams = 3;
+  setType(type);
+  setName(name);
+  setStationary(false);
+  paramNames.clear();
+  clearTransforms();
+  setParamName("variance", 0);
+  setParamName("lengthscale", 1);
+  setParamName("period", 2);
+  addTransform(CTransform::defaultPositive(), 0);
+  addTransform(CTransform::defaultPositive(), 1);
+  addTransform(CTransform::defaultPositive(), 2);
+  _updateGram();
+}
+void CPeriodicSpectralKern::_updateGram()
+{
+  const unsigned int nB = 2*nFreq;
+  basisOmega.assign(nB, 0.0);
+  basisPhase.assign(nB, 0.0);
+  for(unsigned int k = 0; k < nB; k++)
+  {
+    // Frequency index m = floor(k/2)+1, cos/sin pair per frequency (GPy basis_omega / basis_phi).
+    const unsigned int m = k/2 + 1;
+    basisOmega[k] = 2.0*M_PI*static_cast<double>(m)/period;
+    basisPhase[k] = (k%2 == 0) ? -0.5*M_PI : 0.0;
+  }
+  const unsigned int J = _gramColumns();
+  PDense amp(nB, J), phase(nB, J);
+  for(unsigned int k = 0; k < nB; k++)
+    for(unsigned int j = 0; j < J; j++)
+    {
+      amp.at(k, j) = _coef(lengthscale, j) * pow(basisOmega[k], j);
+      phase.at(k, j) = basisPhase[k] + 0.5 * M_PI * j;
+    }
+  vector<double> r, psi;
+  cosFactor(amp, phase, r, psi);
+  PDense Gint = intComp(r, basisOmega, psi, r, basisOmega, psi, lower, upper);
+  const unsigned int M = _boundaryOrders();
+  vector<vector<double>> F = lowerDerivs(basisOmega, basisPhase, lower, M);
+  CMatrix G(nB, nB);
+  for(unsigned int k = 0; k < nB; k++)
+    for(unsigned int l = 0; l < nB; l++)
+    {
+      double bnd = 0.0;
+      for(unsigned int m = 0; m < M; m++)
+        bnd += _boundaryWeight(lengthscale, m) * F[m][k] * F[m][l];
+      G.setVal((_gramScale(lengthscale) * Gint.at(k, l) + bnd) / variance, k, l);
+    }
+  Ginv = inv(G);
+}
+// dG/dtheta for theta = lengthscale (index 1) or period (index 2), including the 1/variance factor,
+// so that dK = F (-Ginv dG Ginv) F2^T plus, for the period, the basis-derivative terms.
+void CPeriodicSpectralKern::_gramDerivative(unsigned int index, CMatrix& dGOut) const
+{
+  const unsigned int nB = 2*nFreq;
+  const unsigned int J = _gramColumns();
+  const unsigned int M = _boundaryOrders();
+  const vector<double>& om = basisOmega;
+  const vector<double>& ph = basisPhase;
+  const double ell = lengthscale;
+
+  PDense amp(nB, J), phase(nB, J);
+  for(unsigned int k = 0; k < nB; k++)
+    for(unsigned int j = 0; j < J; j++)
+    {
+      amp.at(k, j) = _coef(ell, j) * pow(om[k], j);
+      phase.at(k, j) = ph[k] + 0.5 * M_PI * j;
+    }
+  vector<double> r, psi;
+  cosFactor(amp, phase, r, psi);
+  PDense Gint = intComp(r, om, psi, r, om, psi, lower, upper);
+  vector<vector<double>> F = lowerDerivs(om, ph, lower, M);
+
+  PDense dG(nB, nB);
+  if(index == 1)
+  {
+    // d amp_j / d lengthscale = dcoef_j(lengthscale) omega^j, with the same phases.
+    PDense damp(nB, J);
+    for(unsigned int k = 0; k < nB; k++)
+      for(unsigned int j = 0; j < J; j++)
+        damp.at(k, j) = _dcoef(ell, j) * pow(om[k], j);
+    vector<double> r1, psi1;
+    cosFactor(damp, phase, r1, psi1);
+    PDense T = intComp(r1, om, psi1, r, om, psi, lower, upper);
+    for(unsigned int k = 0; k < nB; k++)
+      for(unsigned int l = 0; l < nB; l++)
+      {
+        const double dGintLen = T.at(k, l) + T.at(l, k);
+        double bnd = 0.0;
+        for(unsigned int m = 0; m < M; m++)
+          bnd += _dBoundaryWeight(ell, m) * F[m][k] * F[m][l];
+        dG.at(k, l) = (_dGramScale(ell) * Gint.at(k, l) + _gramScale(ell) * dGintLen + bnd) / variance;
+      }
+  }
+  else
+  {
+    // Period: d amp_j / d period = -coef_j omega^(j+1) / period with phases phi + (j+1) pi/2 (first
+    // factor), and -j coef_j omega^j / period with phases phi + j pi/2 for j >= 1 (second factor).
+    PDense dAmp(nB, J), dPhase(nB, J);
+    for(unsigned int k = 0; k < nB; k++)
+      for(unsigned int j = 0; j < J; j++)
+      {
+        dAmp.at(k, j) = -_coef(ell, j) * pow(om[k], j + 1) / period;
+        dPhase.at(k, j) = ph[k] + 0.5 * M_PI * (j + 1);
+      }
+    vector<double> rP, psiP;
+    cosFactor(dAmp, dPhase, rP, psiP);
+    PDense prim(nB, nB), integ(nB, nB);
+    ippTerms(om, psi, om, psiP, lower, upper, prim, integ);
+    PDense Ssum(nB, nB);
+    for(unsigned int k = 0; k < nB; k++)
+      for(unsigned int l = 0; l < nB; l++)
+        Ssum.at(k, l) = r[k] * rP[l] / 2.0 * (prim.at(k, l) - integ.at(k, l));
+    if(J > 1)
+    {
+      PDense dAmp2(nB, J - 1), dPhase2(nB, J - 1);
+      for(unsigned int k = 0; k < nB; k++)
+        for(unsigned int j = 1; j < J; j++)
+        {
+          dAmp2.at(k, j - 1) = -static_cast<double>(j) * _coef(ell, j) * pow(om[k], j) / period;
+          dPhase2.at(k, j - 1) = ph[k] + 0.5 * M_PI * j;
+        }
+      vector<double> r2, psi2;
+      cosFactor(dAmp2, dPhase2, r2, psi2);
+      PDense T = intComp(r2, om, psi2, r, om, psi, lower, upper);
+      for(unsigned int k = 0; k < nB; k++)
+        for(unsigned int l = 0; l < nB; l++)
+          Ssum.at(k, l) += T.at(k, l);
+    }
+    vector<vector<double>> dF = lowerDerivsDPeriod(om, ph, lower, period, M);
+    for(unsigned int k = 0; k < nB; k++)
+      for(unsigned int l = 0; l < nB; l++)
+      {
+        const double dGintPer = Ssum.at(k, l) + Ssum.at(l, k);
+        double bnd = 0.0;
+        for(unsigned int m = 0; m < M; m++)
+          bnd += _boundaryWeight(ell, m) * (dF[m][k] * F[m][l] + F[m][k] * dF[m][l]);
+        dG.at(k, l) = (_gramScale(ell) * dGintPer + bnd) / variance;
+      }
+  }
+  for(unsigned int k = 0; k < nB; k++)
+    for(unsigned int l = 0; l < nB; l++)
+      dGOut.setVal(dG.at(k, l), k, l);
+}
+double CPeriodicSpectralKern::getVariance() const
+{
+  return variance;
+}
+void CPeriodicSpectralKern::setVariance(double val)
+{
+  setParam(val, 0);
+}
+void CPeriodicSpectralKern::setInitParam()
+{
+  variance = 1.0;
+  lengthscale = 1.0;
+  period = 2.0*M_PI;
+  _updateGram();
+}
+void CPeriodicSpectralKern::setParam(double val, unsigned int paramNum)
+{
+  if(paramNum > 2)
+    throw ndlexceptions::Error("Periodic kernel: parameter index out of range.");
+  if(!(val > 0.0))
+    throw ndlexceptions::Error("Periodic kernel parameters must be positive.");
+  switch(paramNum)
+  {
+    case 0: variance = val; break;
+    case 1: lengthscale = val; break;
+    default: period = val; break;
+  }
+  _updateGram();
+}
+double CPeriodicSpectralKern::getParam(unsigned int paramNum) const
+{
+  switch(paramNum)
+  {
+    case 0: return variance;
+    case 1: return lengthscale;
+    case 2: return period;
+    default: throw ndlexceptions::Error("Periodic kernel: parameter index out of range.");
+  }
+}
+double CPeriodicSpectralKern::_input(const CMatrix& X, unsigned int row) const
+{
+  if(activeDims.size() != 1)
+    throw ndlexceptions::Error("Periodic kernel: expects exactly one active dimension.");
+  const unsigned int col = activeDims[0];
+  if(col >= X.getCols())
+    throw ndlexceptions::Error("Periodic kernel: input column out of range of X.");
+  return X.getVal(row, col);
+}
+void CPeriodicSpectralKern::_basisRow(double x, std::vector<double>& F) const
+{
+  const unsigned int nB = 2*nFreq;
+  F.resize(nB);
+  for(unsigned int k=0; k<nB; k++)
+    F[k] = cos(basisOmega[k]*x + basisPhase[k]);
+}
+double CPeriodicSpectralKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                             const CMatrix& X2, unsigned int index2) const
+{
+  std::vector<double> F1, F2;
+  _basisRow(_input(X1, index1), F1);
+  _basisRow(_input(X2, index2), F2);
+  const unsigned int nB = 2*nFreq;
+  double s = 0.0;
+  for(unsigned int p=0; p<nB; p++)
+    for(unsigned int q=0; q<nB; q++)
+      s += F1[p]*Ginv.getVal(p, q)*F2[q];
+  return s;
+}
+double CPeriodicSpectralKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  return computeElement(X, index, X, index);
+}
+void CPeriodicSpectralKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  DIMENSIONMATCH(K.getRows()==X.getRows());
+  DIMENSIONMATCH(K.getCols()==X2.getRows());
+  const unsigned int nB = 2*nFreq;
+  std::vector<double> F;
+  // A = F(X) Ginv, one row per point of X; K = A F(X2)^T.
+  CMatrix A(X.getRows(), nB);
+  for(unsigned int i=0; i<X.getRows(); i++)
+  {
+    _basisRow(_input(X, i), F);
+    for(unsigned int q=0; q<nB; q++)
+    {
+      double s = 0.0;
+      for(unsigned int p=0; p<nB; p++)
+        s += F[p]*Ginv.getVal(p, q);
+      A.setVal(s, i, q);
+    }
+  }
+  for(unsigned int j=0; j<X2.getRows(); j++)
+  {
+    _basisRow(_input(X2, j), F);
+    for(unsigned int i=0; i<X.getRows(); i++)
+    {
+      double s = 0.0;
+      for(unsigned int q=0; q<nB; q++)
+        s += A.getVal(i, q)*F[q];
+      K.setVal(s, i, j);
+    }
+  }
+}
+void CPeriodicSpectralKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  compute(K, X, X);
+  K.setSymmetric(true);
+}
+// Input gradients (CIP-004A Phase 2). K(x, x') = F(x) Ginv F(x')^T with F_p(x) = cos(omega_p x + phi_p),
+// so dF_p/dx = -omega_p sin(omega_p x + phi_p). Only the active input column enters the kernel, so the
+// gradient is zero in every other column. GPy 1.16rc2 defines no input gradient for periodic kernels;
+// this is an addition, checked against finite differences in testGpyPhase2Kern.
+void CPeriodicSpectralKern::getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG) const
+{
+  DIMENSIONMATCH(g.getRows() == X2.getRows());
+  DIMENSIONMATCH(g.getCols() == X2.getCols());
+  DIMENSIONMATCH(X.getCols() == X2.getCols());
+  BOUNDCHECK(pointNo < X.getRows());
+  const unsigned int nB = 2*nFreq;
+  const double x = _input(X, pointNo);
+  const unsigned int col = activeDims[0];
+
+  // dK(x, x2_k)/dx = sum_pq dF_p(x) Ginv_pq F_q(x2_k) = sum_q dFG_q F_q(x2_k), with dFG = dF^T Ginv.
+  vector<double> dF(nB), dFG(nB, 0.0), F2(nB);
+  for(unsigned int p = 0; p < nB; p++)
+    dF[p] = -basisOmega[p] * sin(basisOmega[p] * x + basisPhase[p]);
+  for(unsigned int q = 0; q < nB; q++)
+    for(unsigned int p = 0; p < nB; p++)
+      dFG[q] += dF[p] * Ginv.getVal(p, q);
+
+  for(unsigned int k = 0; k < X2.getRows(); k++)
+  {
+    _basisRow(_input(X2, k), F2);
+    double val = 0.0;
+    for(unsigned int q = 0; q < nB; q++)
+      val += dFG[q] * F2[q];
+    for(unsigned int j = 0; j < X2.getCols(); j++)
+    {
+      const double v = (j == col) ? val : 0.0;
+      if(addG)
+        g.addVal(v, k, j);
+      else
+        g.setVal(v, k, j);
+    }
+  }
+}
+void CPeriodicSpectralKern::getDiagGradX(CMatrix& g, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(g.dimensionsMatch(X));
+  if(!addG)
+    g.zeros();
+  const unsigned int nB = 2*nFreq;
+  vector<double> dF(nB), F(nB);
+  for(unsigned int i = 0; i < X.getRows(); i++)
+  {
+    const double x = _input(X, i);  // validates activeDims before it is read below
+    _basisRow(x, F);
+    for(unsigned int p = 0; p < nB; p++)
+      dF[p] = -basisOmega[p] * sin(basisOmega[p] * x + basisPhase[p]);
+    // d/dx [F(x) Ginv F(x)^T] = dF Ginv F^T + F Ginv dF^T.
+    double val = 0.0;
+    for(unsigned int p = 0; p < nB; p++)
+      for(unsigned int q = 0; q < nB; q++)
+        val += dF[p] * Ginv.getVal(p, q) * F[q] + F[p] * Ginv.getVal(p, q) * dF[q];
+    g.addVal(val, i, activeDims[0]);
+  }
+}
+double CPeriodicSpectralKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& covGrad) const
 {
   if(index > 2)
-    throw ndlexceptions::Error("CPeriodicExpKern: parameter index out of range.");
+    throw ndlexceptions::Error("Periodic kernel: parameter index out of range.");
   DIMENSIONMATCH(covGrad.getRows()==X.getRows());
   DIMENSIONMATCH(covGrad.getCols()==X2.getRows());
   const unsigned int nB = 2*nFreq;
   const unsigned int n = X.getRows(), m = X2.getRows();
 
-  // Basis matrices F(X), F(X2) and, for the period, their derivatives with respect to period.
+  // Basis matrices F(X), F(X2) and, for the period, their derivatives with respect to period:
+  // d/dperiod cos(omega x + phi) = (x omega / period) sin(omega x + phi).
   PDense F(n, nB), F2(m, nB), dF(n, nB), dF2(m, nB);
   for(unsigned int i = 0; i < n; i++)
   {
@@ -11284,7 +11304,7 @@ double CPeriodicExpKern::getGradParam(unsigned int index, const CMatrix& X, cons
     {
       F.at(i, k) = cos(basisOmega[k] * x + basisPhase[k]);
       if(index == 2)
-        dF.at(i, k) = -basisOmega[k] * x / period * cos(basisOmega[k] * x + basisPhase[k] + 0.5 * M_PI);
+        dF.at(i, k) = x * basisOmega[k] / period * sin(basisOmega[k] * x + basisPhase[k]);
     }
   }
   for(unsigned int j = 0; j < m; j++)
@@ -11294,7 +11314,7 @@ double CPeriodicExpKern::getGradParam(unsigned int index, const CMatrix& X, cons
     {
       F2.at(j, k) = cos(basisOmega[k] * x + basisPhase[k]);
       if(index == 2)
-        dF2.at(j, k) = -basisOmega[k] * x / period * cos(basisOmega[k] * x + basisPhase[k] + 0.5 * M_PI);
+        dF2.at(j, k) = x * basisOmega[k] / period * sin(basisOmega[k] * x + basisPhase[k]);
     }
   }
 
@@ -11314,7 +11334,12 @@ double CPeriodicExpKern::getGradParam(unsigned int index, const CMatrix& X, cons
   }
   else
   {
-    PDense dG = periodicExpDGram(index, variance, lengthscale, period, lower, upper, basisOmega, basisPhase);
+    CMatrix dGm(nB, nB);
+    _gramDerivative(index, dGm);
+    PDense dG(nB, nB);
+    for(unsigned int p = 0; p < nB; p++)
+      for(unsigned int q = 0; q < nB; q++)
+        dG.at(p, q) = dGm.getVal(p, q);
     M = pdMul(pdMul(Gi, dG), Gi);
     for(unsigned int p = 0; p < nB; p++)
       for(unsigned int q = 0; q < nB; q++)
@@ -11336,11 +11361,11 @@ double CPeriodicExpKern::getGradParam(unsigned int index, const CMatrix& X, cons
       g += covGrad.getVal(i, j) * dK.at(i, j);
   return g;
 }
-double CPeriodicExpKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& covGrad) const
+double CPeriodicSpectralKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& covGrad) const
 {
   return getGradParam(index, X, X, covGrad);
 }
-void CPeriodicExpKern::writeParamsToStream(ostream& out) const
+void CPeriodicSpectralKern::writeParamsToStream(ostream& out) const
 {
   writeToStream(out, "baseType", getBaseType());
   writeToStream(out, "type", getType());
@@ -11355,23 +11380,141 @@ void CPeriodicExpKern::writeParamsToStream(ostream& out) const
   writeToStream(out, "numPriors", getNumPriors());
   writePriorsToStream(out);
 }
-void CPeriodicExpKern::readParamsFromStream(istream& in)
+void CPeriodicSpectralKern::readParamsFromStream(istream& in)
 {
   setInputDim(readIntFromStream(in, "inputDim"));
   unsigned int nPars = readIntFromStream(in, "numParams");
   if(nPars != 3)
-    throw ndlexceptions::StreamFormatError("numParams", "PeriodicExponential has 3 parameters.");
+    throw ndlexceptions::StreamFormatError("numParams", "Periodic spectral kernels have 3 parameters.");
   CMatrix par(1, nPars);
   par.fromStream(in);
   nFreq = readIntFromStream(in, "nFreq");
   lower = readDoubleFromStream(in, "lower");
   upper = readDoubleFromStream(in, "upper");
   if(nFreq < 1 || !(upper > lower))
-    throw ndlexceptions::StreamFormatError("nFreq", "PeriodicExponential requires n_freq >= 1 and upper > lower.");
-  _init();
+    throw ndlexceptions::StreamFormatError("nFreq", "Periodic spectral kernels require n_freq >= 1 and upper > lower.");
+  _updateGram();
   setParams(par);
   unsigned int numPriors = readIntFromStream(in, "numPriors");
   readPriorsFromStream(in, numPriors);
+}
+
+// PeriodicExponential (GPy): factor terms (1/lengthscale, 1) times omega^j; Gram scale lengthscale/2;
+// one boundary term b_0 = 1.
+CPeriodicExpKern::CPeriodicExpKern()
+  : CPeriodicSpectralKern(1, 10, 0.0, 4.0*M_PI, "PeriodicExponential")
+{
+  _initSpectral("periodicexp", "PeriodicExponential");
+  setInputDim(1);
+}
+CPeriodicExpKern::CPeriodicExpKern(unsigned int inDim, unsigned int nFreqIn, double lowerIn, double upperIn)
+  : CPeriodicSpectralKern(inDim, nFreqIn, lowerIn, upperIn, "PeriodicExponential")
+{
+  _initSpectral("periodicexp", "PeriodicExponential");
+  setInputDim(inDim);
+}
+CPeriodicExpKern::CPeriodicExpKern(const CPeriodicExpKern& kern)
+  : CPeriodicSpectralKern(kern)
+{
+}
+CPeriodicExpKern::~CPeriodicExpKern()
+{
+}
+unsigned int CPeriodicExpKern::_gramColumns() const
+{
+  return 2;
+}
+double CPeriodicExpKern::_coef(double ell, unsigned int j) const
+{
+  return (j == 0) ? 1.0/ell : 1.0;
+}
+double CPeriodicExpKern::_dcoef(double ell, unsigned int j) const
+{
+  return (j == 0) ? -1.0/(ell*ell) : 0.0;
+}
+double CPeriodicExpKern::_gramScale(double ell) const
+{
+  return ell/2.0;
+}
+double CPeriodicExpKern::_dGramScale(double ell) const
+{
+  return 0.5;
+}
+unsigned int CPeriodicExpKern::_boundaryOrders() const
+{
+  return 1;
+}
+double CPeriodicExpKern::_boundaryWeight(double ell, unsigned int m) const
+{
+  return 1.0;
+}
+double CPeriodicExpKern::_dBoundaryWeight(double ell, unsigned int m) const
+{
+  return 0.0;
+}
+
+// PeriodicMatern32 (GPy): coefficients (3/l^2, 2 sqrt(3)/l, 1) times omega^j; Gram scale l^3/(12 sqrt 3);
+// boundary terms b_0 = 1 and b_1 = l^2/3 on the first basis derivative at the lower limit.
+CPeriodicMatern32Kern::CPeriodicMatern32Kern()
+  : CPeriodicSpectralKern(1, 10, 0.0, 4.0*M_PI, "PeriodicMatern32")
+{
+  _initSpectral("periodicmatern32", "PeriodicMatern32");
+  setInputDim(1);
+}
+CPeriodicMatern32Kern::CPeriodicMatern32Kern(unsigned int inDim, unsigned int nFreqIn, double lowerIn, double upperIn)
+  : CPeriodicSpectralKern(inDim, nFreqIn, lowerIn, upperIn, "PeriodicMatern32")
+{
+  _initSpectral("periodicmatern32", "PeriodicMatern32");
+  setInputDim(inDim);
+}
+CPeriodicMatern32Kern::CPeriodicMatern32Kern(const CPeriodicMatern32Kern& kern)
+  : CPeriodicSpectralKern(kern)
+{
+}
+CPeriodicMatern32Kern::~CPeriodicMatern32Kern()
+{
+}
+unsigned int CPeriodicMatern32Kern::_gramColumns() const
+{
+  return 3;
+}
+double CPeriodicMatern32Kern::_coef(double ell, unsigned int j) const
+{
+  switch(j)
+  {
+    case 0: return 3.0/(ell*ell);
+    case 1: return 2.0*sqrt(3.0)/ell;
+    default: return 1.0;
+  }
+}
+double CPeriodicMatern32Kern::_dcoef(double ell, unsigned int j) const
+{
+  switch(j)
+  {
+    case 0: return -6.0/(ell*ell*ell);
+    case 1: return -2.0*sqrt(3.0)/(ell*ell);
+    default: return 0.0;
+  }
+}
+double CPeriodicMatern32Kern::_gramScale(double ell) const
+{
+  return ell*ell*ell/(12.0*sqrt(3.0));
+}
+double CPeriodicMatern32Kern::_dGramScale(double ell) const
+{
+  return ell*ell/(4.0*sqrt(3.0));
+}
+unsigned int CPeriodicMatern32Kern::_boundaryOrders() const
+{
+  return 2;
+}
+double CPeriodicMatern32Kern::_boundaryWeight(double ell, unsigned int m) const
+{
+  return (m == 0) ? 1.0 : ell*ell/3.0;
+}
+double CPeriodicMatern32Kern::_dBoundaryWeight(double ell, unsigned int m) const
+{
+  return (m == 0) ? 0.0 : 2.0*ell/3.0;
 }
 
 CTensorKern* createIcmKern(const CKern& spatial, unsigned int numOutputs, unsigned int rank)
@@ -11548,6 +11691,8 @@ CKern* readKernFromStream(istream& in)
     pkern = new CWhiteHeteroscedasticKern();
   else if(type=="periodicexp")
     pkern = new CPeriodicExpKern();
+  else if(type=="periodicmatern32")
+    pkern = new CPeriodicMatern32Kern();
   else
     throw ndlexceptions::StreamFormatError("type", "Unknown kernel type " + type);
   pkern->readParamsFromStream(in);  

@@ -21,7 +21,8 @@ public:
     DTC, 
     FITC, 
     PITC,
-    DTCVAR
+    DTCVAR,
+    PEP
   };
 
   // Sparse factorisation schedule ([CIP-000E](cip/cip000E.md) / [CIP-0012](cip/cip0012.md) / [CIP-001B](cip/cip001B.md)).
@@ -320,6 +321,8 @@ public:
       return "fitc";
     case PITC:
       return "pitc";
+    case PEP:
+      return "pep";
     default:
       throw ndlexceptions::Error("Unknown approximation type");
     }
@@ -335,9 +338,19 @@ public:
       setApproximationType(FITC);
     else if(val=="pitc")
       setApproximationType(PITC);
+    else if(val=="pep")
+      setApproximationType(PEP);
     else
       throw ndlexceptions::Error("Unknown approximation type");
   }
+
+  void setPepAlpha(double a) {
+    if(!(a > 0.0 && a <= 1.0))
+      throw ndlexceptions::Error("PEP alpha must be in (0, 1]");
+    pepAlpha = a;
+    invalidateCache();
+  }
+  double getPepAlpha() const { return pepAlpha; }
 
   void setApproximationType(unsigned int val) {
     approximationType=val;
@@ -350,6 +363,8 @@ public:
     else if(approximationType == FITC)
       setSparseApproximation(true);
     else if (approximationType == PITC)
+      setSparseApproximation(true);
+    else if (approximationType == PEP)
       setSparseApproximation(true);
     else
       throw ndlexceptions::Error("Unknown approximation type");
@@ -672,7 +687,8 @@ public:
   CTransform* betaTransform;
 
   unsigned int numActive;
-  int approximationType; /// FTC, DTC, FITC, PITC, DTCVAR
+  int approximationType; /// FTC, DTC, FITC, PITC, DTCVAR, PEP
+  double pepAlpha; /// CIP-0051: PEP power parameter alpha in (0, 1]
   int sparseLinalgMode; /// SparseLinalgLegacy, StableFactor, or LQ
   int numCovStruct;
 

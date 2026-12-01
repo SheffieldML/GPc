@@ -32,6 +32,7 @@ from ._gpc import (
 )
 from .models import (
     BayesianGPLVM,
+    BayesianGPLVMMiniBatch,
     DeepGP,
     GPClassification,
     GPCoregionalizedRegression,
@@ -41,6 +42,7 @@ from .models import (
     MRD,
     SVGP,
     SparseGPClassification,
+    SparseGPClassificationUncertainInput,
     SparseGPRegression,
 )
 
@@ -54,10 +56,12 @@ __all__ = [
     "GPHeteroscedasticRegression",
     "GPLVM",
     "BayesianGPLVM",
+    "BayesianGPLVMMiniBatch",
     "MRD",
     "DeepGP",
     "SVGP",
     "SparseGPClassification",
+    "SparseGPClassificationUncertainInput",
     "likelihoods",
     "Matrix",
     "GpcError",

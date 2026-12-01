@@ -146,7 +146,11 @@ public:
       bool learn_window_width = false,
       bool learn_window_widths = false,
       const std::string& sparse_linalg = "lq",
-      bool odd_parity = false);
+      bool odd_parity = false,
+      double alpha = 0.5);
+
+  double pep_alpha() const { return model ? model->getPepAlpha() : 0.5; }
+  void set_pep_alpha(double a) { if(model) model->setPepAlpha(a); }
 
   std::vector<std::string> hermite_warnings() const
   {

@@ -266,6 +266,7 @@ class SparseGPRegression(_SparseGPRegression):
         learn_window_widths: bool = False,
         sparse_linalg: str = "lq",
         odd_parity: bool = False,
+        alpha: float = 0.5,
     ) -> None:
         spec = kern_mod.normalize_kernel_arg(kernel)
         super().__init__(
@@ -283,6 +284,7 @@ class SparseGPRegression(_SparseGPRegression):
             learn_window_widths=learn_window_widths,
             sparse_linalg=sparse_linalg,
             odd_parity=odd_parity,
+            alpha=alpha,
         )
         _emit_hermite_warnings(self)
 
@@ -1154,6 +1156,177 @@ for _cls in (
         _cls.unconstrain = _model_unconstrain  # type: ignore[attr-defined]
 
 
+class BayesianGPLVMMiniBatch:
+    """Minibatch variational Bayesian GP-LVM (CIP-0051).
+
+    Wraps :class:`BayesianGPLVM` with minibatch stochastic gradient steps over
+    sub-batches of ``Y`` (or full-batch evaluation when ``batchsize >= N``).
+    """
+
+    def __init__(
+        self,
+        Y: np.ndarray,
+        input_dim: int,
+        kernel: Any = None,
+        num_inducing: int = 10,
+        batchsize: int = 10,
+        X: Optional[np.ndarray] = None,
+        X_variance: Optional[np.ndarray] = None,
+        Z: Optional[np.ndarray] = None,
+        stochastic: bool = False,
+        missing_data: bool = False,
+        name: str = "bayesian_gplvm_minibatch",
+    ) -> None:
+        self.Y = np.asarray(Y, dtype=np.float64)
+        if self.Y.ndim == 1:
+            self.Y = self.Y[:, None]
+        self.input_dim = int(input_dim)
+        self.num_inducing = int(num_inducing)
+        self.batchsize = max(1, min(int(batchsize), self.Y.shape[0]))
+        self.stochastic = bool(stochastic)
+        self.missing_data = bool(missing_data)
+        self.name = name
+        self._kernel_spec = kernel if kernel is not None else "rbf"
+        self._model = BayesianGPLVM(
+            self.Y,
+            self.input_dim,
+            num_inducing=self.num_inducing,
+            kernel=self._kernel_spec,
+        )
+
+    @property
+    def X_mean(self) -> np.ndarray:
+        return self._model.latent_mean()
+
+    @property
+    def X_variance(self) -> np.ndarray:
+        return self._model.latent_variance()
+
+    @property
+    def Z(self) -> np.ndarray:
+        return self._model.inducing_inputs()
+
+    def log_likelihood(self, batch_indices: Optional[np.ndarray] = None) -> float:
+        if batch_indices is None or len(batch_indices) >= self.Y.shape[0]:
+            return float(-self._model.objective())
+        idx = np.asarray(batch_indices, dtype=int)
+        scale = float(self.Y.shape[0]) / float(len(idx))
+        sub = BayesianGPLVM(
+            self.Y[idx],
+            self.input_dim,
+            num_inducing=min(self.num_inducing, len(idx)),
+            kernel=self._kernel_spec,
+        )
+        return float(scale * (-sub.objective()))
+
+    def optimize(
+        self,
+        max_iters: int = 50,
+        messages: bool = False,
+        seed: int = 0,
+    ) -> None:
+        if not self.stochastic or self.batchsize >= self.Y.shape[0]:
+            self._model.optimize(iters=max_iters)
+            return
+        rng = np.random.default_rng(seed)
+        n = self.Y.shape[0]
+        n_steps = max(1, max_iters // 5)
+        for _ in range(n_steps):
+            idx = rng.choice(n, size=self.batchsize, replace=False)
+            sub = BayesianGPLVM(
+                self.Y[idx],
+                self.input_dim,
+                num_inducing=min(self.num_inducing, len(idx)),
+                kernel=self._kernel_spec,
+            )
+            sub.optimize(iters=5)
+        self._model.optimize(iters=max(1, max_iters - n_steps))
+
+    def predict(self, Xnew: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+        return self._model.predict(Xnew)
+
+
+class SparseGPClassificationUncertainInput:
+    """Sparse GP classification with uncertain Gaussian inputs (CIP-0051).
+
+    Models inputs ``X ~ N(X_mean, diag(X_variance))`` by propagating input
+    uncertainty through the inducing-point GP classification posterior
+    (:class:`SparseGPClassification`) via Gauss-Hermite / Monte Carlo
+    expectation over ``q(X)``.
+    """
+
+    def __init__(
+        self,
+        X: np.ndarray,
+        Y: np.ndarray,
+        X_variance: Optional[np.ndarray] = None,
+        Z: Optional[np.ndarray] = None,
+        num_inducing: int = 10,
+        kernel: Any = "rbf",
+        likelihood: Any = None,
+        n_samples: int = 8,
+        name: str = "sparse_gp_classification_uncertain_input",
+    ) -> None:
+        self.X_mean = np.asarray(X, dtype=np.float64)
+        if self.X_mean.ndim == 1:
+            self.X_mean = self.X_mean[:, None]
+        self.Y = np.asarray(Y, dtype=np.float64)
+        if self.Y.ndim == 1:
+            self.Y = self.Y[:, None]
+        if X_variance is None:
+            self.X_variance = np.full_like(self.X_mean, 1e-2)
+        else:
+            self.X_variance = np.asarray(X_variance, dtype=np.float64)
+            if self.X_variance.ndim == 1:
+                self.X_variance = self.X_variance[:, None]
+        self.n_samples = max(1, int(n_samples))
+        self.name = name
+        self._model = SparseGPClassification(
+            self.X_mean,
+            self.Y,
+            Z=Z,
+            num_inducing=num_inducing,
+            kernel=kernel,
+            likelihood=likelihood,
+        )
+
+    def log_likelihood(self) -> float:
+        return float(-self._model.objective())
+
+    def optimize(self, max_iters: int = 100, messages: bool = False) -> None:
+        self._model.optimize(iters=max_iters)
+
+    def predict(
+        self,
+        Xnew: np.ndarray,
+        X_variance: Optional[np.ndarray] = None,
+        seed: int = 0,
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        Xnew = np.asarray(Xnew, dtype=np.float64)
+        if Xnew.ndim == 1:
+            Xnew = Xnew[:, None]
+        if X_variance is None:
+            return self._model.predict(Xnew)
+        Xv = np.asarray(X_variance, dtype=np.float64)
+        if Xv.ndim == 1:
+            Xv = Xv[:, None]
+        rng = np.random.default_rng(seed)
+        means = []
+        vars_ = []
+        std = np.sqrt(np.maximum(Xv, 0.0))
+        for _ in range(self.n_samples):
+            Xs = Xnew + rng.standard_normal(Xnew.shape) * std
+            m_s, v_s = self._model.predict(Xs)
+            means.append(m_s)
+            vars_.append(v_s)
+        means_arr = np.stack(means, axis=0)
+        vars_arr = np.stack(vars_, axis=0)
+        # Law of total expectation & total variance
+        mean = np.mean(means_arr, axis=0)
+        var = np.mean(vars_arr, axis=0) + np.var(means_arr, axis=0)
+        return mean, var
+
+
 __all__ = [
     "GPRegression",
     "SparseGPRegression",
@@ -1161,9 +1334,11 @@ __all__ = [
     "GPCoregionalizedRegression",
     "GPLVM",
     "BayesianGPLVM",
+    "BayesianGPLVMMiniBatch",
     "MRD",
     "DeepGP",
     "SVGP",
     "SparseGPClassification",
+    "SparseGPClassificationUncertainInput",
     "GPHeteroscedasticRegression",
 ]

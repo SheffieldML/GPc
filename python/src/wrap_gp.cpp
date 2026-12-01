@@ -1978,7 +1978,8 @@ PySparseGPRegression::PySparseGPRegression(
     bool learn_window_width,
     bool learn_window_widths,
     const std::string& sparse_linalg,
-    bool odd_parity)
+    bool odd_parity,
+    double alpha)
     : X(matrixFromNumpy(Xin)),
       Y(matrixFromNumpy(Yin)),
       Z(matrixFromNumpy(Zin)),
@@ -2008,11 +2009,16 @@ PySparseGPRegression::PySparseGPRegression(
     approxEnum = CGp::DTC;
     approxType = "dtc";
   }
+  else if(approx == "pep" || approx == "PEP")
+  {
+    approxEnum = CGp::PEP;
+    approxType = "pep";
+  }
   else
   {
     throw ndlexceptions::Error(
         "SparseGPRegression approx='" + approx
-        + "' is not supported. Use 'dtcvar' (default), 'fitc', or 'dtc'.");
+        + "' is not supported. Use 'dtcvar' (default), 'fitc', 'dtc', or 'pep'.");
   }
 
   if(Z.getRows() < 1)
@@ -2111,6 +2117,8 @@ PySparseGPRegression::PySparseGPRegression(
 
   model = std::make_unique<CGp>(
       kern.get(), noise.get(), &X, approxEnum, numActive, verbosity);
+  if(approxEnum == CGp::PEP)
+    model->setPepAlpha(alpha);
   model->setSparseLinalgMode(parseSparseLinalgMode(sparse_linalg));
   model->setActiveSet(Z);
   model->setInducingFixed(inducingFixed);
@@ -2551,7 +2559,8 @@ void bind_gp(py::module_& m)
                     bool,
                     bool,
                     const std::string&,
-                    bool>(),
+                    bool,
+                    double>(),
            py::arg("X"),
            py::arg("Y"),
            py::arg("Z"),
@@ -2566,8 +2575,9 @@ void bind_gp(py::module_& m)
            py::arg("learn_window_widths") = false,
            py::arg("sparse_linalg") = "lq",
            py::arg("odd_parity") = false,
+           py::arg("alpha") = 0.5,
            "Construct sparse Gaussian GP with inducing inputs Z.\n\n"
-           "approx: 'dtcvar' (default), 'fitc', or 'dtc'.\n"
+           "approx: 'dtcvar' (default), 'fitc', 'dtc', or 'pep' (CIP-0051).\n"
            "sparse_linalg: 'lq' (default), 'stable', or 'legacy' "
            "(inducing-side factor; orthogonal to approx; CIP-001B / CIP-0016).\n"
            "kernel: string name or gpc.kern parts list (parts list needs inducing='points').\n"
@@ -2625,6 +2635,11 @@ void bind_gp(py::module_& m)
       .def_property_readonly(
           "num_inducing", &PySparseGPRegression::num_inducing, "Number of inducing points M.")
       .def_property_readonly("approx", &PySparseGPRegression::approx, "Sparse approximation name.")
+      .def_property(
+          "pep_alpha",
+          &PySparseGPRegression::pep_alpha,
+          &PySparseGPRegression::set_pep_alpha,
+          "PEP power parameter alpha in (0, 1] (CIP-0051).")
       .def_property(
           "sparse_linalg",
           &PySparseGPRegression::sparse_linalg,

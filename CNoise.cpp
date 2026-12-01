@@ -1,6 +1,7 @@
 
 #include "CNoise.h"
 #include <algorithm>
+#include <iomanip>
 #include <sstream>
 
 using namespace std;
@@ -401,6 +402,221 @@ void gammaLogLaplaceDerivs(double& logp,
     W = ndlutil::EPS;
   const double d3 = d2 - 2.0 * alpha * alpha * tri - alpha * alpha * alpha * tetra;
   dWdf = -d3;
+}
+
+// CIP-004E: Composable link functions (matching GPy v1.16.0rc2).
+namespace {
+inline double safeExpLink(double f)
+{
+  if(f > 500.0) return exp(500.0);
+  if(f < -500.0) return exp(-500.0);
+  return exp(f);
+}
+} // namespace
+
+CLinkFunction* CLinkFunction::create(const string& spec)
+{
+  if(spec == "identity" || spec == "Identity")
+    return new CIdentityLink();
+  if(spec == "probit" || spec == "Probit")
+    return new CProbitLink();
+  if(spec.compare(0, 14, "scaled_probit:") == 0)
+    return new CScaledProbitLink(atof(spec.substr(14).c_str()));
+  if(spec == "scaled_probit" || spec == "ScaledProbit")
+    return new CScaledProbitLink(1.0);
+  if(spec == "cloglog" || spec == "Cloglog")
+    return new CCloglogLink();
+  if(spec == "log" || spec == "Log")
+    return new CLogLink();
+  if(spec == "log_ex_1" || spec == "Log_ex_1")
+    return new CLogEx1Link();
+  if(spec == "reciprocal" || spec == "Reciprocal")
+    return new CReciprocalLink();
+  if(spec == "heaviside" || spec == "Heaviside")
+    return new CHeavisideLink();
+  throw ndlexceptions::Error("Unknown link function spec: " + spec);
+}
+
+double CProbitLink::transf(double f) const { return ndlutil::cumGaussian(f); }
+double CProbitLink::dtransf_df(double f) const { return ndlutil::ngaussian(f); }
+double CProbitLink::d2transf_df2(double f) const { return -f * ndlutil::ngaussian(f); }
+double CProbitLink::d3transf_df3(double f) const { return (f * f - 1.0) * ndlutil::ngaussian(f); }
+
+CScaledProbitLink::CScaledProbitLink(double nuVal) : nu(nuVal)
+{
+  if(!(nu > 0.0))
+    throw ndlexceptions::Error("CScaledProbitLink requires nu > 0");
+}
+string CScaledProbitLink::getType() const
+{
+  std::ostringstream oss;
+  oss << "scaled_probit:" << std::setprecision(17) << nu;
+  return oss.str();
+}
+double CScaledProbitLink::transf(double f) const { return ndlutil::cumGaussian(f * nu); }
+double CScaledProbitLink::dtransf_df(double f) const { return ndlutil::ngaussian(f * nu) * nu; }
+double CScaledProbitLink::d2transf_df2(double f) const { return -(f * nu) * ndlutil::ngaussian(f * nu) * nu * nu; }
+double CScaledProbitLink::d3transf_df3(double f) const
+{
+  double fn = f * nu;
+  return (fn * fn - 1.0) * ndlutil::ngaussian(fn) * nu * nu * nu;
+}
+
+double CCloglogLink::transf(double f) const
+{
+  if(f > 20.0) return 1.0;
+  return -expm1(-exp(f));
+}
+double CCloglogLink::dtransf_df(double f) const
+{
+  double ef = safeExpLink(f);
+  return exp(f - ef);
+}
+double CCloglogLink::d2transf_df2(double f) const
+{
+  double ef = safeExpLink(f);
+  return -exp(f - ef) * (ef - 1.0);
+}
+double CCloglogLink::d3transf_df3(double f) const
+{
+  double ef = safeExpLink(f);
+  return exp(f - ef) * (1.0 - 3.0 * ef + ef * ef);
+}
+
+double CLogLink::transf(double f) const { return safeExpLink(f); }
+double CLogLink::dtransf_df(double f) const { return safeExpLink(f); }
+double CLogLink::d2transf_df2(double f) const { return safeExpLink(f); }
+double CLogLink::d3transf_df3(double f) const { return safeExpLink(f); }
+
+double CLogEx1Link::transf(double f) const
+{
+  return f > 0.0 ? f + log1p(exp(-f)) : log1p(exp(f));
+}
+double CLogEx1Link::dtransf_df(double f) const
+{
+  double ef = safeExpLink(f);
+  return ef / (1.0 + ef);
+}
+double CLogEx1Link::d2transf_df2(double f) const
+{
+  double aux = dtransf_df(f);
+  return aux * (1.0 - aux);
+}
+double CLogEx1Link::d3transf_df3(double f) const
+{
+  double aux = dtransf_df(f);
+  double daux = aux * (1.0 - aux);
+  return daux * (1.0 - 2.0 * aux);
+}
+
+double CReciprocalLink::transf(double f) const { return 1.0 / f; }
+double CReciprocalLink::dtransf_df(double f) const { return -1.0 / (f * f); }
+double CReciprocalLink::d2transf_df2(double f) const { return 2.0 / (f * f * f); }
+double CReciprocalLink::d3transf_df3(double f) const { return -6.0 / (f * f * f * f); }
+
+double CHeavisideLink::dtransf_df(double) const
+{
+  throw ndlexceptions::NotImplementedError("Heaviside link is not differentiable");
+}
+double CHeavisideLink::d2transf_df2(double) const
+{
+  throw ndlexceptions::NotImplementedError("Heaviside link is not differentiable");
+}
+double CHeavisideLink::d3transf_df3(double) const
+{
+  throw ndlexceptions::NotImplementedError("Heaviside link is not differentiable");
+}
+
+void composeLinkDerivs(const CLinkFunction& link,
+                       double f,
+                       double d1_g,
+                       double d2_g,
+                       double d3_g,
+                       double& d1_f,
+                       double& d2_f,
+                       double& d3_f)
+{
+  double g1 = link.dtransf_df(f);
+  double g2 = link.d2transf_df2(f);
+  double g3 = link.d3transf_df3(f);
+  d1_f = d1_g * g1;
+  d2_f = d2_g * g1 * g1 + d1_g * g2;
+  d3_f = d3_g * g1 * g1 * g1 + 3.0 * d2_g * g1 * g2 + d1_g * g3;
+}
+
+void logGaussianLaplaceDerivs(double& logp,
+                              double& d1,
+                              double& d2,
+                              double& d3,
+                              double y,
+                              double f,
+                              double sigma,
+                              const CLinkFunction* link)
+{
+  BOUNDCHECK(y > 0.0);
+  BOUNDCHECK(sigma > 0.0);
+  CIdentityLink defLink;
+  const CLinkFunction& L = link ? *link : static_cast<const CLinkFunction&>(defLink);
+  double g = L.transf(f);
+  double var = sigma * sigma;
+  double val = log(y) - g;
+  logp = -0.5 * (ndlutil::LOGTWOPI + log(var)) - log(y) - 0.5 * (val * val) / var;
+  double d1_g = val / var;
+  double d2_g = -1.0 / var;
+  double d3_g = 0.0;
+  composeLinkDerivs(L, f, d1_g, d2_g, d3_g, d1, d2, d3);
+}
+
+void weibullLaplaceDerivs(double& logp,
+                          double& d1,
+                          double& d2,
+                          double& d3,
+                          double y,
+                          double f,
+                          double beta,
+                          const CLinkFunction* link)
+{
+  BOUNDCHECK(y > 0.0);
+  BOUNDCHECK(beta > 0.0);
+  CLogLink defLink;
+  const CLinkFunction& L = link ? *link : static_cast<const CLinkFunction&>(defLink);
+  double g = L.transf(f);
+  double yr = pow(y, beta);
+  logp = log(beta) - log(g) + (beta - 1.0) * log(y) - yr / g;
+  double g2 = g * g;
+  double g3 = g2 * g;
+  double g4 = g2 * g2;
+  double d1_g = -1.0 / g + yr / g2;
+  double d2_g = 1.0 / g2 - 2.0 * yr / g3;
+  double d3_g = -2.0 / g3 + 6.0 * yr / g4;
+  composeLinkDerivs(L, f, d1_g, d2_g, d3_g, d1, d2, d3);
+}
+
+void logLogisticLaplaceDerivs(double& logp,
+                              double& d1,
+                              double& d2,
+                              double& d3,
+                              double y,
+                              double f,
+                              double r,
+                              const CLinkFunction* link)
+{
+  BOUNDCHECK(y > 0.0);
+  BOUNDCHECK(r > 0.0);
+  CLogLink defLink;
+  const CLinkFunction& L = link ? *link : static_cast<const CLinkFunction&>(defLink);
+  double g = L.transf(f);
+  double yr_gr = pow(y / g, r);
+  double op = 1.0 + yr_gr;
+  logp = log(r) + (r - 1.0) * log(y) - r * log(g) - 2.0 * log1p(yr_gr);
+  double d1_g = r * (yr_gr - 1.0) / (g * op);
+  double d2_g = -r * (2.0 * r * yr_gr + yr_gr * yr_gr - 1.0) / (g * g * op * op);
+  double d3_g = 2.0 * r * (
+      -r * r * (yr_gr - 1.0) * yr_gr
+      + 3.0 * r * op * yr_gr
+      + (yr_gr - 1.0) * op * op
+    ) / (g * g * g * op * op * op);
+  composeLinkDerivs(L, f, d1_g, d2_g, d3_g, d1, d2, d3);
 }
 
 void laplacePointDerivs(const CNoise& noise,

@@ -185,6 +185,139 @@ void gammaLogLaplaceDerivs(double& logp,
                            double f,
                            double beta);
 
+/** CIP-004E: Composable link functions matching GPy.likelihoods.link_functions. */
+class CLinkFunction {
+ public:
+  virtual ~CLinkFunction() {}
+  virtual CLinkFunction* clone() const = 0;
+  virtual string getType() const = 0;
+  virtual double transf(double f) const = 0;
+  virtual double dtransf_df(double f) const = 0;
+  virtual double d2transf_df2(double f) const = 0;
+  virtual double d3transf_df3(double f) const = 0;
+  static CLinkFunction* create(const string& spec);
+};
+
+class CIdentityLink : public CLinkFunction {
+ public:
+  CLinkFunction* clone() const { return new CIdentityLink(*this); }
+  string getType() const { return "identity"; }
+  double transf(double f) const { return f; }
+  double dtransf_df(double) const { return 1.0; }
+  double d2transf_df2(double) const { return 0.0; }
+  double d3transf_df3(double) const { return 0.0; }
+};
+
+class CProbitLink : public CLinkFunction {
+ public:
+  CLinkFunction* clone() const { return new CProbitLink(*this); }
+  string getType() const { return "probit"; }
+  double transf(double f) const;
+  double dtransf_df(double f) const;
+  double d2transf_df2(double f) const;
+  double d3transf_df3(double f) const;
+};
+
+class CScaledProbitLink : public CLinkFunction {
+ public:
+  explicit CScaledProbitLink(double nuVal = 1.0);
+  CLinkFunction* clone() const { return new CScaledProbitLink(*this); }
+  string getType() const;
+  double getNu() const { return nu; }
+  double transf(double f) const;
+  double dtransf_df(double f) const;
+  double d2transf_df2(double f) const;
+  double d3transf_df3(double f) const;
+ private:
+  double nu;
+};
+
+class CCloglogLink : public CLinkFunction {
+ public:
+  CLinkFunction* clone() const { return new CCloglogLink(*this); }
+  string getType() const { return "cloglog"; }
+  double transf(double f) const;
+  double dtransf_df(double f) const;
+  double d2transf_df2(double f) const;
+  double d3transf_df3(double f) const;
+};
+
+class CLogLink : public CLinkFunction {
+ public:
+  CLinkFunction* clone() const { return new CLogLink(*this); }
+  string getType() const { return "log"; }
+  double transf(double f) const;
+  double dtransf_df(double f) const;
+  double d2transf_df2(double f) const;
+  double d3transf_df3(double f) const;
+};
+
+class CLogEx1Link : public CLinkFunction {
+ public:
+  CLinkFunction* clone() const { return new CLogEx1Link(*this); }
+  string getType() const { return "log_ex_1"; }
+  double transf(double f) const;
+  double dtransf_df(double f) const;
+  double d2transf_df2(double f) const;
+  double d3transf_df3(double f) const;
+};
+
+class CReciprocalLink : public CLinkFunction {
+ public:
+  CLinkFunction* clone() const { return new CReciprocalLink(*this); }
+  string getType() const { return "reciprocal"; }
+  double transf(double f) const;
+  double dtransf_df(double f) const;
+  double d2transf_df2(double f) const;
+  double d3transf_df3(double f) const;
+};
+
+class CHeavisideLink : public CLinkFunction {
+ public:
+  CLinkFunction* clone() const { return new CHeavisideLink(*this); }
+  string getType() const { return "heaviside"; }
+  double transf(double f) const { return f > 0.0 ? 1.0 : 0.0; }
+  double dtransf_df(double) const;
+  double d2transf_df2(double) const;
+  double d3transf_df3(double) const;
+};
+
+void composeLinkDerivs(const CLinkFunction& link,
+                       double f,
+                       double d1_g,
+                       double d2_g,
+                       double d3_g,
+                       double& d1_f,
+                       double& d2_f,
+                       double& d3_f);
+
+void logGaussianLaplaceDerivs(double& logp,
+                              double& d1,
+                              double& d2,
+                              double& d3,
+                              double y,
+                              double f,
+                              double sigma,
+                              const CLinkFunction* link = 0);
+
+void weibullLaplaceDerivs(double& logp,
+                          double& d1,
+                          double& d2,
+                          double& d3,
+                          double y,
+                          double f,
+                          double beta,
+                          const CLinkFunction* link = 0);
+
+void logLogisticLaplaceDerivs(double& logp,
+                              double& d1,
+                              double& d2,
+                              double& d3,
+                              double y,
+                              double f,
+                              double r,
+                              const CLinkFunction* link = 0);
+
 /** CIP-003A Phase 5: dispatch pointwise Laplace pieces through a typed CNoise.
  *  Supports probit / student_t / poisson / binomial / exponential / gamma /
  *  skew_gaussian / skew_exponential. Throws for unsupported types. */

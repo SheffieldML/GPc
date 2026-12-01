@@ -82,6 +82,30 @@ py::array_t<double> noise_log_density(
     {
       ndlnoise::bernoulliProbitLaplaceDerivs(logp, d1, W, dW, yi, fi);
     }
+    else if(type == "log_gaussian" || type == "LogGaussian")
+    {
+      std::unique_ptr<ndlnoise::CLinkFunction> link;
+      if(params.contains("gp_link"))
+        link.reset(ndlnoise::CLinkFunction::create(py::cast<std::string>(params["gp_link"])));
+      double d2 = 0.0, d3 = 0.0;
+      ndlnoise::logGaussianLaplaceDerivs(logp, d1, d2, d3, yi, fi, getd("sigma", 1.0), link.get());
+    }
+    else if(type == "weibull" || type == "Weibull")
+    {
+      std::unique_ptr<ndlnoise::CLinkFunction> link;
+      if(params.contains("gp_link"))
+        link.reset(ndlnoise::CLinkFunction::create(py::cast<std::string>(params["gp_link"])));
+      double d2 = 0.0, d3 = 0.0;
+      ndlnoise::weibullLaplaceDerivs(logp, d1, d2, d3, yi, fi, getd("beta", 1.0), link.get());
+    }
+    else if(type == "log_logistic" || type == "LogLogistic")
+    {
+      std::unique_ptr<ndlnoise::CLinkFunction> link;
+      if(params.contains("gp_link"))
+        link.reset(ndlnoise::CLinkFunction::create(py::cast<std::string>(params["gp_link"])));
+      double d2 = 0.0, d3 = 0.0;
+      ndlnoise::logLogisticLaplaceDerivs(logp, d1, d2, d3, yi, fi, getd("r", 1.0), link.get());
+    }
     else
     {
       throw ndlexceptions::Error("noise_log_density: unknown type '" + type + "'");
@@ -190,15 +214,98 @@ std::vector<std::string> likelihood_types()
 {
   return {
       "gaussian", "probit", "skew_gaussian", "skew_exponential", "student_t",
-      "poisson", "binomial", "exponential", "gamma", "ordered", "ncnm", "scale",
-      "robustmax", "softmax",
+      "poisson", "binomial", "exponential", "gamma", "log_gaussian", "weibull",
+      "log_logistic", "ordered", "ncnm", "scale", "robustmax", "softmax",
   };
+}
+
+py::array_t<double> link_eval(
+    const std::string& spec,
+    py::array_t<double, py::array::c_style | py::array::forcecast> f,
+    int order)
+{
+  std::unique_ptr<ndlnoise::CLinkFunction> link(ndlnoise::CLinkFunction::create(spec));
+  auto fbuf = f.unchecked<1>();
+  const py::ssize_t n = fbuf.shape(0);
+  py::array_t<double> out(n);
+  auto obuf = out.mutable_unchecked<1>();
+  for(py::ssize_t i = 0; i < n; ++i)
+  {
+    const double fi = fbuf(i);
+    if(order == 0) obuf(i) = link->transf(fi);
+    else if(order == 1) obuf(i) = link->dtransf_df(fi);
+    else if(order == 2) obuf(i) = link->d2transf_df2(fi);
+    else if(order == 3) obuf(i) = link->d3transf_df3(fi);
+    else throw ndlexceptions::Error("link_eval: order must be 0, 1, 2, or 3");
+  }
+  return out;
+}
+
+py::tuple noise_laplace_derivs(
+    const std::string& type,
+    py::array_t<double, py::array::c_style | py::array::forcecast> y,
+    py::array_t<double, py::array::c_style | py::array::forcecast> f,
+    py::dict params)
+{
+  auto ybuf = y.unchecked<1>();
+  auto fbuf = f.unchecked<1>();
+  if(ybuf.shape(0) != fbuf.shape(0))
+    throw ndlexceptions::Error("noise_laplace_derivs: y and f must have the same length");
+  const py::ssize_t n = ybuf.shape(0);
+  py::array_t<double> lp(n), g1(n), g2(n), g3(n);
+  auto lp_b = lp.mutable_unchecked<1>();
+  auto g1_b = g1.mutable_unchecked<1>();
+  auto g2_b = g2.mutable_unchecked<1>();
+  auto g3_b = g3.mutable_unchecked<1>();
+
+  auto getd = [&](const char* key, double def) -> double {
+    if(!params.contains(key))
+      return def;
+    return py::cast<double>(params[key]);
+  };
+  std::unique_ptr<ndlnoise::CLinkFunction> link;
+  if(params.contains("gp_link"))
+    link.reset(ndlnoise::CLinkFunction::create(py::cast<std::string>(params["gp_link"])));
+
+  for(py::ssize_t i = 0; i < n; ++i)
+  {
+    double logp = 0.0, d1 = 0.0, d2 = 0.0, d3 = 0.0;
+    const double yi = ybuf(i), fi = fbuf(i);
+    if(type == "log_gaussian" || type == "LogGaussian")
+      ndlnoise::logGaussianLaplaceDerivs(logp, d1, d2, d3, yi, fi, getd("sigma", 1.0), link.get());
+    else if(type == "weibull" || type == "Weibull")
+      ndlnoise::weibullLaplaceDerivs(logp, d1, d2, d3, yi, fi, getd("beta", 1.0), link.get());
+    else if(type == "log_logistic" || type == "LogLogistic")
+      ndlnoise::logLogisticLaplaceDerivs(logp, d1, d2, d3, yi, fi, getd("r", 1.0), link.get());
+    else
+      throw ndlexceptions::Error("noise_laplace_derivs: unsupported type '" + type + "'");
+    lp_b(i) = logp;
+    g1_b(i) = d1;
+    g2_b(i) = d2;
+    g3_b(i) = d3;
+  }
+  return py::make_tuple(lp, g1, g2, g3);
 }
 
 }  // namespace
 
 void bind_likelihood(py::module_& m)
 {
+  m.def(
+      "link_eval",
+      &link_eval,
+      py::arg("spec"),
+      py::arg("f"),
+      py::arg("order") = 0,
+      "Evaluate C++ CLinkFunction transf (order=0) or 1st..3rd derivatives (CIP-004E).");
+  m.def(
+      "noise_laplace_derivs",
+      &noise_laplace_derivs,
+      py::arg("type"),
+      py::arg("y"),
+      py::arg("f"),
+      py::arg("params") = py::dict(),
+      "Elementwise (logpdf, d1, d2, d3) w.r.t. f for CIP-004E likelihoods.");
   m.def(
       "noise_log_density",
       &noise_log_density,

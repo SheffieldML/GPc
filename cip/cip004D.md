@@ -3,7 +3,7 @@ author: "Neil Lawrence"
 created: "2026-11-30"
 id: "004D"
 last_updated: "2026-12-01"
-status: "Implemented"
+status: "Closed"
 compressed: false
 related_requirements: ["001C", "0008", "000E"]
 related_cips: ["003B", "0014", "001D"]
@@ -27,7 +27,7 @@ title: "Expanded priors (gpc.priors) and bounded parameter constraints"
 - [x] Accepted - Approved, ready to start work (2026-12-01)
 - [x] In Progress - Actively being implemented (2026-12-01)
 - [x] Implemented - Work complete, awaiting verification (2026-12-01)
-- [ ] Closed - Verified and complete
+- [x] Closed - Verified and complete (2026-12-01, PR #181 merged)
 - [ ] Rejected - Will not be implemented
 - [ ] Deferred - Postponed
 

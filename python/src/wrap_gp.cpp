@@ -1694,6 +1694,28 @@ void defineSampling(py::class_<PyModel>& cls)
            },
            py::arg("path"),
            "Remove any parameter transform constraint at path (CIP-004D).")
+      .def("tie",
+           [](PyModel& self, const std::vector<std::string>& paths) {
+             self.gp().tie(paths);
+           },
+           py::arg("paths"),
+           "Tie kernel parameters by path so they share one free optimisation variable (CIP-0050).")
+      .def("untie",
+           [](PyModel& self, const std::string& path) {
+             self.gp().untie(path);
+           },
+           py::arg("path"),
+           "Remove path from its tie group (CIP-0050).")
+      .def("clear_ties",
+           [](PyModel& self) {
+             self.gp().clearTies();
+           },
+           "Remove all parameter tie groups (CIP-0050).")
+      .def("ties",
+           [](PyModel& self) {
+             return self.gp().ties();
+           },
+           "Return current tie groups as a list of path lists (CIP-0050).")
       .def("hmc",
            [](PyModel& self, unsigned int num_samples, unsigned int burn_in,
               double step_size, unsigned int num_leapfrog, unsigned long seed,

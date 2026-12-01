@@ -1090,6 +1090,40 @@ def _model_unconstrain(self, path: str) -> None:
     target.unconstrain(path)
 
 
+def _make_tie(base_fn):
+    def _model_tie(self, *paths: Any) -> None:
+        """Tie parameters by path: ``model.tie(path_a, path_b, ...)`` or ``model.tie([path_a, path_b])`` (CIP-0050)."""
+        if len(paths) == 1 and isinstance(paths[0], (list, tuple)):
+            path_list = [str(p) for p in paths[0]]
+        else:
+            path_list = [str(p) for p in paths]
+        if base_fn is not None:
+            base_fn(self, path_list)
+            return
+        target = getattr(self, "_impl", None) or getattr(self, "_gp", None)
+        if target is None or not hasattr(target, "tie"):
+            raise TypeError(f"{type(self).__name__} does not support tie")
+        target.tie(path_list)
+
+    return _model_tie
+
+
+def _model_untie(self, path: str) -> None:
+    """Remove ``path`` from its tie group (CIP-0050)."""
+    target = getattr(self, "_impl", None) or getattr(self, "_gp", None)
+    if target is None or not hasattr(target, "untie"):
+        raise TypeError(f"{type(self).__name__} does not support untie")
+    target.untie(str(path))
+
+
+def _model_ties(self) -> list[tuple[str, ...]]:
+    """Return current tie groups as a list of path tuples (CIP-0050)."""
+    target = getattr(self, "_impl", None) or getattr(self, "_gp", None)
+    if target is None or not hasattr(target, "ties"):
+        raise TypeError(f"{type(self).__name__} does not support ties")
+    return [tuple(g) for g in target.ties()]
+
+
 for _cls in (
     GPRegression,
     SparseGPRegression,
@@ -1106,6 +1140,12 @@ for _cls in (
     _cls.optimize_restarts = _optimize_restarts  # type: ignore[attr-defined]
     _base_sp = getattr(_cls, "set_prior", None)
     _cls.set_prior = _make_set_prior(_base_sp)  # type: ignore[attr-defined]
+    _base_tie = getattr(_cls, "tie", None)
+    _cls.tie = _make_tie(_base_tie)  # type: ignore[attr-defined]
+    if not hasattr(_cls, "untie"):
+        _cls.untie = _model_untie  # type: ignore[attr-defined]
+    if not hasattr(_cls, "ties"):
+        _cls.ties = _model_ties  # type: ignore[attr-defined]
     if not hasattr(_cls, "constrain_bounded"):
         _cls.constrain_bounded = _model_constrain_bounded  # type: ignore[attr-defined]
     if not hasattr(_cls, "constrain_positive"):

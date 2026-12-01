@@ -1327,11 +1327,56 @@ class SparseGPClassificationUncertainInput:
         return mean, var
 
 
+def _minimize_unconstrained(
+    fn: Any, x0: np.ndarray, max_iters: int = 50
+) -> np.ndarray:
+    """Minimize scalar objective using SciPy L-BFGS-B when available, else NumPy backtracking GD."""
+    x = np.asarray(x0, dtype=np.float64).copy()
+    if x.size == 0:
+        return x
+    try:
+        from scipy.optimize import minimize
+
+        res = minimize(fn, x, method="L-BFGS-B", options={"maxiter": max(1, int(max_iters))})
+        return np.asarray(res.x, dtype=np.float64)
+    except ImportError:
+        pass
+    eps = 1e-5
+    fx = float(fn(x))
+    step = 0.2
+    for _ in range(max(1, int(max_iters))):
+        grad = np.zeros_like(x)
+        for i in range(x.size):
+            xp = x.copy()
+            xp[i] += eps
+            xm = x.copy()
+            xm[i] -= eps
+            grad[i] = (float(fn(xp)) - float(fn(xm))) / (2.0 * eps)
+        gnorm = float(np.linalg.norm(grad))
+        if gnorm < 1e-7 or not np.isfinite(gnorm):
+            break
+        d = grad / max(gnorm, 1.0)
+        improved = False
+        s = step
+        for _ in range(10):
+            cand = x - s * d
+            fc = float(fn(cand))
+            if np.isfinite(fc) and fc < fx:
+                x, fx = cand, fc
+                step = min(1.0, s * 1.2)
+                improved = True
+                break
+            s *= 0.5
+        if not improved:
+            break
+    return x
+
+
 class TPRegression:
     """Student-t Process regression (Shah et al. 2014; GPy ``TPRegression``; CIP-0052).
 
     Closed-form Student-t Process marginal likelihood and predictive distribution
-    with degrees of freedom ``deg_free`` (``nu > 2``).
+    with degrees of freedom ``deg_free`` (``nu_eff = deg_free + 2``).
     """
 
     def __init__(
@@ -1361,18 +1406,17 @@ class TPRegression:
         return self.deg_free + 2.0
 
     def _compute_posterior(self) -> Tuple[np.ndarray, np.ndarray, float, float]:
-        from scipy.linalg import cho_factor, cho_solve
-
         K = np.asarray(self.kern.K(self.X), dtype=np.float64)
         Ky = K + self.jitter * np.eye(K.shape[0])
-        L, lower = cho_factor(Ky, lower=True)
-        alpha = cho_solve((L, lower), self.Y)
+        L = np.linalg.cholesky(Ky)
+        tmp = np.linalg.solve(L, self.Y)
+        alpha = np.linalg.solve(L.T, tmp)
         beta = float(np.sum(alpha * self.Y))
         logdet = float(2.0 * np.sum(np.log(np.diag(L))))
         return L, alpha, beta, logdet
 
     def log_likelihood(self) -> float:
-        from scipy.special import gammaln
+        import math
 
         L, alpha, beta, logdet = self._compute_posterior()
         nu = self._nu_eff
@@ -1382,14 +1426,12 @@ class TPRegression:
             - logdet
             - (nu + n) * np.log(1.0 + beta / (nu - 2.0))
         )
-        ll += float(gammaln(0.5 * (nu + n)) - gammaln(0.5 * nu))
+        ll += math.lgamma(0.5 * (nu + n)) - math.lgamma(0.5 * nu)
         return float(ll)
 
     def predict(
         self, Xnew: np.ndarray, full_cov: bool = False
     ) -> Tuple[np.ndarray, np.ndarray]:
-        from scipy.linalg import cho_solve
-
         Xnew = np.asarray(Xnew, dtype=np.float64)
         if Xnew.ndim == 1:
             Xnew = Xnew[:, None]
@@ -1398,26 +1440,24 @@ class TPRegression:
         n = self.Y.shape[0]
         K_star = np.asarray(self.kern.K(self.X, Xnew), dtype=np.float64)
         mean = K_star.T @ alpha
-        v = cho_solve((L, True), K_star)
+        v = np.linalg.solve(L, K_star)
         scale = (nu + beta - 2.0) / (nu + n - 2.0)
         if full_cov:
             K_ss = np.asarray(self.kern.K(Xnew), dtype=np.float64)
-            cov = scale * (K_ss - K_star.T @ v)
+            cov = scale * (K_ss - v.T @ v)
             return mean, cov
         K_ss_diag = np.diag(np.asarray(self.kern.K(Xnew), dtype=np.float64))
-        var = scale * np.maximum(K_ss_diag - np.sum(K_star * v, axis=0), 0.0)
+        var = scale * np.maximum(K_ss_diag - np.sum(v * v, axis=0), 0.0)
         return mean, var[:, None]
 
     def optimize(self, max_iters: int = 100) -> None:
-        from scipy.optimize import minimize
-
         def obj(u: np.ndarray) -> float:
             self.deg_free = float(np.exp(np.clip(u[0], -10.0, 10.0)))
             return -self.log_likelihood()
 
         u0 = np.array([np.log(max(self.deg_free, 1e-6))])
-        res = minimize(obj, u0, method="L-BFGS-B", options={"maxiter": max_iters})
-        self.deg_free = float(np.exp(np.clip(res.x[0], -10.0, 10.0)))
+        u_opt = _minimize_unconstrained(obj, u0, max_iters=max_iters)
+        self.deg_free = float(np.exp(np.clip(u_opt[0], -10.0, 10.0)))
 
 
 class WarpedGP:
@@ -1460,16 +1500,14 @@ class WarpedGP:
         return float(-gp.objective() + self.warping_function.log_jacobian(self.Y_untransformed))
 
     def optimize(self, max_iters: int = 50) -> None:
-        from scipy.optimize import minimize
-
         w0 = self.warping_function.get_params()
         if w0.size > 0:
             def obj(w: np.ndarray) -> float:
                 self.warping_function.set_params(w)
                 return -self.log_likelihood()
 
-            res = minimize(obj, w0, method="L-BFGS-B", options={"maxiter": max(1, max_iters // 2)})
-            self.warping_function.set_params(res.x)
+            w_opt = _minimize_unconstrained(obj, w0, max_iters=max(1, max_iters // 2))
+            self.warping_function.set_params(w_opt)
         self._gp = self._build_gp()
         self._gp.optimize(iters=max_iters)
 
@@ -1538,16 +1576,14 @@ class InputWarpedGP:
         return float(-gp.objective())
 
     def optimize(self, max_iters: int = 50) -> None:
-        from scipy.optimize import minimize
-
         w0 = self.warping_function.get_params()
         if w0.size > 0:
             def obj(w: np.ndarray) -> float:
                 self.warping_function.set_params(w)
                 return -self.log_likelihood()
 
-            res = minimize(obj, w0, method="L-BFGS-B", options={"maxiter": max(1, max_iters // 2)})
-            self.warping_function.set_params(res.x)
+            w_opt = _minimize_unconstrained(obj, w0, max_iters=max(1, max_iters // 2))
+            self.warping_function.set_params(w_opt)
         self._gp = self._build_gp()
         self._gp.optimize(iters=max_iters)
 

@@ -433,6 +433,12 @@ public:
   void constrainBounded(const string& path, double lower, double upper);
   void constrainPositive(const string& path);
   void unconstrain(const string& path);
+  // CIP-0050: Path-based parameter tying (gather/scatter tie-group projection).
+  void tie(const vector<string>& paths);
+  void untie(const string& path);
+  void clearTies();
+  vector<vector<string>> ties() const;
+  bool isKernParamTiedFollower(unsigned int index) const;
   // CIP-003B: log prior and its gradient (log-likelihood convention) for likelihood.variance.
   // CIP-003B: sampling target (exact FTC, Gaussian likelihood only for now).
   void sampledParams(std::vector<SampledParam>& params) const;
@@ -700,8 +706,11 @@ public:
   bool allowWhiteAndLikelihoodNoise;
   mutable bool dualNoiseWarned;
   vector<bool> kernParamFixed;
+  vector<int> kernParamTieCanonical; // -1 if free/canonical, else canonical kern param index (CIP-0050)
+  vector<vector<string>> tieGroupPaths; // canonical + followers for ties() introspection (CIP-0050)
   vector<bool> scaleParamFixed;
   void ensureKernFixedSize();
+  void ensureKernTieSize();
   void resolveFixPath(const string& path, int& kind, unsigned int& index) const;
   // kind: 0=kern, 1=beta, 2=scale, 3=likelihood.variance (CIP-0027)
   bool isLikelihoodVariancePath(const string& path) const;

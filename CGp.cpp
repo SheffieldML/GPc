@@ -1165,6 +1165,105 @@ void CGp::unconstrain(const string& path)
     throw ndlexceptions::Error("unconstrain: supported on kernel parameters and likelihood.variance, not '"+path+"'.");
 }
 
+void CGp::ensureKernTieSize()
+{
+  if(pkern!=0 && kernParamTieCanonical.size()!=pkern->getNumParams())
+    kernParamTieCanonical.assign(pkern->getNumParams(), -1);
+}
+
+bool CGp::isKernParamTiedFollower(unsigned int index) const
+{
+  return index < kernParamTieCanonical.size() && kernParamTieCanonical[index] >= 0;
+}
+
+void CGp::tie(const vector<string>& paths)
+{
+  if(paths.size() < 2)
+    throw ndlexceptions::Error("tie: requires at least two parameter paths");
+  ensureKernFixedSize();
+  ensureKernTieSize();
+  vector<unsigned int> idxs;
+  idxs.reserve(paths.size());
+  for(size_t k = 0; k < paths.size(); k++)
+  {
+    int kind = 0;
+    unsigned int idx = 0;
+    resolveFixPath(paths[k], kind, idx);
+    if(kind != 0)
+      throw ndlexceptions::Error("tie: currently supported on kernel parameters, not '" + paths[k] + "'");
+    if(isKernParamFixed(idx))
+      throw ndlexceptions::Error("tie: cannot tie fixed parameter '" + paths[k] + "'");
+    idxs.push_back(idx);
+  }
+  const unsigned int canon = idxs[0];
+  if(isKernParamTiedFollower(canon))
+    throw ndlexceptions::Error("tie: canonical parameter '" + paths[0] + "' is already tied as a follower");
+  const CTransform* trCanon = pkern->getParamTransform(canon);
+  const string trCanonType = trCanon ? trCanon->getType() : string("");
+  for(size_t k = 1; k < idxs.size(); k++)
+  {
+    const unsigned int fol = idxs[k];
+    if(fol == canon)
+      continue;
+    const CTransform* trFol = pkern->getParamTransform(fol);
+    const string trFolType = trFol ? trFol->getType() : string("");
+    if(trCanonType != trFolType)
+      throw ndlexceptions::Error("tie: incompatible transforms between '" + paths[0] + "' (" + trCanonType + ") and '" + paths[k] + "' (" + trFolType + ")");
+    kernParamTieCanonical[fol] = static_cast<int>(canon);
+    pkern->setTransParam(pkern->getTransParam(canon), fol);
+  }
+  tieGroupPaths.push_back(paths);
+  invalidateCache();
+}
+
+void CGp::untie(const string& path)
+{
+  int kind = 0;
+  unsigned int idx = 0;
+  resolveFixPath(path, kind, idx);
+  if(kind != 0)
+    return;
+  ensureKernTieSize();
+  if(kernParamTieCanonical[idx] >= 0)
+  {
+    kernParamTieCanonical[idx] = -1;
+  }
+  else
+  {
+    // If idx was a canonical, release all its followers.
+    for(size_t j = 0; j < kernParamTieCanonical.size(); j++)
+      if(kernParamTieCanonical[j] == static_cast<int>(idx))
+        kernParamTieCanonical[j] = -1;
+  }
+  for(size_t g = 0; g < tieGroupPaths.size(); )
+  {
+    vector<string>& grp = tieGroupPaths[g];
+    if(!grp.empty() && grp[0] == path)
+    {
+      tieGroupPaths.erase(tieGroupPaths.begin() + static_cast<long>(g));
+      continue;
+    }
+    grp.erase(std::remove(grp.begin(), grp.end(), path), grp.end());
+    if(grp.size() < 2)
+      tieGroupPaths.erase(tieGroupPaths.begin() + static_cast<long>(g));
+    else
+      ++g;
+  }
+  invalidateCache();
+}
+
+void CGp::clearTies()
+{
+  kernParamTieCanonical.clear();
+  tieGroupPaths.clear();
+  invalidateCache();
+}
+
+vector<vector<string>> CGp::ties() const
+{
+  return tieGroupPaths;
+}
+
 void CGp::fix(const string& path)
 {
   int kind=0;
@@ -1370,8 +1469,9 @@ unsigned int CGp::getOptNumParams() const
   int tot = 0;
   for(unsigned int i=0; i<pkern->getNumParams(); i++)
   {
-    if(!isKernParamFixed(i))
-      tot++;
+    if(isKernParamFixed(i) || isKernParamTiedFollower(i))
+      continue;
+    tot++;
   }
   
   // for GP-LVM
@@ -1463,7 +1563,7 @@ void CGp::getOptParams(CMatrix& param) const
   }
   for(unsigned int i=0; i<pkern->getNumParams(); i++)
   {
-    if(isKernParamFixed(i))
+    if(isKernParamFixed(i) || isKernParamTiedFollower(i))
       continue;
     param.setVal(pkern->getTransParam(i), counter);
     counter++;
@@ -1539,9 +1639,15 @@ void CGp::setOptParams(const CMatrix& param)
   }
   for(unsigned int i=0; i<pkern->getNumParams(); i++) 
   {
-    if(isKernParamFixed(i))
+    if(isKernParamFixed(i) || isKernParamTiedFollower(i))
       continue;
-    pkern->setTransParam(param.getVal(counter), i);
+    double v = param.getVal(counter);
+    pkern->setTransParam(v, i);
+    for(unsigned int j=0; j<kernParamTieCanonical.size(); j++)
+    {
+      if(kernParamTieCanonical[j] == static_cast<int>(i))
+        pkern->setTransParam(v, j);
+    }
     counter++;
   }
   if(isOutputScaleLearnt())
@@ -2683,11 +2789,17 @@ double CGp::logLikelihoodGradient(CMatrix& g) const
       }
     }
   }
-  for(unsigned int i=0; i<pkern->getNumParams(); i++) 
+  for(unsigned int i=0; i<pkern->getNumParams(); i++)
   {
-    if(isKernParamFixed(i))
+    if(isKernParamFixed(i) || isKernParamTiedFollower(i))
       continue;
-    g.setVal(g_param.getVal(0, i), 0, counter);
+    double gSum = g_param.getVal(0, i);
+    for(unsigned int j=0; j<kernParamTieCanonical.size(); j++)
+    {
+      if(kernParamTieCanonical[j] == static_cast<int>(i))
+        gSum += g_param.getVal(0, j);
+    }
+    g.setVal(gSum, 0, counter);
     counter++;
   }
   if(isOutputScaleLearnt()) 

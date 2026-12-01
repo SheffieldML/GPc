@@ -3,7 +3,7 @@ author: "Neil Lawrence"
 created: "2026-11-30"
 id: "004E"
 last_updated: "2026-12-01"
-status: "Implemented"
+status: "Closed"
 compressed: false
 related_requirements: ["001B", "0019", "000E"]
 related_cips: ["003A", "0031", "001D"]
@@ -27,7 +27,7 @@ title: "Remaining GPy likelihoods and composable link functions"
 - [x] Accepted - Approved, ready to start work (2026-12-01)
 - [x] In Progress - Actively being implemented (2026-12-01)
 - [x] Implemented - Work complete, awaiting verification (2026-12-01)
-- [ ] Closed - Verified and complete
+- [x] Closed - Verified and complete (2026-12-01, PR #182 merged)
 - [ ] Rejected - Will not be implemented
 - [ ] Deferred - Postponed
 

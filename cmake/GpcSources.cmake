@@ -16,6 +16,7 @@ set(GPC_LIBGP_CXX_SOURCES
   ${GPC_ROOT}/CNoise.cpp
   ${GPC_ROOT}/CEpInference.cpp
   ${GPC_ROOT}/CLaplaceInference.cpp
+  ${GPC_ROOT}/CInlaHyperparameters.cpp
   ${GPC_ROOT}/ndlutil.cpp
   ${GPC_ROOT}/ndlstrutil.cpp
   ${GPC_ROOT}/CTransform.cpp

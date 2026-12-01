@@ -55,7 +55,9 @@ CMAKE_BUILD_TYPE = "Release"
 # need rebuilding OpenBLAS/gfortran from source (later), not stock brew bottles.
 [tool.cibuildwheel]
 build = "cp31{0,1,2,3}-*"
-skip = "pp* *-win* *-musllinux*"
+# cibuildwheel 3.x no longer enables PyPy by default, so do not skip pp*
+# (that selector warns and has no effect). Keep win/musl skipped until Phase D.
+skip = "*-win* *-musllinux*"
 archs = ["auto64"]
 test-extras = ["test"]
 # Clear pythonpath from pyproject (local editable uses pythonpath=["."]); otherwise

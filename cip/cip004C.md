@@ -3,7 +3,7 @@ author: "Neil Lawrence"
 created: "2026-11-30"
 id: "004C"
 last_updated: "2026-12-01"
-status: "Implemented"
+status: "Closed"
 compressed: false
 related_requirements: ["000E", "0009", "000F", "0015"]
 related_cips: ["001D", "001E", "0027", "0032", "004A"]
@@ -27,7 +27,7 @@ title: "GPy model aliases and optimize_restarts"
 - [x] Accepted - Approved, ready to start work (2026-12-01)
 - [x] In Progress - Actively being implemented (2026-12-01)
 - [x] Implemented - Work complete, awaiting verification (2026-12-01)
-- [ ] Closed - Verified and complete
+- [x] Closed - Verified and complete (2026-12-01, PR #180 merged)
 - [ ] Rejected - Will not be implemented
 - [ ] Deferred - Postponed
 

@@ -2,8 +2,8 @@
 author: "Neil Lawrence"
 created: "2026-11-30"
 id: "004C"
-last_updated: "2026-11-30"
-status: "Proposed"
+last_updated: "2026-12-01"
+status: "Implemented"
 compressed: false
 related_requirements: ["000E", "0009", "000F", "0015"]
 related_cips: ["001D", "001E", "0027", "0032", "004A"]
@@ -24,9 +24,9 @@ title: "GPy model aliases and optimize_restarts"
 ## Status
 
 - [x] Proposed - Initial idea documented
-- [ ] Accepted - Approved, ready to start work
-- [ ] In Progress - Actively being implemented
-- [ ] Implemented - Work complete, awaiting verification
+- [x] Accepted - Approved, ready to start work (2026-12-01)
+- [x] In Progress - Actively being implemented (2026-12-01)
+- [x] Implemented - Work complete, awaiting verification (2026-12-01)
 - [ ] Closed - Verified and complete
 - [ ] Rejected - Will not be implemented
 - [ ] Deferred - Postponed
@@ -111,9 +111,9 @@ All classes appear in `gpc.models.__all__` and `gpc.__all__` with `paramz`-style
 
 ## Implementation Status
 
-- [ ] Phase 1: `optimize_restarts` on `gpc.models.*`
-- [ ] Phase 2: `SVGP` and `SparseGPClassification`
-- [ ] Phase 3: `GPHeteroscedasticRegression`
+- [x] Phase 1: `optimize_restarts` on `gpc.models.*`
+- [x] Phase 2: `SVGP` and `SparseGPClassification`
+- [x] Phase 3: `GPHeteroscedasticRegression`
 
 ## References
 

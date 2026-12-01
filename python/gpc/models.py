@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import warnings
 from typing import Any, Callable, Optional, Sequence
 
@@ -14,10 +15,104 @@ from ._gpc import DeepGP as _DeepGP
 from ._gpc import GPClassification as _GPClassification
 from ._gpc import GPLVM as _GPLVM
 from ._gpc import GPRegression as _GPRegression
+from ._gpc import GpcError
 from ._gpc import MRD as _MRD
 from ._gpc import OptimiserEvent
 from ._gpc import SparseGPRegression as _SparseGPRegression
 from .util import multioutput as mo
+
+
+def _optimize_restarts(
+    model: Any,
+    num_restarts: int = 10,
+    robust: bool = False,
+    verbose: bool = True,
+    parallel: bool = False,
+    num_processes: int | None = None,
+    seed: int | None = None,
+    **kwargs: Any,
+) -> list[dict[str, Any]]:
+    """Run multiple random-restart optimisations and restore the best state (CIP-004C).
+
+    Matches GPy's ``Model.optimize_restarts`` signature. Run 0 starts from the
+    current parameters; subsequent runs perturb free (non-fixed) parameters
+    respecting positivity/interval constraints. ``parallel`` / ``num_processes``
+    are accepted for GPy signature compatibility and run serially.
+    """
+    del parallel, num_processes  # accepted for GPy API compatibility
+    n_restarts = int(num_restarts)
+    if n_restarts < 1:
+        raise ValueError("num_restarts must be >= 1")
+
+    rng = np.random.default_rng(seed)
+
+    def _snapshot_free() -> list[tuple[str, float, str]]:
+        rows = model.describe().params
+        paths_set = set(model.param_paths()) if hasattr(model, "param_paths") else None
+        out: list[tuple[str, float, str]] = []
+        for p in rows:
+            if getattr(p, "fixed", False):
+                continue
+            path = str(p.path)
+            if paths_set is not None and path not in paths_set:
+                continue
+            cons = str(getattr(p, "transform", getattr(p, "constraint", "")))
+            out.append((path, float(p.value), cons))
+        return out
+
+    def _restore(state: list[tuple[str, float, str]]) -> None:
+        for path, val, _ in state:
+            model.set_by_path(path, val)
+
+    def _perturb(base_state: list[tuple[str, float, str]]) -> None:
+        for path, val, cons in base_state:
+            cons_l = cons.lower()
+            if "+ve" in cons_l or "exp" in cons_l:
+                base = val if val > 0.0 else 1.0
+                new_val = float(base * np.exp(rng.normal(0.0, 0.5)))
+            elif "(0,1)" in cons_l or "sigmoid" in cons_l:
+                new_val = float(np.clip(val + rng.normal(0.0, 0.1), 1e-4, 1.0 - 1e-4))
+            else:
+                new_val = float(val + rng.normal(0.0, 0.5))
+            model.set_by_path(path, new_val)
+
+    init_state = _snapshot_free()
+    best_obj = math.inf
+    best_state: list[tuple[str, float, str]] | None = None
+    runs: list[dict[str, Any]] = []
+    last_exc: Exception | None = None
+
+    for r in range(n_restarts):
+        if r > 0 and init_state:
+            _perturb(init_state)
+        try:
+            model.optimize(**kwargs)
+            obj = float(model.objective())
+            if not math.isfinite(obj):
+                raise RuntimeError(f"Non-finite objective {obj!r}")
+            runs.append({"restart": r, "status": "ok", "objective": obj})
+            if obj < best_obj:
+                best_obj = obj
+                best_state = _snapshot_free()
+            if verbose:
+                print(f"Optimization restart {r + 1}/{n_restarts}, f = {obj:.6g}")
+        except (GpcError, RuntimeError, ValueError, ArithmeticError) as exc:
+            last_exc = exc
+            runs.append({"restart": r, "status": "failed", "error": str(exc), "objective": math.inf})
+            if not robust:
+                raise
+            if verbose:
+                print(f"Optimization restart {r + 1}/{n_restarts} failed: {exc}")
+
+    if best_state is None:
+        if last_exc is not None:
+            raise last_exc
+        raise RuntimeError("All optimization restarts failed")
+
+    _restore(best_state)
+    # Refresh any cached inference state after restoring the best parameters.
+    _ = model.objective()
+    return runs
 
 
 def _contains_coregionalize(kernel: kern_mod.Kern) -> bool:
@@ -757,6 +852,189 @@ class DeepGP(_DeepGP):
             ),
         )
 
+
+class SVGP(SparseGPRegression):
+    """GPy-aligned ``SVGP`` alias backed by GPc's sparse variational core (CIP-004C)."""
+
+    def __init__(
+        self,
+        X: np.ndarray,
+        Y: np.ndarray,
+        Z: np.ndarray,
+        kernel: Any = "rbf",
+        likelihood: Any = "gaussian",
+        mean_function: Any = None,
+        name: str = "SVGP",
+        Y_metadata: Any = None,
+        batchsize: int | None = None,
+        num_latent_functions: int | None = None,
+        **kwargs: Any,
+    ) -> None:
+        if mean_function is not None:
+            raise NotImplementedError("SVGP mean_function is not yet supported in GPc")
+        self.name = str(name)
+        self.likelihood = likelihood
+        self.Y_metadata = Y_metadata
+        self.batchsize = batchsize
+        self.num_latent_functions = num_latent_functions
+        approx = kwargs.pop("approx", "dtcvar")
+        super().__init__(X, Y, Z, kernel=kernel, approx=approx, **kwargs)
+
+    def __str__(self) -> str:  # noqa: D105
+        return format_model_description(
+            self.describe(),
+            name=self.name,
+            objective=self.objective(),
+        )
+
+    def _repr_html_(self) -> str:
+        from ._display import format_model_description_html
+
+        return format_model_description_html(
+            self.describe(),
+            name=self.name,
+            objective=self.objective(),
+        )
+
+
+class SparseGPClassification(SparseGPRegression):
+    """GPy-aligned ``SparseGPClassification`` model (CIP-004C).
+
+    Defaults to ``kernel = RBF(Q) + White(Q)`` and ``num_inducing = 10`` if ``Z``
+    is not supplied. ``predict(Xtest)`` returns ``(prob, var)`` via probit squash
+    of the latent predictive distribution.
+    """
+
+    def __init__(
+        self,
+        X: np.ndarray,
+        Y: np.ndarray,
+        likelihood: Any = "bernoulli",
+        kernel: Any = None,
+        Z: np.ndarray | None = None,
+        num_inducing: int = 10,
+        name: str = "sparse_gp_classification",
+        **kwargs: Any,
+    ) -> None:
+        X_arr = np.asarray(X, dtype=float)
+        if X_arr.ndim == 1:
+            X_arr = X_arr[:, None]
+        if kernel is None:
+            kernel = kern_mod.RBF(X_arr.shape[1]) + kern_mod.White(X_arr.shape[1])
+        if Z is None:
+            m = min(int(num_inducing), X_arr.shape[0])
+            idx = np.linspace(0, X_arr.shape[0] - 1, m, dtype=int)
+            Z = X_arr[idx].copy()
+        self.name = str(name)
+        self.likelihood = likelihood
+        approx = kwargs.pop("approx", "dtcvar")
+        super().__init__(X_arr, Y, Z, kernel=kernel, approx=approx, **kwargs)
+
+    def predict(self, Xtest: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        mu, var = self.predict_noiseless(Xtest)
+        mu_a = np.asarray(mu, dtype=float)
+        var_a = np.maximum(np.asarray(var, dtype=float), 0.0)
+        # Probit integral Phi(mu / sqrt(1 + var))
+        from math import erf, sqrt
+
+        z = mu_a / np.sqrt(1.0 + var_a)
+        prob = np.vectorize(lambda v: 0.5 * (1.0 + erf(v / sqrt(2.0))))(z)
+        return prob, var_a
+
+    def __str__(self) -> str:  # noqa: D105
+        return format_model_description(
+            self.describe(),
+            name=self.name,
+            objective=self.objective(),
+        )
+
+    def _repr_html_(self) -> str:
+        from ._display import format_model_description_html
+
+        return format_model_description_html(
+            self.describe(),
+            name=self.name,
+            objective=self.objective(),
+        )
+
+
+class GPHeteroscedasticRegression(GPRegression):
+    """GPy-aligned ``GPHeteroscedasticRegression`` (CIP-004C).
+
+    Models per-datum observation noise via ``WhiteHeteroscedastic`` combined
+    with the signal kernel, indexed by ``Y_metadata['output_index']`` (default
+    ``0..N-1``).
+    """
+
+    def __init__(
+        self,
+        X: np.ndarray,
+        Y: np.ndarray,
+        kernel: Any = None,
+        Y_metadata: dict[str, Any] | None = None,
+        mean_function: Any = None,
+        name: str = "gp_heteroscedastic_regression",
+        noise_variances: Sequence[float] | np.ndarray | None = None,
+        **kwargs: Any,
+    ) -> None:
+        if mean_function is not None:
+            raise NotImplementedError("GPHeteroscedasticRegression mean_function is not yet supported")
+        X_arr = np.asarray(X, dtype=float)
+        if X_arr.ndim == 1:
+            X_arr = X_arr[:, None]
+        n = X_arr.shape[0]
+        if Y_metadata is None:
+            Y_metadata = {"output_index": np.arange(n, dtype=int)[:, None]}
+        self.Y_metadata = Y_metadata
+        self.name = str(name)
+        base_k = kern_mod.RBF(X_arr.shape[1]) if kernel is None else kernel
+        if isinstance(base_k, str):
+            base_k = kern_mod.RBF(X_arr.shape[1]) if base_k == "rbf" else base_k
+        het_k = kern_mod.WhiteHeteroscedastic(
+            X_arr.shape[1],
+            num_data=n,
+            variance=noise_variances if noise_variances is not None else 1.0,
+        )
+        full_k = base_k + het_k if isinstance(base_k, kern_mod.Kern) else het_k
+        super().__init__(X_arr, Y, kernel=full_k, **kwargs)
+        self.set_allow_white_and_noise(True)
+        # Keep the homoscedastic likelihood.variance negligible so WhiteHeteroscedastic owns noise.
+        if "likelihood.variance" in self.param_paths():
+            self.set_by_path("likelihood.variance", 1e-12)
+
+    def __str__(self) -> str:  # noqa: D105
+        return format_model_description(
+            self.describe(),
+            name=self.name,
+            objective=self.objective(),
+        )
+
+    def _repr_html_(self) -> str:
+        from ._display import format_model_description_html
+
+        return format_model_description_html(
+            self.describe(),
+            name=self.name,
+            objective=self.objective(),
+        )
+
+
+for _cls in (
+    GPRegression,
+    SparseGPRegression,
+    GPClassification,
+    GPCoregionalizedRegression,
+    GPLVM,
+    BayesianGPLVM,
+    MRD,
+    DeepGP,
+    SVGP,
+    SparseGPClassification,
+    GPHeteroscedasticRegression,
+):
+    _cls.optimize_restarts = _optimize_restarts  # type: ignore[attr-defined]
+
+
 __all__ = [
     "GPRegression",
     "SparseGPRegression",
@@ -766,4 +1044,7 @@ __all__ = [
     "BayesianGPLVM",
     "MRD",
     "DeepGP",
+    "SVGP",
+    "SparseGPClassification",
+    "GPHeteroscedasticRegression",
 ]

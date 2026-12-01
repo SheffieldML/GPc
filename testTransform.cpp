@@ -11,6 +11,8 @@ int main()
   fail+=testTransform("exp");
   fail+=testTransform("negLogLogit");
   fail+=testTransform("sigmoid");
+  fail+=testTransform("bounded:-2.5,5.0");
+  fail+=testTransform("bounded:0.1,10.0");
 
   CParamTransforms* preadTrans = new CParamTransforms();
 #ifdef _NDLMATLAB

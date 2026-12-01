@@ -200,6 +200,29 @@ class CSigmoidTransform : public CTransform
   
 };
 
+// CIP-004D: Logistic transformation from real numbers to (lower, upper).
+// x = lower + (upper - lower) * sigmoid(a).
+class CBoundedTransform : public CTransform
+{
+ public:
+  CBoundedTransform(double lower, double upper);
+  CBoundedTransform(const CBoundedTransform& rhs)
+    : CTransform(rhs), lower(rhs.lower), upper(rhs.upper) {}
+  CTransform* clone() const { return new CBoundedTransform(*this); }
+  double atox(double a) const;
+  double xtoa(double x) const;
+  double gradfact(double x) const;
+  double logJacobian(double x) const;
+  double gradLogJacobian(double x) const;
+  bool isBounded() const { return true; }
+  double getLower() const { return lower; }
+  double getUpper() const { return upper; }
+
+ private:
+  double lower;
+  double upper;
+};
+
 // A class for storing the parameter transformations.
 class CParamTransforms : public CMatInterface, public CStreamInterface
 {

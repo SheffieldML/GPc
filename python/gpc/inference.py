@@ -23,34 +23,55 @@ from typing import Any, Sequence
 
 import numpy as np
 
-_FAMILIES = {"gamma": 2, "gaussian": 1}
+_FAMILIES = {
+    "gamma": 2,
+    "gaussian": (1, 2),
+    "normal": 2,
+    "loggaussian": 2,
+    "halft": 2,
+    "invgamma": 2,
+    "inversegamma": 2,
+    "uniform": 2,
+    "exponential": 1,
+    "studentt": 3,
+}
 
 
-def prior_spec(family: str, *params: float) -> str:
+def prior_spec(family: Any, *params: float) -> str:
     """Return the ``family:p1,p2`` text spec understood by the C++ core.
 
-    ``gamma`` takes ``(shape, rate)``; ``gaussian`` takes ``(precision,)``
-    (zero mean). Both are validated in C++ as well.
+    Accepts either a :class:`gpc.priors.Prior` instance or ``(family, *params)``.
     """
-    key = family.lower()
+    if hasattr(family, "spec") and not isinstance(family, str):
+        if params:
+            raise ValueError("Do not pass extra parameters when passing a Prior instance")
+        if not family.spec:
+            raise ValueError(f"{type(family).__name__} cannot be attached as a scalar prior spec")
+        return str(family.spec)
+    key = str(family).lower()
     if key not in _FAMILIES:
         raise ValueError(
             f"unknown prior family {family!r}; use one of {sorted(_FAMILIES)}"
         )
-    if len(params) != _FAMILIES[key]:
+    expected = _FAMILIES[key]
+    if isinstance(expected, tuple):
+        if len(params) not in expected:
+            raise ValueError(
+                f"{key} prior takes {expected} parameter(s), got {len(params)}"
+            )
+    elif len(params) != expected:
         raise ValueError(
-            f"{key} prior takes {_FAMILIES[key]} parameter(s), got {len(params)}"
+            f"{key} prior takes {expected} parameter(s), got {len(params)}"
         )
     return key + ":" + ",".join(repr(float(p)) for p in params)
 
 
-def set_prior(model: Any, path: str, family: str, *params: float) -> None:
+def set_prior(model: Any, path: str, family: Any, *params: float) -> None:
     """Attach a prior to the parameter at ``path`` (natural units).
 
-    ``path`` is a GPy-like path such as ``rbf.lengthscale`` or
-    ``likelihood.variance``. Supported by ``GPRegression``,
-    ``SparseGPRegression``, ``BayesianGPLVM`` (kernel paths and
-    ``likelihood.variance``) and ``MRD`` (``view0.lengthscale`` and so on).
+    ``family`` may be a :class:`gpc.priors.Prior` instance (e.g.
+    ``gpc.priors.LogGaussian(0, 1)``) or a family name with scalar parameters
+    (e.g. ``"gamma", 2.0, 1.0``).
     """
     model.set_prior(path, prior_spec(family, *params))
 

@@ -244,11 +244,57 @@ CDist* priorFromSpec(const std::string& spec)
   }
   if(kind=="gaussian")
   {
-    if(vals.size()!=1 || !(vals[0]>0.0))
-      throw ndlexceptions::Error("gaussian prior needs a positive precision: gaussian:precision");
-    CGaussianDist* d=new CGaussianDist();
-    d->setParam(vals[0], 0);
-    return d;
+    if(vals.size()==1 && vals[0]>0.0)
+    {
+      CGaussianDist* d=new CGaussianDist();
+      d->setParam(vals[0], 0);
+      return d;
+    }
+    if(vals.size()==2 && vals[1]>0.0)
+      return new CNormalDist(vals[0], vals[1]);
+    throw ndlexceptions::Error("gaussian prior needs gaussian:precision or gaussian:mu,sigma");
   }
-  throw ndlexceptions::Error("unknown prior type '"+kind+"' (use gamma or gaussian)");
+  if(kind=="normal")
+  {
+    if(vals.size()!=2 || !(vals[1]>0.0))
+      throw ndlexceptions::Error("normal prior needs normal:mu,sigma with sigma > 0");
+    return new CNormalDist(vals[0], vals[1]);
+  }
+  if(kind=="loggaussian")
+  {
+    if(vals.size()!=2 || !(vals[1]>0.0))
+      throw ndlexceptions::Error("loggaussian prior needs loggaussian:mu,sigma with sigma > 0");
+    return new CLogGaussianDist(vals[0], vals[1]);
+  }
+  if(kind=="halft")
+  {
+    if(vals.size()!=2 || !(vals[0]>0.0) || !(vals[1]>0.0))
+      throw ndlexceptions::Error("halft prior needs halft:A,nu with A > 0 and nu > 0");
+    return new CHalfTDist(vals[0], vals[1]);
+  }
+  if(kind=="invgamma" || kind=="inversegamma")
+  {
+    if(vals.size()!=2 || !(vals[0]>0.0) || !(vals[1]>0.0))
+      throw ndlexceptions::Error("invgamma prior needs invgamma:a,b with a > 0 and b > 0");
+    return new CInverseGammaDist(vals[0], vals[1]);
+  }
+  if(kind=="uniform")
+  {
+    if(vals.size()!=2 || !(vals[0]<vals[1]))
+      throw ndlexceptions::Error("uniform prior needs uniform:lower,upper with lower < upper");
+    return new CUniformDist(vals[0], vals[1]);
+  }
+  if(kind=="exponential")
+  {
+    if(vals.size()!=1 || !(vals[0]>0.0))
+      throw ndlexceptions::Error("exponential prior needs exponential:l with l > 0");
+    return new CExponentialDist(vals[0]);
+  }
+  if(kind=="studentt")
+  {
+    if(vals.size()!=3 || !(vals[1]>0.0) || !(vals[2]>0.0))
+      throw ndlexceptions::Error("studentt prior needs studentt:mu,sigma,nu with sigma > 0, nu > 0");
+    return new CStudentTDist(vals[0], vals[1], vals[2]);
+  }
+  throw ndlexceptions::Error("unknown prior type '"+kind+"'");
 }

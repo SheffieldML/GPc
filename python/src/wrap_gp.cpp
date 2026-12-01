@@ -1671,8 +1671,29 @@ void defineSampling(py::class_<PyModel>& cls)
           py::arg("path"),
           py::arg("spec"),
           "Add a prior on a parameter by path, on its natural (constrained) value.\n"
-          "spec is 'gamma:shape,rate' or 'gaussian:precision'. Prefer\n"
-          "gpc.models wrappers set_prior(path, 'gamma', shape, rate). CIP-003B.")
+          "spec is 'gamma:shape,rate', 'normal:mu,sigma', 'loggaussian:mu,sigma',\n"
+          "'halft:A,nu', 'invgamma:a,b', 'uniform:lo,hi', 'exponential:l',\n"
+          "'studentt:mu,sigma,nu', or 'gaussian:precision'. CIP-003B / CIP-004D.")
+      .def("constrain_bounded",
+           [](PyModel& self, const std::string& path, double lower, double upper) {
+             self.gp().constrainBounded(path, lower, upper);
+           },
+           py::arg("path"),
+           py::arg("lower"),
+           py::arg("upper"),
+           "Constrain the parameter at path to (lower, upper) via logistic transform (CIP-004D).")
+      .def("constrain_positive",
+           [](PyModel& self, const std::string& path) {
+             self.gp().constrainPositive(path);
+           },
+           py::arg("path"),
+           "Constrain the parameter at path to be positive (CIP-004D).")
+      .def("unconstrain",
+           [](PyModel& self, const std::string& path) {
+             self.gp().unconstrain(path);
+           },
+           py::arg("path"),
+           "Remove any parameter transform constraint at path (CIP-004D).")
       .def("hmc",
            [](PyModel& self, unsigned int num_samples, unsigned int burn_in,
               double step_size, unsigned int num_leapfrog, unsigned long seed,
@@ -2645,4 +2666,99 @@ void bind_gp(py::module_& m)
       py::arg("cov"),
       "Gradient of sum(cov * K(X, X2)) with respect to kernel parameters (1 x P).\n\n"
       "Builds a temporary CCmpndKern from a gpc.kern parts list. Used by Kern._grad_params.");
+
+  // CIP-004D: C++ CDist evaluation helpers for gpc.priors.
+  m.def(
+      "prior_lnpdf",
+      [](const std::string& spec, const py::array_t<double, py::array::c_style | py::array::forcecast>& x) {
+        std::unique_ptr<CDist> d(priorFromSpec(spec));
+        auto buf = x.request();
+        py::array_t<double> out(buf.shape);
+        auto obuf = out.request();
+        const double* src = static_cast<const double*>(buf.ptr);
+        double* dst = static_cast<double*>(obuf.ptr);
+        for(py::ssize_t i = 0; i < buf.size; i++)
+          dst[i] = d->logProb(src[i]);
+        return out;
+      },
+      py::arg("spec"),
+      py::arg("x"),
+      "Evaluate C++ CDist::logProb elementwise for a prior spec (CIP-004D).");
+
+  m.def(
+      "prior_lnpdf_grad",
+      [](const std::string& spec, const py::array_t<double, py::array::c_style | py::array::forcecast>& x) {
+        std::unique_ptr<CDist> d(priorFromSpec(spec));
+        auto buf = x.request();
+        py::array_t<double> out(buf.shape);
+        auto obuf = out.request();
+        const double* src = static_cast<const double*>(buf.ptr);
+        double* dst = static_cast<double*>(obuf.ptr);
+        for(py::ssize_t i = 0; i < buf.size; i++)
+          dst[i] = d->getGradInput(src[i]);
+        return out;
+      },
+      py::arg("spec"),
+      py::arg("x"),
+      "Evaluate C++ CDist::getGradInput elementwise for a prior spec (CIP-004D).");
+
+  m.def(
+      "mvgaussian_lnpdf",
+      [](const py::array_t<double, py::array::c_style | py::array::forcecast>& mu,
+         const py::array_t<double, py::array::c_style | py::array::forcecast>& var,
+         const py::array_t<double, py::array::c_style | py::array::forcecast>& x) {
+        auto mb = mu.request();
+        auto vb = var.request();
+        auto xb = x.request();
+        unsigned int d = static_cast<unsigned int>(mb.size);
+        CMatrix M(d, 1), V(d, d), X(d, 1);
+        const double* mp = static_cast<const double*>(mb.ptr);
+        const double* vp = static_cast<const double*>(vb.ptr);
+        const double* xp = static_cast<const double*>(xb.ptr);
+        for(unsigned int i = 0; i < d; i++) {
+          M.setVal(mp[i], i, 0);
+          X.setVal(xp[i], i, 0);
+          for(unsigned int j = 0; j < d; j++)
+            V.setVal(vp[i * d + j], i, j);
+        }
+        CMvGaussianDist dist(M, V);
+        return dist.logProb(X);
+      },
+      py::arg("mu"),
+      py::arg("var"),
+      py::arg("x"),
+      "Evaluate C++ CMvGaussianDist::logProb (CIP-004D).");
+
+  m.def(
+      "mvgaussian_lnpdf_grad",
+      [](const py::array_t<double, py::array::c_style | py::array::forcecast>& mu,
+         const py::array_t<double, py::array::c_style | py::array::forcecast>& var,
+         const py::array_t<double, py::array::c_style | py::array::forcecast>& x) {
+        auto mb = mu.request();
+        auto vb = var.request();
+        auto xb = x.request();
+        unsigned int d = static_cast<unsigned int>(mb.size);
+        CMatrix M(d, 1), V(d, d), X(d, 1), G(d, 1);
+        const double* mp = static_cast<const double*>(mb.ptr);
+        const double* vp = static_cast<const double*>(vb.ptr);
+        const double* xp = static_cast<const double*>(xb.ptr);
+        for(unsigned int i = 0; i < d; i++) {
+          M.setVal(mp[i], i, 0);
+          X.setVal(xp[i], i, 0);
+          for(unsigned int j = 0; j < d; j++)
+            V.setVal(vp[i * d + j], i, j);
+        }
+        CMvGaussianDist dist(M, V);
+        dist.getGradInputs(G, X);
+        py::array_t<double> out(d);
+        auto ob = out.request();
+        double* op = static_cast<double*>(ob.ptr);
+        for(unsigned int i = 0; i < d; i++)
+          op[i] = G.getVal(i, 0);
+        return out;
+      },
+      py::arg("mu"),
+      py::arg("var"),
+      py::arg("x"),
+      "Evaluate C++ CMvGaussianDist::getGradInputs (CIP-004D).");
 }

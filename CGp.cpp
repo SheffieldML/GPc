@@ -1101,6 +1101,70 @@ void CGp::addPriorByPath(const string& path, CDist* dist)
     throw ndlexceptions::Error("addPriorByPath: priors are supported on kernel parameters and likelihood.variance, not '"+path+"'.");
 }
 
+void CGp::constrainBounded(const string& path, double lower, double upper)
+{
+  int kind=0;
+  unsigned int index=0;
+  resolveFixPath(path, kind, index);
+  if(kind==0)
+  {
+    const string plain=(path.compare(0, 5, "kern.")==0) ? path.substr(5) : path;
+    pkern->constrainBounded(plain, lower, upper);
+  }
+  else if(kind==3)
+  {
+    if(!isGaussianNoise())
+      throw ndlexceptions::Error("constrainBounded on likelihood.variance requires a Gaussian noise model.");
+    unsigned int pIdx = pnoise->getNumParams()-1;
+    pnoise->replaceTransform(new CBoundedTransform(lower, upper), pIdx);
+    double cur = pnoise->getParam(pIdx);
+    if(cur <= lower || cur >= upper)
+      pnoise->setParam(0.5 * (lower + upper), pIdx);
+  }
+  else
+    throw ndlexceptions::Error("constrainBounded: supported on kernel parameters and likelihood.variance, not '"+path+"'.");
+}
+
+void CGp::constrainPositive(const string& path)
+{
+  int kind=0;
+  unsigned int index=0;
+  resolveFixPath(path, kind, index);
+  if(kind==0)
+  {
+    const string plain=(path.compare(0, 5, "kern.")==0) ? path.substr(5) : path;
+    pkern->constrainPositive(plain);
+  }
+  else if(kind==3)
+  {
+    if(!isGaussianNoise())
+      throw ndlexceptions::Error("constrainPositive on likelihood.variance requires a Gaussian noise model.");
+    pnoise->replaceTransform(CTransform::defaultPositive(), pnoise->getNumParams()-1);
+  }
+  else
+    throw ndlexceptions::Error("constrainPositive: supported on kernel parameters and likelihood.variance, not '"+path+"'.");
+}
+
+void CGp::unconstrain(const string& path)
+{
+  int kind=0;
+  unsigned int index=0;
+  resolveFixPath(path, kind, index);
+  if(kind==0)
+  {
+    const string plain=(path.compare(0, 5, "kern.")==0) ? path.substr(5) : path;
+    pkern->constrainNone(plain);
+  }
+  else if(kind==3)
+  {
+    if(!isGaussianNoise())
+      throw ndlexceptions::Error("unconstrain on likelihood.variance requires a Gaussian noise model.");
+    pnoise->replaceTransform(0, pnoise->getNumParams()-1);
+  }
+  else
+    throw ndlexceptions::Error("unconstrain: supported on kernel parameters and likelihood.variance, not '"+path+"'.");
+}
+
 void CGp::fix(const string& path)
 {
   int kind=0;

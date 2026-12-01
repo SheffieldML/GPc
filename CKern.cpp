@@ -128,6 +128,46 @@ bool typesCompatible(const string& type, const string& name)
     return true;
   if(type=="periodicmatern52" && (name=="PeriodicMatern52" || name=="periodic_matern52"))
     return true;
+  if(type=="spline" && (name=="Spline" || name=="spline"))
+    return true;
+  if(type=="trunclinear" && (name=="TruncLinear" || name=="trunclinear"))
+    return true;
+  if(type=="trunclinearinf" && (name=="TruncLinear_inf" || name=="trunclinearinf"))
+    return true;
+  if(type=="polybasis" && (name=="PolynomialBasisFuncKernel" || name=="polybasis"))
+    return true;
+  if(type=="linslopebasis" && (name=="LinearSlopeBasisFuncKernel" || name=="linslopebasis"))
+    return true;
+  if(type=="changepointbasis" && (name=="ChangePointBasisFuncKernel" || name=="changepointbasis"))
+    return true;
+  if(type=="domain" && (name=="DomainKernel" || name=="domain"))
+    return true;
+  if(type=="logisticbasis" && (name=="LogisticBasisFuncKernel" || name=="logisticbasis"))
+    return true;
+  if(type=="symmetric" && (name=="Symmetric" || name=="symmetric"))
+    return true;
+  if(type=="gridrbf" && (name=="GridRBF" || name=="gridrbf" || name=="gridRBF"))
+    return true;
+  if(type=="split" && (name=="SplitKern" || name=="split"))
+    return true;
+  if(type=="detime" && (name=="DEtime" || name=="DiffGenomeKern" || name=="detime"))
+    return true;
+  if(type=="integral" && (name=="Integral" || name=="integral"))
+    return true;
+  if(type=="integrallimits" && (name=="Integral_Limits" || name=="integrallimits"))
+    return true;
+  if(type=="mdintegrallimits" && (name=="Multidimensional_Integral_Limits" || name=="mdintegrallimits"))
+    return true;
+  if(type=="diff" && (name=="DiffKern" || name=="diff"))
+    return true;
+  if(type=="independ" && (name=="IndependentOutputs" || name=="independ"))
+    return true;
+  if(type=="hierarchy" && (name=="Hierarchical" || name=="hierarchy"))
+    return true;
+  if(type=="multioutput" && (name=="MultioutputKern" || name=="multioutput"))
+    return true;
+  if(type=="multioutputderiv" && (name=="MultioutputDerivativeKern" || name=="multioutputderiv"))
+    return true;
   if(type=="linfull" && (name=="LinearFull" || name=="linear_full"))
     return true;
   return false;
@@ -155,6 +195,26 @@ string CKern::gpyComponentName() const
   if(t=="periodicmatern32") return "PeriodicMatern32";
   if(t=="periodicmatern52") return "PeriodicMatern52";
   if(t=="linfull") return "LinearFull";
+  if(t=="spline") return "Spline";
+  if(t=="trunclinear") return "TruncLinear";
+  if(t=="trunclinearinf") return "TruncLinear_inf";
+  if(t=="polybasis") return "PolynomialBasisFuncKernel";
+  if(t=="linslopebasis") return "LinearSlopeBasisFuncKernel";
+  if(t=="changepointbasis") return "ChangePointBasisFuncKernel";
+  if(t=="domain") return "DomainKernel";
+  if(t=="logisticbasis") return "LogisticBasisFuncKernel";
+  if(t=="symmetric") return "Symmetric";
+  if(t=="gridrbf") return "GridRBF";
+  if(t=="split") return "SplitKern";
+  if(t=="detime") return "DEtime";
+  if(t=="integral") return "Integral";
+  if(t=="integrallimits") return "Integral_Limits";
+  if(t=="mdintegrallimits") return "Multidimensional_Integral_Limits";
+  if(t=="diff") return "DiffKern";
+  if(t=="independ") return "IndependentOutputs";
+  if(t=="hierarchy") return "Hierarchical";
+  if(t=="multioutput") return "MultioutputKern";
+  if(t=="multioutputderiv") return "MultioutputDerivativeKern";
   if(t=="sim") return "eq_ode1";
   if(t=="lfm") return "eq_ode2";
   if(t=="rbfard") return "rbf";
@@ -11130,6 +11190,4602 @@ void CLinearFullKern::readParamsFromStream(istream& in)
   readPriorsFromStream(in, numPriors);
 }
 
+// ---------------------------------------------------------------------------
+// CIP-004A Phase 3b: Spline (GPy spline.py). K = v^2 f(x, x') with u = x + 8, w = x' + 8, d = x - x',
+//   f = 1 + (1 + c) u w / 16 + (c/3) (|d|^3 - (u^3 + w^3)) / 4096.
+// Derivatives (K = v^2 f):
+//   dK/dv = 2 v f,   dK/dc = v^2 [u w / 16 + (|d|^3 - (u^3 + w^3)) / (3 * 4096)],
+//   dK/dx = v^2 [(1 + c) w / 16 + c d |d| / 4096 - c u^2 / 4096] (first argument),
+//   d K(x, x) / dx = 2 v^2 [(1 + c) u / 16 - c u^2 / 4096].
+// ---------------------------------------------------------------------------
+CSplineKern::CSplineKern() : CKern(), v(1.0), c(1.0)
+{
+  _init();
+  setInputDim(1);
+}
+CSplineKern::CSplineKern(unsigned int inDim) : CKern(), v(1.0), c(1.0)
+{
+  if(inDim!=1)
+    throw ndlexceptions::Error("Spline requires inputDim == 1 (GPy's Spline formula is one-dimensional).");
+  _init();
+  setInputDim(1);
+}
+CSplineKern::CSplineKern(const CSplineKern& kern)
+  : CKern(kern), v(kern.v), c(kern.c)
+{
+  _init();
+  setInputDim(kern.getInputDim());  // resets v and c via setInitParam ...
+  activeDims = kern.activeDims;
+  v = kern.v;                       // ... so restore them
+  c = kern.c;
+}
+CSplineKern::~CSplineKern()
+{
+}
+void CSplineKern::_init()
+{
+  setType("spline");
+  setName("Spline");
+  setStationary(false);
+}
+void CSplineKern::_initParams()
+{
+  if(getInputDim()!=1)
+    throw ndlexceptions::Error("Spline requires inputDim == 1.");
+  nParams = 2;
+  paramNames.clear();
+  clearTransforms();
+  setParamName("variance", 0);
+  addTransform(CTransform::defaultPositive(), 0);
+  setParamName("c", 1);
+}
+void CSplineKern::setInitParam()
+{
+  _initParams();
+  v = 1.0;
+  c = 1.0;
+}
+void CSplineKern::setScale(double newV)
+{
+  v = newV;
+}
+double CSplineKern::getVariance() const
+{
+  return v*v;
+}
+void CSplineKern::setVariance(double val)
+{
+  if(val<0.0)
+    throw ndlexceptions::Error("Spline variance must be non-negative.");
+  v = std::sqrt(val);
+}
+void CSplineKern::setParam(double val, unsigned int paramNo)
+{
+  BOUNDCHECK(paramNo<nParams);
+  if(paramNo==0)
+    v = val;
+  else
+    c = val;
+}
+double CSplineKern::getParam(unsigned int paramNo) const
+{
+  BOUNDCHECK(paramNo<nParams);
+  return (paramNo==0) ? v : c;
+}
+double CSplineKern::_x(const CMatrix& X, unsigned int row) const
+{
+  if(activeDims[0] >= X.getCols())
+    throw ndlexceptions::Error("Spline: active dimension exceeds the number of input columns.");
+  return X.getVal(row, activeDims[0]);
+}
+double CSplineKern::_f(double a, double b) const
+{
+  const double u = a + 8.0, w = b + 8.0, dist = std::fabs(a - b);
+  const double cubic = (dist*dist*dist - (u*u*u + w*w*w))/4096.0;
+  return 1.0 + (1.0 + c)*u*w/16.0 + c*cubic/3.0;
+}
+double CSplineKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                   const CMatrix& X2, unsigned int index2) const
+{
+  return v*v*_f(_x(X1, index1), _x(X2, index2));
+}
+double CSplineKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  return computeElement(X, index, X, index);
+}
+void CSplineKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==X2.getRows());
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int k=0; k<X2.getRows(); k++)
+      K.setVal(computeElement(X, i, X2, k), i, k);
+}
+void CSplineKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  MATRIXPROPERTIES(K.isSquare());
+  compute(K, X, X);
+  K.setSymmetric(true);
+}
+void CSplineKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  // K(i, 0) = k(X[i], X2[row]).
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==1);
+  BOUNDCHECK(row<X2.getRows());
+  for(unsigned int i=0; i<X.getRows(); i++)
+    K.setVal(computeElement(X, i, X2, row), i, 0);
+}
+void CSplineKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  // d K(X[row], X2[k]) / d X[row], scattered to the active column.
+  BOUNDCHECK(row<X.getRows());
+  DIMENSIONMATCH(gX.getRows()==X2.getRows());
+  DIMENSIONMATCH(gX.getCols()==X2.getCols());
+  if(!addG)
+    for(unsigned int k=0; k<gX.getRows(); k++)
+      for(unsigned int col=0; col<gX.getCols(); col++)
+        gX.setVal(0.0, k, col);
+  const double a = _x(X, row);
+  const double u = a + 8.0;
+  for(unsigned int k=0; k<X2.getRows(); k++)
+  {
+    const double b = _x(X2, k);
+    const double w = b + 8.0, dist = a - b;
+    const double val = v*v*((1.0 + c)*w/16.0 + c*dist*std::fabs(dist)/4096.0 - c*u*u/4096.0);
+    gX.addVal(val, k, activeDims[0]);
+  }
+}
+void CSplineKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  // d K(x_i, x_i) / d x_i = 2 v^2 [(1 + c) u / 16 - c u^2 / 4096], scattered to the active column.
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  if(!addG)
+    for(unsigned int i=0; i<gX.getRows(); i++)
+      for(unsigned int col=0; col<gX.getCols(); col++)
+        gX.setVal(0.0, i, col);
+  for(unsigned int i=0; i<X.getRows(); i++)
+  {
+    const double u = _x(X, i) + 8.0;
+    const double val = 2.0*v*v*((1.0 + c)*u/16.0 - c*u*u/4096.0);
+    gX.addVal(val, i, activeDims[0]);
+  }
+}
+vector<double> CSplineKern::_gradVector(const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  const unsigned int n = X.getRows(), mm = X2.getRows();
+  DIMENSIONMATCH(cvGrd.getRows()==n);
+  DIMENSIONMATCH(cvGrd.getCols()==mm);
+  double gv = 0.0, gc = 0.0;
+  for(unsigned int i=0; i<n; i++)
+    for(unsigned int k=0; k<mm; k++)
+    {
+      const double cv = cvGrd.getVal(i, k);
+      const double a = _x(X, i), b = _x(X2, k);
+      const double u = a + 8.0, w = b + 8.0, dist = std::fabs(a - b);
+      const double cubic = (dist*dist*dist - (u*u*u + w*w*w))/4096.0;
+      gv += cv*2.0*v*_f(a, b);
+      gc += cv*v*v*(u*w/16.0 + cubic/3.0);
+    }
+  return vector<double>{gv, gc};
+}
+double CSplineKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  return _gradVector(X, X2, cvGrd)[index];
+}
+double CSplineKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  DIMENSIONMATCH(X.rowsMatch(cvGrd));
+  return _gradVector(X, X, cvGrd)[index];
+}
+void CSplineKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows()==1);
+  DIMENSIONMATCH(g.getCols()==nParams);
+  const vector<double> gv = _gradVector(X, X2, cvGrd);
+  for(unsigned int i=0; i<nParams; i++)
+    g.setVal(gv[i], i);
+  if(regularise)
+    addPriorGrad(g);
+}
+void CSplineKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  getGradParams(g, X, X, cvGrd, regularise);
+}
+void CSplineKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "numParams", getNumParams());
+  CMatrix par(1, getNumParams());
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CSplineKern::readParamsFromStream(istream& in)
+{
+  const unsigned int d = readIntFromStream(in, "inputDim");
+  if(d!=1)
+    throw ndlexceptions::StreamFormatError("inputDim", "Spline requires inputDim == 1.");
+  setInputDim(d);
+  unsigned int nPars = readIntFromStream(in, "numParams");
+  if(nPars!=getNumParams())
+    throw ndlexceptions::StreamFormatError("numParams", "Listed number of parameters does not match computed number of parameters.");
+  CMatrix par(1, nPars);
+  par.fromStream(in);
+  setParams(par);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
+// ---------------------------------------------------------------------------
+// CIP-004A Phase 3c: TruncLinear (GPy trunclinear.py).
+//   K = sum_q v_q max(0, (x_q - d_q)(x'_q - d_q)).
+// Gradients: dK/dv_q = max(0, p_q) (summed over q when ARD is off), and dK/dd_q = v_q (2 d_q - x_q - x'_q)
+// where p_q > 0, with p_q = (x_q - d_q)(x'_q - d_q). Input gradient: dK/dx_q = v_q (x'_q - d_q) where p_q > 0.
+// ---------------------------------------------------------------------------
+namespace {
+// Active-dimension check shared by the Phase 3c/3d kernels.
+void requireActiveColumns(const CMatrix& X, const vector<unsigned int>& activeDims, const char* who)
+{
+  for(unsigned int a = 0; a < activeDims.size(); a++)
+    if(activeDims[a] >= X.getCols())
+      throw ndlexceptions::Error(string(who) + ": active dimension exceeds the number of input columns.");
+}
+}
+
+CTruncLinearKern::CTruncLinearKern() : CKern(), ard(false)
+{
+  _init();
+  setInputDim(1);
+}
+CTruncLinearKern::CTruncLinearKern(unsigned int inDim, bool useARD) : CKern(), ard(useARD)
+{
+  if(inDim<1)
+    throw ndlexceptions::Error("TruncLinear requires inputDim >= 1.");
+  _init();
+  setInputDim(inDim);
+}
+CTruncLinearKern::CTruncLinearKern(const CTruncLinearKern& kern)
+  : CKern(kern), ard(kern.ard)
+{
+  _init();
+  setInputDim(kern.getInputDim());  // resets variances and delta via setInitParam ...
+  activeDims = kern.activeDims;
+  variances = kern.variances;       // ... so restore them
+  delta = kern.delta;
+}
+CTruncLinearKern::~CTruncLinearKern()
+{
+}
+void CTruncLinearKern::_init()
+{
+  setType("trunclinear");
+  setName("TruncLinear");
+  setStationary(false);
+}
+void CTruncLinearKern::_initParams()
+{
+  if(getInputDim()<1)
+    throw ndlexceptions::Error("TruncLinear requires inputDim >= 1.");
+  const unsigned int nv = _nVar();
+  nParams = 2*nv;
+  paramNames.clear();
+  clearTransforms();
+  for(unsigned int i=0; i<nv; i++)
+  {
+    setParamName("variances", i);
+    addTransform(CTransform::defaultPositive(), i);
+  }
+  for(unsigned int i=0; i<nv; i++)
+    setParamName("delta", nv+i);
+}
+void CTruncLinearKern::setInitParam()
+{
+  _initParams();
+  variances.assign(_nVar(), 1.0);
+  delta.assign(_nVar(), 0.0);
+}
+void CTruncLinearKern::setVariances(const vector<double>& newVariances)
+{
+  if(newVariances.size()!=_nVar())
+    throw ndlexceptions::Error("TruncLinear variances must have one entry per input dimension when ARD is on, otherwise one entry.");
+  variances = newVariances;
+}
+void CTruncLinearKern::setDelta(const vector<double>& newDelta)
+{
+  if(newDelta.size()!=_nVar())
+    throw ndlexceptions::Error("TruncLinear delta must have one entry per input dimension when ARD is on, otherwise one entry.");
+  delta = newDelta;
+}
+double CTruncLinearKern::getVariance() const
+{
+  double s = 0.0;
+  for(unsigned int q=0; q<variances.size(); q++)
+    s += variances[q];
+  return s/static_cast<double>(variances.size());
+}
+void CTruncLinearKern::setVariance(double val)
+{
+  for(unsigned int q=0; q<variances.size(); q++)
+    variances[q] = val;
+}
+void CTruncLinearKern::setParam(double val, unsigned int paramNo)
+{
+  BOUNDCHECK(paramNo<nParams);
+  const unsigned int nv = _nVar();
+  if(paramNo<nv)
+    variances[paramNo] = val;
+  else
+    delta[paramNo-nv] = val;
+}
+double CTruncLinearKern::getParam(unsigned int paramNo) const
+{
+  BOUNDCHECK(paramNo<nParams);
+  const unsigned int nv = _nVar();
+  return (paramNo<nv) ? variances[paramNo] : delta[paramNo-nv];
+}
+double CTruncLinearKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                        const CMatrix& X2, unsigned int index2) const
+{
+  requireActiveColumns(X1, activeDims, "TruncLinear");
+  requireActiveColumns(X2, activeDims, "TruncLinear");
+  double s = 0.0;
+  for(unsigned int q=0; q<getInputDim(); q++)
+  {
+    const double p = (X1.getVal(index1, activeDims[q]) - _del(q))*(X2.getVal(index2, activeDims[q]) - _del(q));
+    if(p>0.0)
+      s += _var(q)*p;
+  }
+  return s;
+}
+double CTruncLinearKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  return computeElement(X, index, X, index);
+}
+void CTruncLinearKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==X2.getRows());
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int k=0; k<X2.getRows(); k++)
+      K.setVal(computeElement(X, i, X2, k), i, k);
+}
+void CTruncLinearKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  MATRIXPROPERTIES(K.isSquare());
+  compute(K, X, X);
+  K.setSymmetric(true);
+}
+void CTruncLinearKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  // K(i, 0) = k(X[i], X2[row]).
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==1);
+  BOUNDCHECK(row<X2.getRows());
+  for(unsigned int i=0; i<X.getRows(); i++)
+    K.setVal(computeElement(X, i, X2, row), i, 0);
+}
+void CTruncLinearKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  BOUNDCHECK(row<X.getRows());
+  DIMENSIONMATCH(gX.getRows()==X2.getRows());
+  DIMENSIONMATCH(gX.getCols()==X2.getCols());
+  requireActiveColumns(X, activeDims, "TruncLinear");
+  requireActiveColumns(X2, activeDims, "TruncLinear");
+  if(!addG)
+    for(unsigned int k=0; k<gX.getRows(); k++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, k, c);
+  for(unsigned int k=0; k<X2.getRows(); k++)
+    for(unsigned int q=0; q<getInputDim(); q++)
+    {
+      const double b = X2.getVal(k, activeDims[q]) - _del(q);
+      const double a = X.getVal(row, activeDims[q]) - _del(q);
+      if(a*b>0.0)
+        gX.addVal(_var(q)*b, k, activeDims[q]);
+    }
+}
+void CTruncLinearKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  requireActiveColumns(X, activeDims, "TruncLinear");
+  if(!addG)
+    for(unsigned int i=0; i<gX.getRows(); i++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, i, c);
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int q=0; q<getInputDim(); q++)
+    {
+      const double t = X.getVal(i, activeDims[q]) - _del(q);
+      if(t*t>0.0)
+        gX.addVal(2.0*_var(q)*t, i, activeDims[q]);
+    }
+}
+vector<double> CTruncLinearKern::_gradVector(const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  const unsigned int n = X.getRows(), mm = X2.getRows(), nv = _nVar();
+  DIMENSIONMATCH(cvGrd.getRows()==n);
+  DIMENSIONMATCH(cvGrd.getCols()==mm);
+  requireActiveColumns(X, activeDims, "TruncLinear");
+  requireActiveColumns(X2, activeDims, "TruncLinear");
+  vector<double> g(2*nv, 0.0);
+  for(unsigned int i=0; i<n; i++)
+    for(unsigned int k=0; k<mm; k++)
+    {
+      const double c = cvGrd.getVal(i, k);
+      for(unsigned int q=0; q<getInputDim(); q++)
+      {
+        const double a = X.getVal(i, activeDims[q]), b = X2.getVal(k, activeDims[q]);
+        const double p = (a - _del(q))*(b - _del(q));
+        if(p>0.0)
+        {
+          const unsigned int idx = ard ? q : 0;
+          g[idx] += c*p;                                                       // variances
+          g[nv + idx] += c*_var(q)*(2.0*_del(q) - a - b);                      // delta
+        }
+      }
+    }
+  return g;
+}
+double CTruncLinearKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  return _gradVector(X, X2, cvGrd)[index];
+}
+double CTruncLinearKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  DIMENSIONMATCH(X.rowsMatch(cvGrd));
+  return _gradVector(X, X, cvGrd)[index];
+}
+void CTruncLinearKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows()==1);
+  DIMENSIONMATCH(g.getCols()==nParams);
+  const vector<double> gv = _gradVector(X, X2, cvGrd);
+  for(unsigned int i=0; i<nParams; i++)
+    g.setVal(gv[i], i);
+  if(regularise)
+    addPriorGrad(g);
+}
+void CTruncLinearKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  getGradParams(g, X, X, cvGrd, regularise);
+}
+void CTruncLinearKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "ARD", ard ? 1u : 0u);
+  writeToStream(out, "numParams", getNumParams());
+  CMatrix par(1, getNumParams());
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CTruncLinearKern::readParamsFromStream(istream& in)
+{
+  const unsigned int d = readIntFromStream(in, "inputDim");
+  ard = readIntFromStream(in, "ARD") != 0;
+  setInputDim(d);
+  unsigned int nPars = readIntFromStream(in, "numParams");
+  if(nPars!=getNumParams())
+    throw ndlexceptions::StreamFormatError("numParams", "Listed number of parameters does not match computed number of parameters.");
+  CMatrix par(1, nPars);
+  par.fromStream(in);
+  setParams(par);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
+// ---------------------------------------------------------------------------
+// CIP-004A Phase 3c: TruncLinear_inf (GPy trunclinear.py), with the interval [l, u] fixed.
+//   g(a, b) = |a - b|^3 / 6 + a b (u - l) - (a + b)(u^2 - l^2) / 2 + (u^3 - l^3) / 3,   K = sum_q v_q g(x_q, x'_q).
+//   dg/da = (a - b)|a - b| / 2 + b (u - l) - (u^2 - l^2) / 2.
+// ---------------------------------------------------------------------------
+CTruncLinearInfKern::CTruncLinearInfKern() : CKern(), ard(false), lower(0.0), upper(1.0)
+{
+  _init();
+  setInputDim(1);
+}
+CTruncLinearInfKern::CTruncLinearInfKern(unsigned int inDim, double lo, double hi, bool useARD)
+  : CKern(), ard(useARD), lower(lo), upper(hi)
+{
+  if(inDim<1)
+    throw ndlexceptions::Error("TruncLinear_inf requires inputDim >= 1.");
+  if(!(hi>lo))
+    throw ndlexceptions::Error("TruncLinear_inf requires upper > lower.");
+  _init();
+  setInputDim(inDim);
+}
+CTruncLinearInfKern::CTruncLinearInfKern(const CTruncLinearInfKern& kern)
+  : CKern(kern), ard(kern.ard), lower(kern.lower), upper(kern.upper)
+{
+  _init();
+  setInputDim(kern.getInputDim());
+  activeDims = kern.activeDims;
+  variances = kern.variances;
+}
+CTruncLinearInfKern::~CTruncLinearInfKern()
+{
+}
+void CTruncLinearInfKern::_init()
+{
+  setType("trunclinearinf");
+  setName("TruncLinear_inf");
+  setStationary(false);
+}
+void CTruncLinearInfKern::_initParams()
+{
+  if(getInputDim()<1)
+    throw ndlexceptions::Error("TruncLinear_inf requires inputDim >= 1.");
+  const unsigned int nv = _nVar();
+  nParams = nv;
+  paramNames.clear();
+  clearTransforms();
+  for(unsigned int i=0; i<nv; i++)
+  {
+    setParamName("variances", i);
+    addTransform(CTransform::defaultPositive(), i);
+  }
+}
+void CTruncLinearInfKern::setInitParam()
+{
+  _initParams();
+  variances.assign(_nVar(), 1.0);
+}
+void CTruncLinearInfKern::setVariances(const vector<double>& newVariances)
+{
+  if(newVariances.size()!=_nVar())
+    throw ndlexceptions::Error("TruncLinear_inf variances must have one entry per input dimension when ARD is on, otherwise one entry.");
+  variances = newVariances;
+}
+double CTruncLinearInfKern::getVariance() const
+{
+  double s = 0.0;
+  for(unsigned int q=0; q<variances.size(); q++)
+    s += variances[q];
+  return s/static_cast<double>(variances.size());
+}
+void CTruncLinearInfKern::setVariance(double val)
+{
+  for(unsigned int q=0; q<variances.size(); q++)
+    variances[q] = val;
+}
+void CTruncLinearInfKern::setParam(double val, unsigned int paramNo)
+{
+  BOUNDCHECK(paramNo<nParams);
+  variances[paramNo] = val;
+}
+double CTruncLinearInfKern::getParam(unsigned int paramNo) const
+{
+  BOUNDCHECK(paramNo<nParams);
+  return variances[paramNo];
+}
+double CTruncLinearInfKern::_g(double a, double b) const
+{
+  const double L = upper - lower;
+  const double M = upper*upper - lower*lower;
+  const double N = upper*upper*upper - lower*lower*lower;
+  const double d = a - b;
+  return std::fabs(d)*d*d/6.0 + a*b*L - (a + b)*M/2.0 + N/3.0;
+}
+double CTruncLinearInfKern::_dgda(double a, double b) const
+{
+  const double L = upper - lower;
+  const double M = upper*upper - lower*lower;
+  const double d = a - b;
+  return d*std::fabs(d)/2.0 + b*L - M/2.0;
+}
+double CTruncLinearInfKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                           const CMatrix& X2, unsigned int index2) const
+{
+  requireActiveColumns(X1, activeDims, "TruncLinear_inf");
+  requireActiveColumns(X2, activeDims, "TruncLinear_inf");
+  double s = 0.0;
+  for(unsigned int q=0; q<getInputDim(); q++)
+    s += _var(q)*_g(X1.getVal(index1, activeDims[q]), X2.getVal(index2, activeDims[q]));
+  return s;
+}
+double CTruncLinearInfKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  return computeElement(X, index, X, index);
+}
+void CTruncLinearInfKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==X2.getRows());
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int k=0; k<X2.getRows(); k++)
+      K.setVal(computeElement(X, i, X2, k), i, k);
+}
+void CTruncLinearInfKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  MATRIXPROPERTIES(K.isSquare());
+  compute(K, X, X);
+  K.setSymmetric(true);
+}
+void CTruncLinearInfKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==1);
+  BOUNDCHECK(row<X2.getRows());
+  for(unsigned int i=0; i<X.getRows(); i++)
+    K.setVal(computeElement(X, i, X2, row), i, 0);
+}
+void CTruncLinearInfKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  BOUNDCHECK(row<X.getRows());
+  DIMENSIONMATCH(gX.getRows()==X2.getRows());
+  DIMENSIONMATCH(gX.getCols()==X2.getCols());
+  requireActiveColumns(X, activeDims, "TruncLinear_inf");
+  requireActiveColumns(X2, activeDims, "TruncLinear_inf");
+  if(!addG)
+    for(unsigned int k=0; k<gX.getRows(); k++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, k, c);
+  for(unsigned int k=0; k<X2.getRows(); k++)
+    for(unsigned int q=0; q<getInputDim(); q++)
+      gX.addVal(_var(q)*_dgda(X.getVal(row, activeDims[q]), X2.getVal(k, activeDims[q])), k, activeDims[q]);
+}
+void CTruncLinearInfKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  requireActiveColumns(X, activeDims, "TruncLinear_inf");
+  if(!addG)
+    for(unsigned int i=0; i<gX.getRows(); i++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, i, c);
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int q=0; q<getInputDim(); q++)
+    {
+      const double x = X.getVal(i, activeDims[q]);
+      gX.addVal(2.0*_var(q)*_dgda(x, x), i, activeDims[q]);
+    }
+}
+vector<double> CTruncLinearInfKern::_gradVector(const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  const unsigned int n = X.getRows(), mm = X2.getRows(), nv = _nVar();
+  DIMENSIONMATCH(cvGrd.getRows()==n);
+  DIMENSIONMATCH(cvGrd.getCols()==mm);
+  requireActiveColumns(X, activeDims, "TruncLinear_inf");
+  requireActiveColumns(X2, activeDims, "TruncLinear_inf");
+  vector<double> g(nv, 0.0);
+  for(unsigned int i=0; i<n; i++)
+    for(unsigned int k=0; k<mm; k++)
+    {
+      const double c = cvGrd.getVal(i, k);
+      for(unsigned int q=0; q<getInputDim(); q++)
+        g[ard ? q : 0] += c*_g(X.getVal(i, activeDims[q]), X2.getVal(k, activeDims[q]));
+    }
+  return g;
+}
+double CTruncLinearInfKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  return _gradVector(X, X2, cvGrd)[index];
+}
+double CTruncLinearInfKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  DIMENSIONMATCH(X.rowsMatch(cvGrd));
+  return _gradVector(X, X, cvGrd)[index];
+}
+void CTruncLinearInfKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows()==1);
+  DIMENSIONMATCH(g.getCols()==nParams);
+  const vector<double> gv = _gradVector(X, X2, cvGrd);
+  for(unsigned int i=0; i<nParams; i++)
+    g.setVal(gv[i], i);
+  if(regularise)
+    addPriorGrad(g);
+}
+void CTruncLinearInfKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  getGradParams(g, X, X, cvGrd, regularise);
+}
+void CTruncLinearInfKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "ARD", ard ? 1u : 0u);
+  writeToStream(out, "lower", lower);
+  writeToStream(out, "upper", upper);
+  writeToStream(out, "numParams", getNumParams());
+  CMatrix par(1, getNumParams());
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CTruncLinearInfKern::readParamsFromStream(istream& in)
+{
+  const unsigned int d = readIntFromStream(in, "inputDim");
+  ard = readIntFromStream(in, "ARD") != 0;
+  lower = readDoubleFromStream(in, "lower");
+  upper = readDoubleFromStream(in, "upper");
+  if(!(upper>lower))
+    throw ndlexceptions::StreamFormatError("upper", "TruncLinear_inf requires upper > lower.");
+  setInputDim(d);
+  unsigned int nPars = readIntFromStream(in, "numParams");
+  if(nPars!=getNumParams())
+    throw ndlexceptions::StreamFormatError("numParams", "Listed number of parameters does not match computed number of parameters.");
+  CMatrix par(1, nPars);
+  par.fromStream(in);
+  setParams(par);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
+// ---------------------------------------------------------------------------
+// CIP-004A Phase 3d: the GPy BasisFuncKernel family (basis_funcs.py).
+//   K(x, x') = sum_q v_q phi_q(x) phi_q(x'),  one input dimension.
+// Gradients: dK/dv_q = phi_q(x) phi_q(x') (summed over q when ARD is off); for a shape parameter theta_p,
+//   dK/dtheta_p = sum_q v_q [dphi_q(x)/dtheta_p phi_q(x') + phi_q(x) dphi_q(x')/dtheta_p].
+// Input gradient: dK/dx = sum_q v_q dphi_q(x)/dx phi_q(x').
+// ---------------------------------------------------------------------------
+CBasisFuncKern::CBasisFuncKern(unsigned int numBasis, bool useARD)
+  : CKern(), nBasis(numBasis), ard(useARD)
+{
+}
+CBasisFuncKern::CBasisFuncKern(const CBasisFuncKern& kern)
+  : CKern(kern), nBasis(kern.nBasis), ard(kern.ard), variances(kern.variances)
+{
+}
+CBasisFuncKern::~CBasisFuncKern()
+{
+}
+double CBasisFuncKern::getShapeParam(unsigned int) const
+{
+  throw ndlexceptions::Error("BasisFuncKern: this basis has no shape parameters.");
+}
+void CBasisFuncKern::setShapeParam(double, unsigned int)
+{
+  throw ndlexceptions::Error("BasisFuncKern: this basis has no shape parameters.");
+}
+void CBasisFuncKern::dphiShapeRow(unsigned int, double, vector<double>&) const
+{
+  throw ndlexceptions::Error("BasisFuncKern: this basis has no shape parameters.");
+}
+void CBasisFuncKern::setInitParam()
+{
+  if(getInputDim()!=1)
+    throw ndlexceptions::Error("Basis function kernels require inputDim == 1 (GPy's BasisFuncKernel).");
+  if(nBasis<1)
+    throw ndlexceptions::Error("Basis function kernels need at least one basis function.");
+  initShapeParams();
+  const unsigned int nv = _nVar(), ns = numShapeParams();
+  nParams = nv + ns;
+  paramNames.clear();
+  clearTransforms();
+  for(unsigned int i=0; i<nv; i++)
+  {
+    setParamName("variance", i);
+    addTransform(CTransform::defaultPositive(), i);
+  }
+  for(unsigned int p=0; p<ns; p++)
+    setParamName(shapeParamName(p), nv+p);
+  variances.assign(nv, 1.0);
+}
+void CBasisFuncKern::setVariances(const vector<double>& newVariances)
+{
+  if(newVariances.size()!=_nVar())
+    throw ndlexceptions::Error("Basis function variances must have one entry per basis function when ARD is on, otherwise one entry.");
+  variances = newVariances;
+}
+double CBasisFuncKern::getVariance() const
+{
+  double s = 0.0;
+  for(unsigned int q=0; q<variances.size(); q++)
+    s += variances[q];
+  return s/static_cast<double>(variances.size());
+}
+void CBasisFuncKern::setVariance(double val)
+{
+  for(unsigned int q=0; q<variances.size(); q++)
+    variances[q] = val;
+}
+void CBasisFuncKern::setParam(double val, unsigned int paramNo)
+{
+  BOUNDCHECK(paramNo<nParams);
+  const unsigned int nv = _nVar();
+  if(paramNo<nv)
+    variances[paramNo] = val;
+  else
+    setShapeParam(val, paramNo-nv);
+}
+double CBasisFuncKern::getParam(unsigned int paramNo) const
+{
+  BOUNDCHECK(paramNo<nParams);
+  const unsigned int nv = _nVar();
+  return (paramNo<nv) ? variances[paramNo] : getShapeParam(paramNo-nv);
+}
+double CBasisFuncKern::_x(const CMatrix& X, unsigned int row) const
+{
+  requireActiveColumns(X, activeDims, "BasisFuncKern");
+  return X.getVal(row, activeDims[0]);
+}
+void CBasisFuncKern::_phiMatrix(const CMatrix& X, vector<double>& F) const
+{
+  const unsigned int n = X.getRows();
+  F.assign(static_cast<size_t>(n)*nBasis, 0.0);
+  vector<double> row;
+  for(unsigned int i=0; i<n; i++)
+  {
+    phiRow(_x(X, i), row);
+    for(unsigned int q=0; q<nBasis; q++)
+      F[static_cast<size_t>(i)*nBasis+q] = row[q];
+  }
+}
+void CBasisFuncKern::_dphiMatrix(const CMatrix& X, vector<double>& F) const
+{
+  const unsigned int n = X.getRows();
+  F.assign(static_cast<size_t>(n)*nBasis, 0.0);
+  vector<double> row;
+  for(unsigned int i=0; i<n; i++)
+  {
+    dphiRow(_x(X, i), row);
+    for(unsigned int q=0; q<nBasis; q++)
+      F[static_cast<size_t>(i)*nBasis+q] = row[q];
+  }
+}
+void CBasisFuncKern::_dphiShapeMatrix(unsigned int p, const CMatrix& X, vector<double>& F) const
+{
+  const unsigned int n = X.getRows();
+  F.assign(static_cast<size_t>(n)*nBasis, 0.0);
+  vector<double> row;
+  for(unsigned int i=0; i<n; i++)
+  {
+    dphiShapeRow(p, _x(X, i), row);
+    for(unsigned int q=0; q<nBasis; q++)
+      F[static_cast<size_t>(i)*nBasis+q] = row[q];
+  }
+}
+double CBasisFuncKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                      const CMatrix& X2, unsigned int index2) const
+{
+  vector<double> p1, p2;
+  phiRow(_x(X1, index1), p1);
+  phiRow(_x(X2, index2), p2);
+  double s = 0.0;
+  for(unsigned int q=0; q<nBasis; q++)
+    s += variances[ard ? q : 0]*p1[q]*p2[q];
+  return s;
+}
+double CBasisFuncKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  return computeElement(X, index, X, index);
+}
+void CBasisFuncKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==X2.getRows());
+  vector<double> F1, F2;
+  _phiMatrix(X, F1);
+  _phiMatrix(X2, F2);
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int k=0; k<X2.getRows(); k++)
+    {
+      double s = 0.0;
+      for(unsigned int q=0; q<nBasis; q++)
+        s += variances[ard ? q : 0]*F1[static_cast<size_t>(i)*nBasis+q]*F2[static_cast<size_t>(k)*nBasis+q];
+      K.setVal(s, i, k);
+    }
+}
+void CBasisFuncKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  MATRIXPROPERTIES(K.isSquare());
+  compute(K, X, X);
+  K.setSymmetric(true);
+}
+void CBasisFuncKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==1);
+  BOUNDCHECK(row<X2.getRows());
+  for(unsigned int i=0; i<X.getRows(); i++)
+    K.setVal(computeElement(X, i, X2, row), i, 0);
+}
+void CBasisFuncKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  BOUNDCHECK(row<X.getRows());
+  DIMENSIONMATCH(gX.getRows()==X2.getRows());
+  DIMENSIONMATCH(gX.getCols()==X2.getCols());
+  if(!addG)
+    for(unsigned int k=0; k<gX.getRows(); k++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, k, c);
+  vector<double> dphi, phi2;
+  dphiRow(_x(X, row), dphi);
+  for(unsigned int k=0; k<X2.getRows(); k++)
+  {
+    phiRow(_x(X2, k), phi2);
+    double s = 0.0;
+    for(unsigned int q=0; q<nBasis; q++)
+      s += variances[ard ? q : 0]*dphi[q]*phi2[q];
+    gX.addVal(s, k, activeDims[0]);
+  }
+}
+void CBasisFuncKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  if(!addG)
+    for(unsigned int i=0; i<gX.getRows(); i++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, i, c);
+  vector<double> phi, dphi;
+  for(unsigned int i=0; i<X.getRows(); i++)
+  {
+    const double x = _x(X, i);
+    phiRow(x, phi);
+    dphiRow(x, dphi);
+    double s = 0.0;
+    for(unsigned int q=0; q<nBasis; q++)
+      s += 2.0*variances[ard ? q : 0]*phi[q]*dphi[q];
+    gX.addVal(s, i, activeDims[0]);
+  }
+}
+vector<double> CBasisFuncKern::_gradVector(const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  const unsigned int n = X.getRows(), mm = X2.getRows(), q_ = nBasis;
+  const unsigned int nv = _nVar(), ns = numShapeParams();
+  DIMENSIONMATCH(cvGrd.getRows()==n);
+  DIMENSIONMATCH(cvGrd.getCols()==mm);
+  vector<double> F1, F2;
+  _phiMatrix(X, F1);
+  _phiMatrix(X2, F2);
+  vector<vector<double>> S1(ns), S2(ns);
+  for(unsigned int p=0; p<ns; p++)
+  {
+    _dphiShapeMatrix(p, X, S1[p]);
+    _dphiShapeMatrix(p, X2, S2[p]);
+  }
+  vector<double> g(nv + ns, 0.0);
+  for(unsigned int i=0; i<n; i++)
+    for(unsigned int k=0; k<mm; k++)
+    {
+      const double c = cvGrd.getVal(i, k);
+      for(unsigned int q=0; q<q_; q++)
+      {
+        const double f1 = F1[static_cast<size_t>(i)*q_+q], f2 = F2[static_cast<size_t>(k)*q_+q];
+        const double v = variances[ard ? q : 0];
+        g[ard ? q : 0] += c*f1*f2;
+        for(unsigned int p=0; p<ns; p++)
+          g[nv+p] += c*v*(S1[p][static_cast<size_t>(i)*q_+q]*f2 + f1*S2[p][static_cast<size_t>(k)*q_+q]);
+      }
+    }
+  return g;
+}
+double CBasisFuncKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  return _gradVector(X, X2, cvGrd)[index];
+}
+double CBasisFuncKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  DIMENSIONMATCH(X.rowsMatch(cvGrd));
+  return _gradVector(X, X, cvGrd)[index];
+}
+void CBasisFuncKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows()==1);
+  DIMENSIONMATCH(g.getCols()==nParams);
+  const vector<double> gv = _gradVector(X, X2, cvGrd);
+  for(unsigned int i=0; i<nParams; i++)
+    g.setVal(gv[i], i);
+  if(regularise)
+    addPriorGrad(g);
+}
+void CBasisFuncKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  getGradParams(g, X, X, cvGrd, regularise);
+}
+void CBasisFuncKern::_writeVec(ostream& out, const string& name, const vector<double>& v)
+{
+  writeToStream(out, name+"Size", static_cast<unsigned int>(v.size()));
+  CMatrix M(1, static_cast<unsigned int>(v.size()));
+  for(unsigned int j=0; j<v.size(); j++)
+    M.setVal(v[j], 0, j);
+  M.toStream(out);
+}
+vector<double> CBasisFuncKern::_readVec(istream& in, const string& name)
+{
+  const int n = readIntFromStream(in, name+"Size");
+  if(n<1)
+    throw ndlexceptions::StreamFormatError(name, "Basis function structure needs at least one entry.");
+  CMatrix M(1, static_cast<unsigned int>(n));
+  M.fromStream(in);
+  vector<double> v(static_cast<size_t>(n));
+  for(int j=0; j<n; j++)
+    v[static_cast<size_t>(j)] = M.getVal(0, static_cast<unsigned int>(j));
+  return v;
+}
+void CBasisFuncKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "ARD", ard ? 1u : 0u);
+  writeStructure(out);
+  writeToStream(out, "numParams", getNumParams());
+  CMatrix par(1, getNumParams());
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CBasisFuncKern::readParamsFromStream(istream& in)
+{
+  const unsigned int d = readIntFromStream(in, "inputDim");
+  ard = readIntFromStream(in, "ARD") != 0;
+  readStructure(in);
+  setInputDim(d);
+  unsigned int nPars = readIntFromStream(in, "numParams");
+  if(nPars!=getNumParams())
+    throw ndlexceptions::StreamFormatError("numParams", "Listed number of parameters does not match computed number of parameters.");
+  CMatrix par(1, nPars);
+  par.fromStream(in);
+  setParams(par);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
+// Polynomial basis phi_i(x) = x^i, i = 0..degree.
+CPolyBasisFuncKern::CPolyBasisFuncKern() : CBasisFuncKern(2, true), degree(1)
+{
+  _init();
+  setInputDim(1);
+}
+CPolyBasisFuncKern::CPolyBasisFuncKern(unsigned int inDim, unsigned int deg, bool useARD)
+  : CBasisFuncKern(deg+1, useARD), degree(deg)
+{
+  if(inDim!=1)
+    throw ndlexceptions::Error("PolynomialBasisFuncKernel requires inputDim == 1.");
+  _init();
+  setInputDim(1);
+}
+CPolyBasisFuncKern::CPolyBasisFuncKern(const CPolyBasisFuncKern& kern)
+  : CBasisFuncKern(kern), degree(kern.degree)
+{
+  _init();
+  setInputDim(kern.getInputDim());
+  activeDims = kern.activeDims;
+  variances = kern.variances;
+}
+CPolyBasisFuncKern::~CPolyBasisFuncKern()
+{
+}
+void CPolyBasisFuncKern::_init()
+{
+  setType("polybasis");
+  setName("PolynomialBasisFuncKernel");
+  setStationary(false);
+}
+void CPolyBasisFuncKern::phiRow(double x, vector<double>& out) const
+{
+  out.assign(nBasis, 0.0);
+  double p = 1.0;
+  for(unsigned int i=0; i<nBasis; i++)
+  {
+    out[i] = p;
+    p *= x;
+  }
+}
+void CPolyBasisFuncKern::dphiRow(double x, vector<double>& out) const
+{
+  out.assign(nBasis, 0.0);
+  double p = 1.0;  // x^{i-1}
+  for(unsigned int i=1; i<nBasis; i++)
+  {
+    out[i] = static_cast<double>(i)*p;
+    p *= x;
+  }
+}
+void CPolyBasisFuncKern::writeStructure(ostream& out) const
+{
+  writeToStream(out, "degree", degree);
+}
+void CPolyBasisFuncKern::readStructure(istream& in)
+{
+  const int deg = readIntFromStream(in, "degree");
+  if(deg<0)
+    throw ndlexceptions::StreamFormatError("degree", "PolynomialBasisFuncKernel requires degree >= 0.");
+  degree = static_cast<unsigned int>(deg);
+  _setNumBasis(degree+1);
+}
+
+// Linear-slope basis: phi_q(x) = min(max(x, start_q), stop_q) - (start_q + stop_q)/2.
+CLinearSlopeBasisFuncKern::CLinearSlopeBasisFuncKern()
+  : CBasisFuncKern(1, false), start(1, -1.0), stop(1, 1.0)
+{
+  _init();
+  setInputDim(1);
+}
+CLinearSlopeBasisFuncKern::CLinearSlopeBasisFuncKern(unsigned int inDim, const vector<double>& s0,
+                                                     const vector<double>& s1, bool useARD)
+  : CBasisFuncKern(static_cast<unsigned int>(s0.size()), useARD), start(s0), stop(s1)
+{
+  if(inDim!=1)
+    throw ndlexceptions::Error("LinearSlopeBasisFuncKernel requires inputDim == 1.");
+  if(start.empty() || start.size()!=stop.size())
+    throw ndlexceptions::Error("LinearSlopeBasisFuncKernel needs one stop per start, and at least one segment.");
+  _init();
+  setInputDim(1);
+}
+CLinearSlopeBasisFuncKern::CLinearSlopeBasisFuncKern(const CLinearSlopeBasisFuncKern& kern)
+  : CBasisFuncKern(kern), start(kern.start), stop(kern.stop)
+{
+  _init();
+  setInputDim(kern.getInputDim());
+  activeDims = kern.activeDims;
+  variances = kern.variances;
+}
+CLinearSlopeBasisFuncKern::~CLinearSlopeBasisFuncKern()
+{
+}
+void CLinearSlopeBasisFuncKern::_init()
+{
+  setType("linslopebasis");
+  setName("LinearSlopeBasisFuncKernel");
+  setStationary(false);
+}
+void CLinearSlopeBasisFuncKern::_setLimits(const vector<double>& newStart, const vector<double>& newStop)
+{
+  start = newStart;
+  stop = newStop;
+  _setNumBasis(static_cast<unsigned int>(start.size()));
+}
+void CLinearSlopeBasisFuncKern::phiRow(double x, vector<double>& out) const
+{
+  out.assign(nBasis, 0.0);
+  for(unsigned int q=0; q<nBasis; q++)
+    out[q] = std::min(std::max(x, start[q]), stop[q]) - (start[q] + stop[q])/2.0;
+}
+void CLinearSlopeBasisFuncKern::dphiRow(double x, vector<double>& out) const
+{
+  out.assign(nBasis, 0.0);
+  for(unsigned int q=0; q<nBasis; q++)
+    out[q] = (start[q] < x && x < stop[q]) ? 1.0 : 0.0;
+}
+void CLinearSlopeBasisFuncKern::writeStructure(ostream& out) const
+{
+  _writeVec(out, "start", start);
+  _writeVec(out, "stop", stop);
+}
+void CLinearSlopeBasisFuncKern::readStructure(istream& in)
+{
+  vector<double> s0 = _readVec(in, "start");
+  vector<double> s1 = _readVec(in, "stop");
+  if(s0.size()!=s1.size())
+    throw ndlexceptions::StreamFormatError("stop", "LinearSlopeBasisFuncKernel needs one stop per start.");
+  _setLimits(s0, s1);
+}
+
+// Domain indicator: phi_q(x) = 1 if start_q < x < stop_q, else 0; the derivative is zero.
+CDomainKern::CDomainKern() : CLinearSlopeBasisFuncKern()
+{
+  setType("domain");
+  setName("DomainKernel");
+}
+CDomainKern::CDomainKern(unsigned int inDim, const vector<double>& s0, const vector<double>& s1, bool useARD)
+  : CLinearSlopeBasisFuncKern(inDim, s0, s1, useARD)
+{
+  setType("domain");
+  setName("DomainKernel");
+}
+CDomainKern::CDomainKern(const CDomainKern& kern) : CLinearSlopeBasisFuncKern(kern)
+{
+  setType("domain");
+  setName("DomainKernel");
+}
+CDomainKern::~CDomainKern()
+{
+}
+void CDomainKern::phiRow(double x, vector<double>& out) const
+{
+  out.assign(nBasis, 0.0);
+  for(unsigned int q=0; q<nBasis; q++)
+    out[q] = (start[q] < x && x < stop[q]) ? 1.0 : 0.0;
+}
+void CDomainKern::dphiRow(double, vector<double>& out) const
+{
+  out.assign(nBasis, 0.0);
+}
+
+// Change-point basis: phi_q(x) = -1 if changepoint_q > x, else 1; the derivative is zero.
+CChangePointBasisFuncKern::CChangePointBasisFuncKern() : CBasisFuncKern(1, false), changepoint(1, 0.0)
+{
+  _init();
+  setInputDim(1);
+}
+CChangePointBasisFuncKern::CChangePointBasisFuncKern(unsigned int inDim, const vector<double>& cp, bool useARD)
+  : CBasisFuncKern(static_cast<unsigned int>(cp.size()), useARD), changepoint(cp)
+{
+  if(inDim!=1)
+    throw ndlexceptions::Error("ChangePointBasisFuncKernel requires inputDim == 1.");
+  if(changepoint.empty())
+    throw ndlexceptions::Error("ChangePointBasisFuncKernel needs at least one changepoint.");
+  _init();
+  setInputDim(1);
+}
+CChangePointBasisFuncKern::CChangePointBasisFuncKern(const CChangePointBasisFuncKern& kern)
+  : CBasisFuncKern(kern), changepoint(kern.changepoint)
+{
+  _init();
+  setInputDim(kern.getInputDim());
+  activeDims = kern.activeDims;
+  variances = kern.variances;
+}
+CChangePointBasisFuncKern::~CChangePointBasisFuncKern()
+{
+}
+void CChangePointBasisFuncKern::_init()
+{
+  setType("changepointbasis");
+  setName("ChangePointBasisFuncKernel");
+  setStationary(false);
+}
+void CChangePointBasisFuncKern::phiRow(double x, vector<double>& out) const
+{
+  out.assign(nBasis, 0.0);
+  for(unsigned int q=0; q<nBasis; q++)
+    out[q] = (changepoint[q] > x) ? -1.0 : 1.0;
+}
+void CChangePointBasisFuncKern::dphiRow(double, vector<double>& out) const
+{
+  out.assign(nBasis, 0.0);
+}
+void CChangePointBasisFuncKern::writeStructure(ostream& out) const
+{
+  _writeVec(out, "changepoint", changepoint);
+}
+void CChangePointBasisFuncKern::readStructure(istream& in)
+{
+  changepoint = _readVec(in, "changepoint");
+  _setNumBasis(static_cast<unsigned int>(changepoint.size()));
+}
+
+// Logistic basis: phi_q(x) = 1 / (1 + exp(-s_q (x - c_q))). The shape parameters are the slopes s.
+CLogisticBasisFuncKern::CLogisticBasisFuncKern()
+  : CBasisFuncKern(1, false), centers(1, 0.0), slopes(), ardSlope(true)
+{
+  _init();
+  setInputDim(1);
+}
+CLogisticBasisFuncKern::CLogisticBasisFuncKern(unsigned int inDim, const vector<double>& c, bool useARD, bool useARDslope)
+  : CBasisFuncKern(static_cast<unsigned int>(c.size()), useARD), centers(c), slopes(), ardSlope(useARDslope)
+{
+  if(inDim!=1)
+    throw ndlexceptions::Error("LogisticBasisFuncKernel requires inputDim == 1.");
+  if(centers.empty())
+    throw ndlexceptions::Error("LogisticBasisFuncKernel needs at least one centre.");
+  if(useARD && !useARDslope)
+    throw ndlexceptions::Error("LogisticBasisFuncKernel: one variance per centre needs one slope per centre (ARD_slope).");
+  _init();
+  setInputDim(1);
+}
+CLogisticBasisFuncKern::CLogisticBasisFuncKern(const CLogisticBasisFuncKern& kern)
+  : CBasisFuncKern(kern), centers(kern.centers), slopes(kern.slopes), ardSlope(kern.ardSlope)
+{
+  _init();
+  setInputDim(kern.getInputDim());
+  activeDims = kern.activeDims;
+  variances = kern.variances;
+  slopes = kern.slopes;
+}
+CLogisticBasisFuncKern::~CLogisticBasisFuncKern()
+{
+}
+void CLogisticBasisFuncKern::_init()
+{
+  setType("logisticbasis");
+  setName("LogisticBasisFuncKernel");
+  setStationary(false);
+}
+void CLogisticBasisFuncKern::initShapeParams()
+{
+  slopes.assign(ardSlope ? nBasis : 1, 1.0);
+}
+void CLogisticBasisFuncKern::setSlopes(const vector<double>& newSlopes)
+{
+  if(newSlopes.size()!=(ardSlope ? nBasis : 1u))
+    throw ndlexceptions::Error("LogisticBasisFuncKernel slope must have one entry per centre when ARD_slope is on, otherwise one entry.");
+  slopes = newSlopes;
+}
+void CLogisticBasisFuncKern::phiRow(double x, vector<double>& out) const
+{
+  out.assign(nBasis, 0.0);
+  for(unsigned int q=0; q<nBasis; q++)
+    out[q] = 1.0/(1.0 + std::exp(-_s(q)*(x - centers[q])));
+}
+void CLogisticBasisFuncKern::dphiRow(double x, vector<double>& out) const
+{
+  out.assign(nBasis, 0.0);
+  for(unsigned int q=0; q<nBasis; q++)
+  {
+    const double phi = 1.0/(1.0 + std::exp(-_s(q)*(x - centers[q])));
+    out[q] = _s(q)*phi*(1.0 - phi);
+  }
+}
+void CLogisticBasisFuncKern::dphiShapeRow(unsigned int p, double x, vector<double>& out) const
+{
+  // Shared slope (ARD_slope off) touches every basis function; per-centre slopes touch only their own.
+  out.assign(nBasis, 0.0);
+  for(unsigned int q=0; q<nBasis; q++)
+  {
+    if(ardSlope && q!=p)
+      continue;
+    const double phi = 1.0/(1.0 + std::exp(-_s(q)*(x - centers[q])));
+    out[q] = phi*(1.0 - phi)*(x - centers[q]);
+  }
+}
+void CLogisticBasisFuncKern::writeStructure(ostream& out) const
+{
+  _writeVec(out, "centers", centers);
+  writeToStream(out, "ARDslope", ardSlope ? 1u : 0u);
+}
+void CLogisticBasisFuncKern::readStructure(istream& in)
+{
+  centers = _readVec(in, "centers");
+  ardSlope = readIntFromStream(in, "ARDslope") != 0;
+  _setNumBasis(static_cast<unsigned int>(centers.size()));
+}
+
+// ---------------------------------------------------------------------------
+// CIP-004A Phase 4a: Symmetric kernel (GPy symmetric.py).
+// K(X, X2) = k(X, X2) + s k(X, X2 A) + s k(X A, X2) + k(X A, X2 A), s = +1 (even) or -1 (odd).
+// ---------------------------------------------------------------------------
+CSymmetricKern::CSymmetricKern() : CKern(), baseKern(), transform(), symmetrySign(1.0)
+{
+  _init();
+}
+CSymmetricKern::CSymmetricKern(const CKern& base, const CMatrix& transformMatrix, bool odd)
+  : CSymmetricKern(std::unique_ptr<CKern>(base.clone()), transformMatrix, odd)
+{
+}
+CSymmetricKern::CSymmetricKern(std::unique_ptr<CKern> base, const CMatrix& transformMatrix, bool odd)
+  : CKern(), baseKern(std::move(base)), transform(transformMatrix), symmetrySign(odd ? -1.0 : 1.0)
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("Symmetric requires a non-null base kernel.");
+  if(transform.getRows()<1 || transform.getRows()!=transform.getCols())
+    throw ndlexceptions::Error("Symmetric requires a non-empty square transform matrix.");
+  _init();
+  setInputDim(transform.getRows());
+  _syncFromBase();
+}
+CSymmetricKern::CSymmetricKern(const CSymmetricKern& kern)
+  : CKern(kern),
+    baseKern(kern.baseKern ? std::unique_ptr<CKern>(kern.baseKern->clone()) : nullptr),
+    transform(kern.transform),
+    symmetrySign(kern.symmetrySign)
+{
+  _init();
+  if(transform.getRows()>0)
+    setInputDim(transform.getRows());
+  activeDims = kern.activeDims;
+  if(baseKern)
+    _syncFromBase();
+}
+CSymmetricKern::~CSymmetricKern()
+{
+}
+void CSymmetricKern::_init()
+{
+  setType("symmetric");
+  setName("Symmetric");
+  setStationary(false);
+}
+void CSymmetricKern::_syncFromBase()
+{
+  if(!baseKern)
+    return;
+  nParams = baseKern->getNumParams();
+  paramNames.clear();
+  clearTransforms();
+  for(unsigned int i=0; i<nParams; i++)
+    setParamName(baseKern->getParamName(i), i);
+  for(size_t i=0; i<baseKern->getNumTransforms(); i++)
+    addTransform(baseKern->getTransform(i)->clone(), baseKern->getTransformIndex(i));
+}
+void CSymmetricKern::setInitParam()
+{
+  if(baseKern)
+    _syncFromBase();
+}
+double CSymmetricKern::getVariance() const
+{
+  if(!baseKern)
+    return 0.0;
+  return baseKern->getVariance();
+}
+void CSymmetricKern::setVariance(double val)
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("Symmetric: base kernel not set.");
+  baseKern->setVariance(val);
+}
+void CSymmetricKern::setParam(double val, unsigned int paramNo)
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("Symmetric: base kernel not set.");
+  BOUNDCHECK(paramNo<nParams);
+  baseKern->setParam(val, paramNo);
+}
+double CSymmetricKern::getParam(unsigned int paramNo) const
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("Symmetric: base kernel not set.");
+  BOUNDCHECK(paramNo<nParams);
+  return baseKern->getParam(paramNo);
+}
+CMatrix CSymmetricKern::_applyTransform(const CMatrix& X) const
+{
+  const unsigned int d = transform.getRows();
+  if(X.getCols()!=d)
+    throw ndlexceptions::Error("Symmetric: input columns must match transform matrix dimension.");
+  CMatrix Xsym(X.getRows(), d);
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int j=0; j<d; j++)
+    {
+      double s = 0.0;
+      for(unsigned int c=0; c<d; c++)
+        s += X.getVal(i, c)*transform.getVal(c, j);
+      Xsym.setVal(s, i, j);
+    }
+  return Xsym;
+}
+double CSymmetricKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                      const CMatrix& X2, unsigned int index2) const
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("Symmetric: base kernel not set.");
+  const unsigned int d = transform.getRows();
+  if(X1.getCols()!=d || X2.getCols()!=d)
+    throw ndlexceptions::Error("Symmetric: input columns must match transform matrix dimension.");
+  CMatrix r1(1, d), r2(1, d);
+  for(unsigned int c=0; c<d; c++)
+  {
+    r1.setVal(X1.getVal(index1, c), 0, c);
+    r2.setVal(X2.getVal(index2, c), 0, c);
+  }
+  const CMatrix r1s = _applyTransform(r1);
+  const CMatrix r2s = _applyTransform(r2);
+  return baseKern->computeElement(r1, 0, r2, 0)
+       + symmetrySign*baseKern->computeElement(r1, 0, r2s, 0)
+       + symmetrySign*baseKern->computeElement(r1s, 0, r2, 0)
+       + baseKern->computeElement(r1s, 0, r2s, 0);
+}
+double CSymmetricKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("Symmetric: base kernel not set.");
+  const unsigned int d = transform.getRows();
+  if(X.getCols()!=d)
+    throw ndlexceptions::Error("Symmetric: input columns must match transform matrix dimension.");
+  CMatrix r(1, d);
+  for(unsigned int c=0; c<d; c++)
+    r.setVal(X.getVal(index, c), 0, c);
+  const CMatrix rs = _applyTransform(r);
+  return baseKern->diagComputeElement(r, 0)
+       + 2.0*symmetrySign*baseKern->computeElement(r, 0, rs, 0)
+       + baseKern->diagComputeElement(rs, 0);
+}
+void CSymmetricKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("Symmetric: base kernel not set.");
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==X2.getRows());
+  const CMatrix Xsym = _applyTransform(X);
+  const CMatrix X2sym = _applyTransform(X2);
+  CMatrix K1(X.getRows(), X2.getRows()), K2(X.getRows(), X2.getRows()),
+          K3(X.getRows(), X2.getRows()), K4(X.getRows(), X2.getRows());
+  baseKern->compute(K1, X, X2);
+  baseKern->compute(K2, X, X2sym);
+  baseKern->compute(K3, Xsym, X2);
+  baseKern->compute(K4, Xsym, X2sym);
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int j=0; j<X2.getRows(); j++)
+      K.setVal(K1.getVal(i, j) + symmetrySign*K2.getVal(i, j) + symmetrySign*K3.getVal(i, j) + K4.getVal(i, j), i, j);
+}
+void CSymmetricKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  MATRIXPROPERTIES(K.isSquare());
+  compute(K, X, X);
+  K.setSymmetric(true);
+}
+void CSymmetricKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==1);
+  BOUNDCHECK(row<X2.getRows());
+  for(unsigned int i=0; i<X.getRows(); i++)
+    K.setVal(computeElement(X, i, X2, row), i, 0);
+}
+void CSymmetricKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("Symmetric: base kernel not set.");
+  BOUNDCHECK(row<X.getRows());
+  DIMENSIONMATCH(gX.getRows()==X2.getRows());
+  DIMENSIONMATCH(gX.getCols()==X2.getCols());
+  const unsigned int d = transform.getRows();
+  const CMatrix Xsym = _applyTransform(X);
+  const CMatrix X2sym = _applyTransform(X2);
+  CMatrix g1(X2.getRows(), d), g2(X2.getRows(), d), g3(X2.getRows(), d), g4(X2.getRows(), d);
+  baseKern->getGradX(g1, X, row, X2, false);
+  baseKern->getGradX(g2, X, row, X2sym, false);
+  baseKern->getGradX(g3, Xsym, row, X2, false);
+  baseKern->getGradX(g4, Xsym, row, X2sym, false);
+  if(!addG)
+    for(unsigned int k=0; k<gX.getRows(); k++)
+      for(unsigned int c=0; c<d; c++)
+        gX.setVal(0.0, k, c);
+  for(unsigned int k=0; k<X2.getRows(); k++)
+    for(unsigned int c=0; c<d; c++)
+    {
+      double val = g1.getVal(k, c) + symmetrySign*g2.getVal(k, c);
+      for(unsigned int j=0; j<d; j++)
+        val += (symmetrySign*g3.getVal(k, j) + g4.getVal(k, j))*transform.getVal(c, j);
+      gX.addVal(val, k, c);
+    }
+}
+void CSymmetricKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("Symmetric: base kernel not set.");
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  const unsigned int n = X.getRows(), d = transform.getRows();
+  const CMatrix Xsym = _applyTransform(X);
+  CMatrix gd1(n, d), gd4(n, d);
+  baseKern->getDiagGradX(gd1, X, false);
+  baseKern->getDiagGradX(gd4, Xsym, false);
+  if(!addG)
+    for(unsigned int i=0; i<n; i++)
+      for(unsigned int c=0; c<d; c++)
+        gX.setVal(0.0, i, c);
+  for(unsigned int i=0; i<n; i++)
+  {
+    CMatrix r(1, d), rs(1, d);
+    for(unsigned int c=0; c<d; c++)
+    {
+      r.setVal(X.getVal(i, c), 0, c);
+      rs.setVal(Xsym.getVal(i, c), 0, c);
+    }
+    CMatrix g2(1, d), g3(1, d);
+    baseKern->getGradX(g2, r, 0, rs, false);
+    baseKern->getGradX(g3, rs, 0, r, false);
+    for(unsigned int c=0; c<d; c++)
+    {
+      double val = gd1.getVal(i, c) + 2.0*symmetrySign*g2.getVal(0, c);
+      for(unsigned int j=0; j<d; j++)
+        val += (2.0*symmetrySign*g3.getVal(0, j) + gd4.getVal(i, j))*transform.getVal(c, j);
+      gX.addVal(val, i, c);
+    }
+  }
+}
+void CSymmetricKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("Symmetric: base kernel not set.");
+  DIMENSIONMATCH(g.getRows()==1);
+  DIMENSIONMATCH(g.getCols()==nParams);
+  const CMatrix Xsym = _applyTransform(X);
+  const CMatrix X2sym = _applyTransform(X2);
+  CMatrix g1(1, nParams), g2(1, nParams), g3(1, nParams), g4(1, nParams);
+  baseKern->getGradParams(g1, X, X2, cvGrd, false);
+  baseKern->getGradParams(g2, X, X2sym, cvGrd, false);
+  baseKern->getGradParams(g3, Xsym, X2, cvGrd, false);
+  baseKern->getGradParams(g4, Xsym, X2sym, cvGrd, false);
+  for(unsigned int p=0; p<nParams; p++)
+    g.setVal(g1.getVal(p) + symmetrySign*g2.getVal(p) + symmetrySign*g3.getVal(p) + g4.getVal(p), p);
+  if(regularise)
+    addPriorGrad(g);
+}
+void CSymmetricKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  getGradParams(g, X, X, cvGrd, regularise);
+}
+double CSymmetricKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  CMatrix g(1, nParams);
+  getGradParams(g, X, X2, cvGrd, false);
+  return g.getVal(index);
+}
+double CSymmetricKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  return getGradParam(index, X, X, cvGrd);
+}
+void CSymmetricKern::writeParamsToStream(ostream& out) const
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("Symmetric: base kernel not set.");
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "symmetrySign", symmetrySign);
+  transform.toStream(out);
+  writeKernToStream(*baseKern, out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CSymmetricKern::readParamsFromStream(istream& in)
+{
+  const unsigned int d = readIntFromStream(in, "inputDim");
+  symmetrySign = readDoubleFromStream(in, "symmetrySign");
+  transform.resize(d, d);
+  transform.fromStream(in);
+  baseKern.reset(readKernFromStream(in));
+  setInputDim(d);
+  _syncFromBase();
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
+// ---------------------------------------------------------------------------
+// CIP-004A Phase 4b: GridRBF kernel (GPy grid_kerns.py).
+// K(x, x') = variance^(1 / originalDimensions) * exp(-0.5 * sum_q ((x_q - x'_q) / l_q)^2).
+// ---------------------------------------------------------------------------
+CGridRbfKern::CGridRbfKern() : CKern(), originalDimensions(1), ard(false), variance(1.0)
+{
+  _init();
+  setInputDim(1);
+}
+CGridRbfKern::CGridRbfKern(unsigned int inDim, unsigned int origDims, bool useARD)
+  : CKern(), originalDimensions(origDims), ard(useARD), variance(1.0)
+{
+  if(inDim<1)
+    throw ndlexceptions::Error("GridRBF requires inputDim >= 1.");
+  if(origDims<1)
+    throw ndlexceptions::Error("GridRBF requires originalDimensions >= 1.");
+  _init();
+  setInputDim(inDim);
+}
+CGridRbfKern::CGridRbfKern(const CGridRbfKern& kern)
+  : CKern(kern), originalDimensions(kern.originalDimensions), ard(kern.ard), variance(kern.variance)
+{
+  _init();
+  setInputDim(kern.getInputDim());
+  activeDims = kern.activeDims;
+  variance = kern.variance;
+  lengthscales = kern.lengthscales;
+}
+CGridRbfKern::~CGridRbfKern()
+{
+}
+void CGridRbfKern::_init()
+{
+  setType("gridrbf");
+  setName("GridRBF");
+  setStationary(true);
+}
+void CGridRbfKern::_initParams()
+{
+  if(getInputDim()<1)
+    throw ndlexceptions::Error("GridRBF requires inputDim >= 1.");
+  const unsigned int nl = _nLs();
+  nParams = 1 + nl;
+  paramNames.clear();
+  clearTransforms();
+  setParamName("variance", 0);
+  addTransform(CTransform::defaultPositive(), 0);
+  for(unsigned int i=0; i<nl; i++)
+  {
+    setParamName("lengthscale", 1 + i);
+    addTransform(CTransform::defaultPositive(), 1 + i);
+  }
+}
+void CGridRbfKern::setInitParam()
+{
+  _initParams();
+  variance = 1.0;
+  lengthscales.assign(_nLs(), 1.0);
+}
+void CGridRbfKern::setLengthscales(const vector<double>& newLs)
+{
+  if(newLs.size()!=_nLs())
+    throw ndlexceptions::Error("GridRBF lengthscales must have one entry per input dimension when ARD is on, otherwise one entry.");
+  lengthscales = newLs;
+}
+void CGridRbfKern::setParam(double val, unsigned int paramNo)
+{
+  BOUNDCHECK(paramNo<nParams);
+  if(paramNo==0)
+    variance = val;
+  else
+    lengthscales[paramNo-1] = val;
+}
+double CGridRbfKern::getParam(unsigned int paramNo) const
+{
+  BOUNDCHECK(paramNo<nParams);
+  return (paramNo==0) ? variance : lengthscales[paramNo-1];
+}
+double CGridRbfKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                    const CMatrix& X2, unsigned int index2) const
+{
+  requireActiveColumns(X1, activeDims, "GridRBF");
+  requireActiveColumns(X2, activeDims, "GridRBF");
+  double r2 = 0.0;
+  for(unsigned int q=0; q<getInputDim(); q++)
+  {
+    const double d = (X1.getVal(index1, activeDims[q]) - X2.getVal(index2, activeDims[q])) / _ls(q);
+    r2 += d*d;
+  }
+  return _amp() * std::exp(-0.5 * r2);
+}
+double CGridRbfKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  requireActiveColumns(X, activeDims, "GridRBF");
+  BOUNDCHECK(index<X.getRows());
+  return _amp();
+}
+void CGridRbfKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==X2.getRows());
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int j=0; j<X2.getRows(); j++)
+      K.setVal(computeElement(X, i, X2, j), i, j);
+}
+void CGridRbfKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  MATRIXPROPERTIES(K.isSquare());
+  compute(K, X, X);
+  K.setSymmetric(true);
+}
+void CGridRbfKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==1);
+  BOUNDCHECK(row<X2.getRows());
+  for(unsigned int i=0; i<X.getRows(); i++)
+    K.setVal(computeElement(X, i, X2, row), i, 0);
+}
+void CGridRbfKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  BOUNDCHECK(row<X.getRows());
+  DIMENSIONMATCH(gX.getRows()==X2.getRows());
+  DIMENSIONMATCH(gX.getCols()==X2.getCols());
+  requireActiveColumns(X, activeDims, "GridRBF");
+  requireActiveColumns(X2, activeDims, "GridRBF");
+  if(!addG)
+    for(unsigned int k=0; k<gX.getRows(); k++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, k, c);
+  for(unsigned int k=0; k<X2.getRows(); k++)
+  {
+    const double kval = computeElement(X, row, X2, k);
+    for(unsigned int q=0; q<getInputDim(); q++)
+    {
+      const double l = _ls(q);
+      const double diff = X.getVal(row, activeDims[q]) - X2.getVal(k, activeDims[q]);
+      gX.addVal(-kval * diff / (l * l), k, activeDims[q]);
+    }
+  }
+}
+void CGridRbfKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  if(!addG)
+    for(unsigned int i=0; i<gX.getRows(); i++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, i, c);
+}
+void CGridRbfKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows()==1);
+  DIMENSIONMATCH(g.getCols()==nParams);
+  DIMENSIONMATCH(cvGrd.getRows()==X.getRows());
+  DIMENSIONMATCH(cvGrd.getCols()==X2.getRows());
+  requireActiveColumns(X, activeDims, "GridRBF");
+  requireActiveColumns(X2, activeDims, "GridRBF");
+  vector<double> gv(nParams, 0.0);
+  const double invDvar = 1.0 / (static_cast<double>(originalDimensions) * variance);
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int j=0; j<X2.getRows(); j++)
+    {
+      const double c = cvGrd.getVal(i, j);
+      const double kval = computeElement(X, i, X2, j);
+      gv[0] += c * kval * invDvar;
+      for(unsigned int q=0; q<getInputDim(); q++)
+      {
+        const double l = _ls(q);
+        const double diff = X.getVal(i, activeDims[q]) - X2.getVal(j, activeDims[q]);
+        gv[1 + (ard ? q : 0)] += c * kval * (diff * diff) / (l * l * l);
+      }
+    }
+  for(unsigned int p=0; p<nParams; p++)
+    g.setVal(gv[p], p);
+  if(regularise)
+    addPriorGrad(g);
+}
+void CGridRbfKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  getGradParams(g, X, X, cvGrd, regularise);
+}
+double CGridRbfKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  CMatrix g(1, nParams);
+  getGradParams(g, X, X2, cvGrd, false);
+  return g.getVal(index);
+}
+double CGridRbfKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  return getGradParam(index, X, X, cvGrd);
+}
+void CGridRbfKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "originalDimensions", originalDimensions);
+  writeToStream(out, "ARD", ard ? 1u : 0u);
+  writeToStream(out, "numParams", getNumParams());
+  CMatrix par(1, getNumParams());
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CGridRbfKern::readParamsFromStream(istream& in)
+{
+  const unsigned int d = readIntFromStream(in, "inputDim");
+  originalDimensions = readIntFromStream(in, "originalDimensions");
+  if(originalDimensions<1)
+    throw ndlexceptions::StreamFormatError("originalDimensions", "GridRBF requires originalDimensions >= 1.");
+  ard = readIntFromStream(in, "ARD") != 0;
+  setInputDim(d);
+  unsigned int nPars = readIntFromStream(in, "numParams");
+  if(nPars!=getNumParams())
+    throw ndlexceptions::StreamFormatError("numParams", "Listed number of parameters does not match computed number of parameters.");
+  CMatrix par(1, nPars);
+  par.fromStream(in);
+  setParams(par);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
+// ---------------------------------------------------------------------------
+// CIP-004A Phase 4c: SplitKern (GPy splitKern.py).
+// Same branch: k(x_base, x'_base). Cross branch: k(x_base, Xp) * k(Xp, x'_base) / k(Xp, Xp).
+// ---------------------------------------------------------------------------
+CSplitKern::CSplitKern() : CKern(), baseKern(), Xp(), indexDim(-1)
+{
+  _init();
+}
+CSplitKern::CSplitKern(const CKern& base, const CMatrix& splitPoint, int idxDim)
+  : CSplitKern(std::unique_ptr<CKern>(base.clone()), splitPoint, idxDim)
+{
+}
+CSplitKern::CSplitKern(std::unique_ptr<CKern> base, const CMatrix& splitPoint, int idxDim)
+  : CKern(), baseKern(std::move(base)), Xp(splitPoint), indexDim(idxDim)
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("SplitKern requires a non-null base kernel.");
+  if(Xp.getRows()!=1 || Xp.getCols()!=baseKern->getInputDim())
+    throw ndlexceptions::Error("SplitKern requires Xp to have shape (1, base.inputDim).");
+  _init();
+  setInputDim(baseKern->getInputDim() + 1);
+  _syncFromBase();
+}
+CSplitKern::CSplitKern(const CSplitKern& kern)
+  : CKern(kern),
+    baseKern(kern.baseKern ? std::unique_ptr<CKern>(kern.baseKern->clone()) : nullptr),
+    Xp(kern.Xp),
+    indexDim(kern.indexDim)
+{
+  _init();
+  if(baseKern)
+  {
+    setInputDim(baseKern->getInputDim() + 1);
+    _syncFromBase();
+  }
+  activeDims = kern.activeDims;
+}
+CSplitKern& CSplitKern::operator=(const CSplitKern& kern)
+{
+  if(this == &kern)
+    return *this;
+  baseKern.reset(kern.baseKern ? kern.baseKern->clone() : nullptr);
+  Xp = kern.Xp;
+  indexDim = kern.indexDim;
+  _init();
+  if(baseKern)
+  {
+    setInputDim(baseKern->getInputDim() + 1);
+    _syncFromBase();
+  }
+  activeDims = kern.activeDims;
+  return *this;
+}
+CSplitKern::~CSplitKern()
+{
+}
+void CSplitKern::_init()
+{
+  setType("split");
+  setName("SplitKern");
+  setStationary(false);
+}
+void CSplitKern::_syncFromBase()
+{
+  if(!baseKern)
+    return;
+  nParams = baseKern->getNumParams();
+  paramNames.clear();
+  clearTransforms();
+  for(unsigned int i=0; i<nParams; i++)
+    setParamName(baseKern->getParamName(i), i);
+  for(size_t i=0; i<baseKern->getNumTransforms(); i++)
+    addTransform(baseKern->getTransform(i)->clone(), baseKern->getTransformIndex(i));
+}
+void CSplitKern::setInitParam()
+{
+  if(baseKern)
+    _syncFromBase();
+}
+double CSplitKern::getVariance() const
+{
+  return baseKern ? baseKern->getVariance() : 0.0;
+}
+void CSplitKern::setVariance(double val)
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("SplitKern: base kernel not set.");
+  baseKern->setVariance(val);
+}
+void CSplitKern::setParam(double val, unsigned int paramNo)
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("SplitKern: base kernel not set.");
+  BOUNDCHECK(paramNo<nParams);
+  baseKern->setParam(val, paramNo);
+}
+double CSplitKern::getParam(unsigned int paramNo) const
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("SplitKern: base kernel not set.");
+  BOUNDCHECK(paramNo<nParams);
+  return baseKern->getParam(paramNo);
+}
+unsigned int CSplitKern::_resolveCol(const CMatrix& X) const
+{
+  const int ncols = static_cast<int>(X.getCols());
+  const int col = (indexDim < 0) ? (ncols + indexDim) : indexDim;
+  if(col < 0 || col >= ncols)
+    throw ndlexceptions::Error("SplitKern: index_dim out of range for input matrix.");
+  if(static_cast<unsigned int>(ncols - 1) != baseKern->getInputDim())
+    throw ndlexceptions::Error("SplitKern: input columns minus index_dim must match base kernel inputDim.");
+  return static_cast<unsigned int>(col);
+}
+CMatrix CSplitKern::_stripIndex(const CMatrix& X, unsigned int col) const
+{
+  const unsigned int n = X.getRows(), d = X.getCols() - 1;
+  CMatrix Xb(n, d);
+  for(unsigned int i=0; i<n; i++)
+  {
+    unsigned int dst = 0;
+    for(unsigned int c=0; c<X.getCols(); c++)
+      if(c != col)
+        Xb.setVal(X.getVal(i, c), i, dst++);
+  }
+  return Xb;
+}
+double CSplitKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                  const CMatrix& X2, unsigned int index2) const
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("SplitKern: base kernel not set.");
+  const unsigned int col1 = _resolveCol(X1), col2 = _resolveCol(X2);
+  const long b1 = std::lround(X1.getVal(index1, col1));
+  const long b2 = std::lround(X2.getVal(index2, col2));
+  const unsigned int d = baseKern->getInputDim();
+  CMatrix r1(1, d), r2(1, d);
+  unsigned int dst = 0;
+  for(unsigned int c=0; c<X1.getCols(); c++)
+    if(c != col1) r1.setVal(X1.getVal(index1, c), 0, dst++);
+  dst = 0;
+  for(unsigned int c=0; c<X2.getCols(); c++)
+    if(c != col2) r2.setVal(X2.getVal(index2, c), 0, dst++);
+  if(b1 == b2)
+    return baseKern->computeElement(r1, 0, r2, 0);
+  const double k1 = baseKern->computeElement(r1, 0, Xp, 0);
+  const double k2 = baseKern->computeElement(Xp, 0, r2, 0);
+  const double k3 = baseKern->computeElement(Xp, 0, Xp, 0);
+  return (k1 * k2) / k3;
+}
+double CSplitKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("SplitKern: base kernel not set.");
+  const unsigned int col = _resolveCol(X);
+  const unsigned int d = baseKern->getInputDim();
+  CMatrix r(1, d);
+  unsigned int dst = 0;
+  for(unsigned int c=0; c<X.getCols(); c++)
+    if(c != col) r.setVal(X.getVal(index, c), 0, dst++);
+  return baseKern->diagComputeElement(r, 0);
+}
+void CSplitKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("SplitKern: base kernel not set.");
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==X2.getRows());
+  const unsigned int col1 = _resolveCol(X), col2 = _resolveCol(X2);
+  const CMatrix Xb = _stripIndex(X, col1), X2b = _stripIndex(X2, col2);
+  const unsigned int n = X.getRows(), m = X2.getRows();
+  CMatrix Ksame(n, m), k1(n, 1), k2(1, m), k3(1, 1);
+  baseKern->compute(Ksame, Xb, X2b);
+  baseKern->compute(k1, Xb, Xp);
+  baseKern->compute(k2, Xp, X2b);
+  baseKern->compute(k3, Xp, Xp);
+  const double invk3 = 1.0 / k3.getVal(0, 0);
+  for(unsigned int i=0; i<n; i++)
+  {
+    const long b1 = std::lround(X.getVal(i, col1));
+    for(unsigned int j=0; j<m; j++)
+    {
+      const long b2 = std::lround(X2.getVal(j, col2));
+      K.setVal((b1 == b2) ? Ksame.getVal(i, j) : (k1.getVal(i, 0) * k2.getVal(0, j) * invk3), i, j);
+    }
+  }
+}
+void CSplitKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  MATRIXPROPERTIES(K.isSquare());
+  compute(K, X, X);
+  K.setSymmetric(true);
+}
+void CSplitKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==1);
+  BOUNDCHECK(row<X2.getRows());
+  for(unsigned int i=0; i<X.getRows(); i++)
+    K.setVal(computeElement(X, i, X2, row), i, 0);
+}
+void CSplitKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("SplitKern: base kernel not set.");
+  BOUNDCHECK(row<X.getRows());
+  DIMENSIONMATCH(gX.getRows()==X2.getRows());
+  DIMENSIONMATCH(gX.getCols()==X2.getCols());
+  const unsigned int col1 = _resolveCol(X), col2 = _resolveCol(X2);
+  const CMatrix Xb = _stripIndex(X, col1), X2b = _stripIndex(X2, col2);
+  const unsigned int m = X2.getRows(), d = baseKern->getInputDim();
+  CMatrix gSame(m, d), gXp(1, d), k2(1, m), k3(1, 1);
+  baseKern->getGradX(gSame, Xb, row, X2b, false);
+  baseKern->getGradX(gXp, Xb, row, Xp, false);
+  baseKern->compute(k2, Xp, X2b);
+  baseKern->compute(k3, Xp, Xp);
+  const double invk3 = 1.0 / k3.getVal(0, 0);
+  const long b1 = std::lround(X.getVal(row, col1));
+  if(!addG)
+    for(unsigned int j=0; j<m; j++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, j, c);
+  for(unsigned int j=0; j<m; j++)
+  {
+    const long b2 = std::lround(X2.getVal(j, col2));
+    unsigned int src = 0;
+    for(unsigned int c=0; c<gX.getCols(); c++)
+    {
+      if(c == col1) continue;
+      const double v = (b1 == b2) ? gSame.getVal(j, src) : (gXp.getVal(0, src) * k2.getVal(0, j) * invk3);
+      gX.addVal(v, j, c);
+      src++;
+    }
+  }
+}
+void CSplitKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("SplitKern: base kernel not set.");
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  const unsigned int col = _resolveCol(X);
+  const CMatrix Xb = _stripIndex(X, col);
+  CMatrix gd(X.getRows(), baseKern->getInputDim());
+  baseKern->getDiagGradX(gd, Xb, false);
+  if(!addG)
+    for(unsigned int i=0; i<X.getRows(); i++)
+      for(unsigned int c=0; c<X.getCols(); c++)
+        gX.setVal(0.0, i, c);
+  for(unsigned int i=0; i<X.getRows(); i++)
+  {
+    unsigned int src = 0;
+    for(unsigned int c=0; c<X.getCols(); c++)
+    {
+      if(c == col) continue;
+      gX.addVal(gd.getVal(i, src++), i, c);
+    }
+  }
+}
+void CSplitKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("SplitKern: base kernel not set.");
+  DIMENSIONMATCH(g.getRows()==1);
+  DIMENSIONMATCH(g.getCols()==nParams);
+  const unsigned int col1 = _resolveCol(X), col2 = _resolveCol(X2);
+  const CMatrix Xb = _stripIndex(X, col1), X2b = _stripIndex(X2, col2);
+  const unsigned int n = X.getRows(), m = X2.getRows();
+  CMatrix cvSame(n, m), cvCross(n, m);
+  bool hasCross = false;
+  for(unsigned int i=0; i<n; i++)
+  {
+    const long b1 = std::lround(X.getVal(i, col1));
+    for(unsigned int j=0; j<m; j++)
+    {
+      const long b2 = std::lround(X2.getVal(j, col2));
+      if(b1 == b2)
+      {
+        cvSame.setVal(cvGrd.getVal(i, j), i, j);
+        cvCross.setVal(0.0, i, j);
+      }
+      else
+      {
+        cvSame.setVal(0.0, i, j);
+        cvCross.setVal(cvGrd.getVal(i, j), i, j);
+        hasCross = true;
+      }
+    }
+  }
+  CMatrix gTot(1, nParams);
+  baseKern->getGradParams(gTot, Xb, X2b, cvSame, false);
+  if(hasCross)
+  {
+    CMatrix k1(n, 1), k2(1, m), k3(1, 1);
+    baseKern->compute(k1, Xb, Xp);
+    baseKern->compute(k2, Xp, X2b);
+    baseKern->compute(k3, Xp, Xp);
+    const double k3v = k3.getVal(0, 0), invk3 = 1.0 / k3v, invk3sq = invk3 * invk3;
+    CMatrix dL_dk1(n, 1), dL_dk2(1, m), dL_dk3(1, 1);
+    double s3 = 0.0;
+    for(unsigned int i=0; i<n; i++)
+    {
+      double s1 = 0.0;
+      for(unsigned int j=0; j<m; j++)
+      {
+        const double c = cvCross.getVal(i, j);
+        if(c == 0.0) continue;
+        s1 += c * k2.getVal(0, j) * invk3;
+        s3 -= c * k1.getVal(i, 0) * k2.getVal(0, j) * invk3sq;
+      }
+      dL_dk1.setVal(s1, i, 0);
+    }
+    for(unsigned int j=0; j<m; j++)
+    {
+      double s2 = 0.0;
+      for(unsigned int i=0; i<n; i++)
+      {
+        const double c = cvCross.getVal(i, j);
+        if(c != 0.0)
+          s2 += c * k1.getVal(i, 0) * invk3;
+      }
+      dL_dk2.setVal(s2, 0, j);
+    }
+    dL_dk3.setVal(s3, 0, 0);
+    CMatrix g1(1, nParams), g2(1, nParams), g3(1, nParams);
+    baseKern->getGradParams(g1, Xb, Xp, dL_dk1, false);
+    baseKern->getGradParams(g2, Xp, X2b, dL_dk2, false);
+    baseKern->getGradParams(g3, Xp, Xp, dL_dk3, false);
+    for(unsigned int p=0; p<nParams; p++)
+      gTot.addVal(g1.getVal(p) + g2.getVal(p) + g3.getVal(p), p);
+  }
+  for(unsigned int p=0; p<nParams; p++)
+    g.setVal(gTot.getVal(p), p);
+  if(regularise)
+    addPriorGrad(g);
+}
+void CSplitKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  getGradParams(g, X, X, cvGrd, regularise);
+}
+double CSplitKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  CMatrix g(1, nParams);
+  getGradParams(g, X, X2, cvGrd, false);
+  return g.getVal(index);
+}
+double CSplitKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  return getGradParam(index, X, X, cvGrd);
+}
+void CSplitKern::writeParamsToStream(ostream& out) const
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("SplitKern: base kernel not set.");
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "indexDim", indexDim);
+  writeToStream(out, "xpCols", Xp.getCols());
+  Xp.toStream(out);
+  writeKernToStream(*baseKern, out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CSplitKern::readParamsFromStream(istream& in)
+{
+  const unsigned int d = readIntFromStream(in, "inputDim");
+  indexDim = readIntFromStream(in, "indexDim");
+  const unsigned int xpCols = readIntFromStream(in, "xpCols");
+  Xp.resize(1, xpCols);
+  Xp.fromStream(in);
+  baseKern.reset(readKernFromStream(in));
+  setInputDim(d);
+  _syncFromBase();
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
+// ---------------------------------------------------------------------------
+// CIP-004A Phase 4d: DEtime / DiffGenomeKern (GPy splitKern.py).
+// Wraps CSplitKern and ties the first idxP points of branch 1 to the first idxP points of branch 0.
+// ---------------------------------------------------------------------------
+CDeTimeKern::CDeTimeKern() : CKern(), splitKern(), idxP(0)
+{
+  _init();
+}
+CDeTimeKern::CDeTimeKern(const CKern& base, unsigned int idx_p, const CMatrix& splitPoint, int idxDim)
+  : CKern(), splitKern(base, splitPoint, idxDim), idxP(idx_p)
+{
+  _init();
+  setInputDim(splitKern.getInputDim());
+  _syncFromSplit();
+}
+CDeTimeKern::CDeTimeKern(std::unique_ptr<CKern> base, unsigned int idx_p, const CMatrix& splitPoint, int idxDim)
+  : CKern(), splitKern(std::move(base), splitPoint, idxDim), idxP(idx_p)
+{
+  _init();
+  setInputDim(splitKern.getInputDim());
+  _syncFromSplit();
+}
+CDeTimeKern::CDeTimeKern(const CDeTimeKern& kern)
+  : CKern(kern), splitKern(kern.splitKern), idxP(kern.idxP)
+{
+  _init();
+  if(splitKern.getBaseKern())
+  {
+    setInputDim(splitKern.getInputDim());
+    _syncFromSplit();
+  }
+  activeDims = kern.activeDims;
+}
+CDeTimeKern::~CDeTimeKern()
+{
+}
+void CDeTimeKern::_init()
+{
+  setType("detime");
+  setName("DEtime");
+  setStationary(false);
+}
+void CDeTimeKern::_syncFromSplit()
+{
+  nParams = splitKern.getNumParams();
+  paramNames.clear();
+  clearTransforms();
+  for(unsigned int i=0; i<nParams; i++)
+    setParamName(splitKern.getParamName(i), i);
+  for(size_t i=0; i<splitKern.getNumTransforms(); i++)
+    addTransform(splitKern.getTransform(i)->clone(), splitKern.getTransformIndex(i));
+}
+void CDeTimeKern::setInitParam()
+{
+  if(splitKern.getBaseKern())
+    _syncFromSplit();
+}
+void CDeTimeKern::setParam(double val, unsigned int paramNo)
+{
+  BOUNDCHECK(paramNo<nParams);
+  splitKern.setParam(val, paramNo);
+}
+double CDeTimeKern::getParam(unsigned int paramNo) const
+{
+  BOUNDCHECK(paramNo<nParams);
+  return splitKern.getParam(paramNo);
+}
+bool CDeTimeKern::_findBranch1Start(const CMatrix& X, unsigned int& idxStart) const
+{
+  if(idxP == 0 || idxP > X.getRows() / 2)
+    return false;
+  const int ncols = static_cast<int>(X.getCols());
+  const int col = (splitKern.getIndexDim() < 0) ? (ncols + splitKern.getIndexDim()) : splitKern.getIndexDim();
+  if(col < 0 || col >= ncols)
+    throw ndlexceptions::Error("DEtime: index_dim out of range.");
+  for(unsigned int i=0; i<X.getRows(); i++)
+  {
+    if(std::lround(X.getVal(i, static_cast<unsigned int>(col))) == 1)
+    {
+      idxStart = i;
+      return (idxStart + idxP <= X.getRows());
+    }
+  }
+  return false;
+}
+CMatrix CDeTimeKern::_sliceRows(const CMatrix& X, unsigned int r0, unsigned int r1)
+{
+  CMatrix out(r1 - r0, X.getCols());
+  for(unsigned int i=r0; i<r1; i++)
+    for(unsigned int c=0; c<X.getCols(); c++)
+      out.setVal(X.getVal(i, c), i - r0, c);
+  return out;
+}
+CMatrix CDeTimeKern::_sliceSub(const CMatrix& M, unsigned int r0, unsigned int r1, unsigned int c0, unsigned int c1)
+{
+  CMatrix out(r1 - r0, c1 - c0);
+  for(unsigned int i=r0; i<r1; i++)
+    for(unsigned int j=c0; j<c1; j++)
+      out.setVal(M.getVal(i, j), i - r0, j - c0);
+  return out;
+}
+double CDeTimeKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                   const CMatrix& X2, unsigned int index2) const
+{
+  return splitKern.computeElement(X1, index1, X2, index2);
+}
+double CDeTimeKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  unsigned int idxStart = 0;
+  if(_findBranch1Start(X, idxStart) && index >= idxStart && index < idxStart + idxP)
+    return splitKern.diagComputeElement(X, index - idxStart);
+  return splitKern.diagComputeElement(X, index);
+}
+void CDeTimeKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  MATRIXPROPERTIES(K.isSquare());
+  splitKern.compute(K, X);
+  unsigned int idxStart = 0;
+  if(_findBranch1Start(X, idxStart))
+  {
+    const unsigned int idxEnd = idxStart + idxP;
+    CMatrix Kc = _sliceSub(K, idxStart, idxEnd, idxStart, idxEnd);
+    for(unsigned int i=0; i<idxP; i++)
+      for(unsigned int j=0; j<X.getRows(); j++)
+        K.setVal(K.getVal(i, j), idxStart + i, j);
+    for(unsigned int i=0; i<X.getRows(); i++)
+      for(unsigned int j=0; j<idxP; j++)
+        K.setVal(K.getVal(i, j), i, idxStart + j);
+    for(unsigned int i=0; i<idxP; i++)
+      for(unsigned int j=0; j<idxP; j++)
+        K.setVal(Kc.getVal(i, j), idxStart + i, idxStart + j);
+  }
+  K.setSymmetric(true);
+}
+void CDeTimeKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  splitKern.compute(K, X, X2);
+}
+void CDeTimeKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  splitKern.compute(K, X, X2, row);
+}
+void CDeTimeKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  splitKern.getGradX(gX, X, row, X2, addG);
+}
+void CDeTimeKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  splitKern.getDiagGradX(gX, X, addG);
+}
+void CDeTimeKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows()==1);
+  DIMENSIONMATCH(g.getCols()==nParams);
+  unsigned int idxStart = 0;
+  if(!_findBranch1Start(X, idxStart))
+  {
+    splitKern.getGradParams(g, X, cvGrd, regularise);
+    return;
+  }
+  const unsigned int idxEnd = idxStart + idxP;
+  const unsigned int n = X.getRows();
+  const CMatrix X0 = _sliceRows(X, 0, idxP);
+  const CMatrix X1 = _sliceRows(X, idxStart, idxEnd);
+  const CMatrix dL_row = _sliceSub(cvGrd, idxStart, idxEnd, 0, n);
+  const CMatrix dL_col = _sliceSub(cvGrd, 0, n, idxStart, idxEnd);
+  const CMatrix dL_blk = _sliceSub(cvGrd, idxStart, idxEnd, idxStart, idxEnd);
+
+  CMatrix gp1(1, nParams), gp2(1, nParams), gp3(1, nParams), gp4(1, nParams);
+  CMatrix gn1(1, nParams), gn2(1, nParams), gn3(1, nParams), gBase(1, nParams);
+  splitKern.getGradParams(gp1, X0, X, dL_row, false);
+  splitKern.getGradParams(gp2, X, X0, dL_col, false);
+  splitKern.getGradParams(gp3, X0, X1, dL_blk, false);
+  splitKern.getGradParams(gp4, X1, X0, dL_blk, false);
+  splitKern.getGradParams(gn1, X1, X, dL_row, false);
+  splitKern.getGradParams(gn2, X, X1, dL_col, false);
+  splitKern.getGradParams(gn3, X1, X1, dL_blk, false);
+  splitKern.getGradParams(gBase, X, cvGrd, false);
+  for(unsigned int p=0; p<nParams; p++)
+    g.setVal(gBase.getVal(p) + gp1.getVal(p) + gp2.getVal(p) - gp3.getVal(p) - gp4.getVal(p)
+             - gn1.getVal(p) - gn2.getVal(p) + 2.0 * gn3.getVal(p), p);
+  if(regularise)
+    addPriorGrad(g);
+}
+void CDeTimeKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  if(&X == &X2 || (X.dimensionsMatch(X2) && X.equals(X2)))
+  {
+    getGradParams(g, X, cvGrd, regularise);
+    return;
+  }
+  splitKern.getGradParams(g, X, X2, cvGrd, regularise);
+}
+double CDeTimeKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  CMatrix g(1, nParams);
+  getGradParams(g, X, X2, cvGrd, false);
+  return g.getVal(index);
+}
+double CDeTimeKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  CMatrix g(1, nParams);
+  getGradParams(g, X, cvGrd, false);
+  return g.getVal(index);
+}
+void CDeTimeKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "idxP", idxP);
+  writeKernToStream(splitKern, out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CDeTimeKern::readParamsFromStream(istream& in)
+{
+  const unsigned int d = readIntFromStream(in, "inputDim");
+  idxP = readIntFromStream(in, "idxP");
+  unique_ptr<CKern> sk(readKernFromStream(in));
+  CSplitKern* sp = dynamic_cast<CSplitKern*>(sk.get());
+  if(!sp)
+    throw ndlexceptions::StreamFormatError("type", "DEtime expected a SplitKern in stream.");
+  splitKern = CSplitKern(*sp);
+  setInputDim(d);
+  _syncFromSplit();
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
+// ---------------------------------------------------------------------------
+// CIP-004A Phase 5a: Integral kernels (GPy integral.py, integral_limits.py,
+// multidimensional_integral_limits.py).
+// ---------------------------------------------------------------------------
+namespace {
+const double SQRT_PI = 1.7724538509055159;
+
+inline double integral_g(double z)
+{
+  return z * SQRT_PI * std::erf(z) + std::exp(-z * z);
+}
+inline double integral_h(double z)
+{
+  return 0.5 * z * SQRT_PI * std::erf(z) + std::exp(-z * z);
+}
+inline double integral_kxx_1d(double t, double tp, double l)
+{
+  return 0.5 * l * l * (integral_g(t / l) - integral_g((t - tp) / l) + integral_g(tp / l) - 1.0);
+}
+inline double integral_dkdl_1d(double t, double tp, double l)
+{
+  return l * (integral_h(t / l) - integral_h((t - tp) / l) + integral_h(tp / l) - 1.0);
+}
+inline double integral_kxf_1d(double t, double tp, double l)
+{
+  return 0.5 * SQRT_PI * l * (std::erf((t - tp) / l) + std::erf(tp / l));
+}
+inline double integral_kxx_lim(double t, double tp, double s, double sp, double l)
+{
+  return 0.5 * l * l * (integral_g((t - sp) / l) + integral_g((tp - s) / l)
+                        - integral_g((t - tp) / l) - integral_g((s - sp) / l));
+}
+inline double integral_dkdl_lim(double t, double tp, double s, double sp, double l)
+{
+  return l * (integral_h((t - sp) / l) - integral_h((t - tp) / l)
+              + integral_h((tp - s) / l) - integral_h((s - sp) / l));
+}
+inline double integral_kxf_lim(double t, double tp, double s, double l)
+{
+  return 0.5 * SQRT_PI * l * (std::erf((t - tp) / l) + std::erf((tp - s) / l));
+}
+}
+
+// --- CIntegralKern ---
+CIntegralKern::CIntegralKern() : CKern(), variance(1.0), lengthscale(1.0)
+{
+  _init();
+  setInputDim(1);
+}
+CIntegralKern::CIntegralKern(unsigned int inDim) : CKern(), variance(1.0), lengthscale(1.0)
+{
+  if(inDim<1)
+    throw ndlexceptions::Error("Integral requires inputDim >= 1.");
+  _init();
+  setInputDim(inDim);
+}
+CIntegralKern::CIntegralKern(const CIntegralKern& kern)
+  : CKern(kern), variance(kern.variance), lengthscale(kern.lengthscale)
+{
+  _init();
+  setInputDim(kern.getInputDim());
+  activeDims = kern.activeDims;
+  variance = kern.variance;
+  lengthscale = kern.lengthscale;
+}
+CIntegralKern::~CIntegralKern() {}
+void CIntegralKern::_init()
+{
+  setType("integral");
+  setName("Integral");
+  setStationary(false);
+}
+void CIntegralKern::setInitParam()
+{
+  nParams = 2;
+  paramNames.clear();
+  clearTransforms();
+  setParamName("variances", 0);
+  addTransform(CTransform::defaultPositive(), 0);
+  setParamName("lengthscale", 1);
+  addTransform(CTransform::defaultPositive(), 1);
+  variance = 1.0;
+  lengthscale = 1.0;
+}
+void CIntegralKern::setParam(double val, unsigned int paramNo)
+{
+  BOUNDCHECK(paramNo<nParams);
+  if(paramNo==0) variance = val;
+  else lengthscale = val;
+}
+double CIntegralKern::getParam(unsigned int paramNo) const
+{
+  BOUNDCHECK(paramNo<nParams);
+  return (paramNo==0) ? variance : lengthscale;
+}
+double CIntegralKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                     const CMatrix& X2, unsigned int index2) const
+{
+  requireActiveColumns(X1, activeDims, "Integral");
+  requireActiveColumns(X2, activeDims, "Integral");
+  return variance * integral_kxf_1d(X1.getVal(index1, activeDims[0]), X2.getVal(index2, activeDims[0]), lengthscale);
+}
+double CIntegralKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  requireActiveColumns(X, activeDims, "Integral");
+  BOUNDCHECK(index<X.getRows());
+  return variance;
+}
+void CIntegralKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  MATRIXPROPERTIES(K.isSquare());
+  requireActiveColumns(X, activeDims, "Integral");
+  const unsigned int c0 = activeDims[0];
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int j=0; j<X.getRows(); j++)
+      K.setVal(variance * integral_kxx_1d(X.getVal(i, c0), X.getVal(j, c0), lengthscale), i, j);
+  K.setSymmetric(true);
+}
+void CIntegralKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==X2.getRows());
+  requireActiveColumns(X, activeDims, "Integral");
+  requireActiveColumns(X2, activeDims, "Integral");
+  const unsigned int c0 = activeDims[0];
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int j=0; j<X2.getRows(); j++)
+      K.setVal(variance * integral_kxf_1d(X.getVal(i, c0), X2.getVal(j, c0), lengthscale), i, j);
+}
+void CIntegralKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==1);
+  BOUNDCHECK(row<X2.getRows());
+  for(unsigned int i=0; i<X.getRows(); i++)
+    K.setVal(computeElement(X, i, X2, row), i, 0);
+}
+void CIntegralKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  BOUNDCHECK(row<X.getRows());
+  DIMENSIONMATCH(gX.getRows()==X2.getRows());
+  DIMENSIONMATCH(gX.getCols()==X2.getCols());
+  requireActiveColumns(X, activeDims, "Integral");
+  requireActiveColumns(X2, activeDims, "Integral");
+  if(!addG)
+    for(unsigned int k=0; k<gX.getRows(); k++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, k, c);
+  const unsigned int c0 = activeDims[0];
+  const double t = X.getVal(row, c0);
+  for(unsigned int k=0; k<X2.getRows(); k++)
+  {
+    const double z = (t - X2.getVal(k, c0)) / lengthscale;
+    gX.addVal(variance * std::exp(-z * z), k, c0);
+  }
+}
+void CIntegralKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  if(!addG)
+    for(unsigned int i=0; i<gX.getRows(); i++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, i, c);
+}
+void CIntegralKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows()==1);
+  DIMENSIONMATCH(g.getCols()==nParams);
+  DIMENSIONMATCH(cvGrd.getRows()==X.getRows());
+  DIMENSIONMATCH(cvGrd.getCols()==X.getRows());
+  requireActiveColumns(X, activeDims, "Integral");
+  const unsigned int c0 = activeDims[0];
+  double gv = 0.0, gl = 0.0;
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int j=0; j<X.getRows(); j++)
+    {
+      const double c = cvGrd.getVal(i, j);
+      const double t = X.getVal(i, c0), tp = X.getVal(j, c0);
+      gv += c * integral_kxx_1d(t, tp, lengthscale);
+      gl += c * variance * integral_dkdl_1d(t, tp, lengthscale);
+    }
+  g.setVal(gv, 0);
+  g.setVal(gl, 1);
+  if(regularise)
+    addPriorGrad(g);
+}
+void CIntegralKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  if(&X == &X2 || (X.dimensionsMatch(X2) && X.equals(X2)))
+  {
+    getGradParams(g, X, cvGrd, regularise);
+    return;
+  }
+  throw ndlexceptions::NotImplementedError("Integral: parameter gradients for cross-covariance K_xf are not implemented.");
+}
+double CIntegralKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  CMatrix g(1, nParams);
+  getGradParams(g, X, X2, cvGrd, false);
+  return g.getVal(index);
+}
+double CIntegralKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  CMatrix g(1, nParams);
+  getGradParams(g, X, cvGrd, false);
+  return g.getVal(index);
+}
+void CIntegralKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "numParams", getNumParams());
+  CMatrix par(1, getNumParams());
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CIntegralKern::readParamsFromStream(istream& in)
+{
+  const unsigned int d = readIntFromStream(in, "inputDim");
+  setInputDim(d);
+  unsigned int nPars = readIntFromStream(in, "numParams");
+  if(nPars!=getNumParams())
+    throw ndlexceptions::StreamFormatError("numParams", "Listed number of parameters does not match computed number of parameters.");
+  CMatrix par(1, nPars);
+  par.fromStream(in);
+  setParams(par);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
+// --- CIntegralLimitsKern ---
+CIntegralLimitsKern::CIntegralLimitsKern() : CKern(), variance(1.0), lengthscale(1.0)
+{
+  _init();
+  setInputDim(2);
+}
+CIntegralLimitsKern::CIntegralLimitsKern(unsigned int inDim) : CKern(), variance(1.0), lengthscale(1.0)
+{
+  if(inDim<2)
+    throw ndlexceptions::Error("Integral_Limits requires inputDim >= 2.");
+  _init();
+  setInputDim(inDim);
+}
+CIntegralLimitsKern::CIntegralLimitsKern(const CIntegralLimitsKern& kern)
+  : CKern(kern), variance(kern.variance), lengthscale(kern.lengthscale)
+{
+  _init();
+  setInputDim(kern.getInputDim());
+  activeDims = kern.activeDims;
+  variance = kern.variance;
+  lengthscale = kern.lengthscale;
+}
+CIntegralLimitsKern::~CIntegralLimitsKern() {}
+void CIntegralLimitsKern::_init()
+{
+  setType("integrallimits");
+  setName("Integral_Limits");
+  setStationary(false);
+}
+void CIntegralLimitsKern::setInitParam()
+{
+  nParams = 2;
+  paramNames.clear();
+  clearTransforms();
+  setParamName("variances", 0);
+  addTransform(CTransform::defaultPositive(), 0);
+  setParamName("lengthscale", 1);
+  addTransform(CTransform::defaultPositive(), 1);
+  variance = 1.0;
+  lengthscale = 1.0;
+}
+void CIntegralLimitsKern::setParam(double val, unsigned int paramNo)
+{
+  BOUNDCHECK(paramNo<nParams);
+  if(paramNo==0) variance = val;
+  else lengthscale = val;
+}
+double CIntegralLimitsKern::getParam(unsigned int paramNo) const
+{
+  BOUNDCHECK(paramNo<nParams);
+  return (paramNo==0) ? variance : lengthscale;
+}
+double CIntegralLimitsKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                           const CMatrix& X2, unsigned int index2) const
+{
+  requireActiveColumns(X1, activeDims, "Integral_Limits");
+  requireActiveColumns(X2, activeDims, "Integral_Limits");
+  return variance * integral_kxf_lim(X1.getVal(index1, activeDims[0]), X2.getVal(index2, activeDims[0]),
+                                     X1.getVal(index1, activeDims[1]), lengthscale);
+}
+double CIntegralLimitsKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  requireActiveColumns(X, activeDims, "Integral_Limits");
+  BOUNDCHECK(index<X.getRows());
+  return variance;
+}
+void CIntegralLimitsKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  MATRIXPROPERTIES(K.isSquare());
+  requireActiveColumns(X, activeDims, "Integral_Limits");
+  const unsigned int c0 = activeDims[0], c1 = activeDims[1];
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int j=0; j<X.getRows(); j++)
+      K.setVal(variance * integral_kxx_lim(X.getVal(i, c0), X.getVal(j, c0), X.getVal(i, c1), X.getVal(j, c1), lengthscale), i, j);
+  K.setSymmetric(true);
+}
+void CIntegralLimitsKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==X2.getRows());
+  requireActiveColumns(X, activeDims, "Integral_Limits");
+  requireActiveColumns(X2, activeDims, "Integral_Limits");
+  const unsigned int c0 = activeDims[0], c1 = activeDims[1];
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int j=0; j<X2.getRows(); j++)
+      K.setVal(variance * integral_kxf_lim(X.getVal(i, c0), X2.getVal(j, c0), X.getVal(i, c1), lengthscale), i, j);
+}
+void CIntegralLimitsKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==1);
+  BOUNDCHECK(row<X2.getRows());
+  for(unsigned int i=0; i<X.getRows(); i++)
+    K.setVal(computeElement(X, i, X2, row), i, 0);
+}
+void CIntegralLimitsKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  BOUNDCHECK(row<X.getRows());
+  DIMENSIONMATCH(gX.getRows()==X2.getRows());
+  DIMENSIONMATCH(gX.getCols()==X2.getCols());
+  requireActiveColumns(X, activeDims, "Integral_Limits");
+  requireActiveColumns(X2, activeDims, "Integral_Limits");
+  if(!addG)
+    for(unsigned int k=0; k<gX.getRows(); k++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, k, c);
+  const unsigned int c0 = activeDims[0], c1 = activeDims[1];
+  const double t = X.getVal(row, c0), s = X.getVal(row, c1);
+  for(unsigned int k=0; k<X2.getRows(); k++)
+  {
+    const double tp = X2.getVal(k, c0);
+    const double zt = (t - tp) / lengthscale, zs = (tp - s) / lengthscale;
+    gX.addVal(variance * std::exp(-zt * zt), k, c0);
+    gX.addVal(-variance * std::exp(-zs * zs), k, c1);
+  }
+}
+void CIntegralLimitsKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  if(!addG)
+    for(unsigned int i=0; i<gX.getRows(); i++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, i, c);
+}
+void CIntegralLimitsKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows()==1);
+  DIMENSIONMATCH(g.getCols()==nParams);
+  DIMENSIONMATCH(cvGrd.getRows()==X.getRows());
+  DIMENSIONMATCH(cvGrd.getCols()==X.getRows());
+  requireActiveColumns(X, activeDims, "Integral_Limits");
+  const unsigned int c0 = activeDims[0], c1 = activeDims[1];
+  double gv = 0.0, gl = 0.0;
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int j=0; j<X.getRows(); j++)
+    {
+      const double c = cvGrd.getVal(i, j);
+      const double t = X.getVal(i, c0), tp = X.getVal(j, c0);
+      const double s = X.getVal(i, c1), sp = X.getVal(j, c1);
+      gv += c * integral_kxx_lim(t, tp, s, sp, lengthscale);
+      gl += c * variance * integral_dkdl_lim(t, tp, s, sp, lengthscale);
+    }
+  g.setVal(gv, 0);
+  g.setVal(gl, 1);
+  if(regularise)
+    addPriorGrad(g);
+}
+void CIntegralLimitsKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  if(&X == &X2 || (X.dimensionsMatch(X2) && X.equals(X2)))
+  {
+    getGradParams(g, X, cvGrd, regularise);
+    return;
+  }
+  throw ndlexceptions::NotImplementedError("Integral_Limits: parameter gradients for cross-covariance K_xf are not implemented.");
+}
+double CIntegralLimitsKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  CMatrix g(1, nParams);
+  getGradParams(g, X, X2, cvGrd, false);
+  return g.getVal(index);
+}
+double CIntegralLimitsKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  CMatrix g(1, nParams);
+  getGradParams(g, X, cvGrd, false);
+  return g.getVal(index);
+}
+void CIntegralLimitsKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "numParams", getNumParams());
+  CMatrix par(1, getNumParams());
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CIntegralLimitsKern::readParamsFromStream(istream& in)
+{
+  const unsigned int d = readIntFromStream(in, "inputDim");
+  setInputDim(d);
+  unsigned int nPars = readIntFromStream(in, "numParams");
+  if(nPars!=getNumParams())
+    throw ndlexceptions::StreamFormatError("numParams", "Listed number of parameters does not match computed number of parameters.");
+  CMatrix par(1, nPars);
+  par.fromStream(in);
+  setParams(par);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
+// --- CMultiDimIntegralLimitsKern ---
+CMultiDimIntegralLimitsKern::CMultiDimIntegralLimitsKern() : CKern(), variance(1.0)
+{
+  _init();
+  setInputDim(2);
+}
+CMultiDimIntegralLimitsKern::CMultiDimIntegralLimitsKern(unsigned int inDim) : CKern(), variance(1.0)
+{
+  if(inDim < 2 || (inDim % 2) != 0)
+    throw ndlexceptions::Error("Multidimensional_Integral_Limits requires an even inputDim >= 2.");
+  _init();
+  setInputDim(inDim);
+}
+CMultiDimIntegralLimitsKern::CMultiDimIntegralLimitsKern(const CMultiDimIntegralLimitsKern& kern)
+  : CKern(kern), variance(kern.variance), lengthscales(kern.lengthscales)
+{
+  _init();
+  setInputDim(kern.getInputDim());
+  activeDims = kern.activeDims;
+  variance = kern.variance;
+  lengthscales = kern.lengthscales;
+}
+CMultiDimIntegralLimitsKern::~CMultiDimIntegralLimitsKern() {}
+void CMultiDimIntegralLimitsKern::_init()
+{
+  setType("mdintegrallimits");
+  setName("Multidimensional_Integral_Limits");
+  setStationary(false);
+}
+void CMultiDimIntegralLimitsKern::setInitParam()
+{
+  const unsigned int nd = _nDim();
+  nParams = 1 + nd;
+  paramNames.clear();
+  clearTransforms();
+  setParamName("variances", 0);
+  addTransform(CTransform::defaultPositive(), 0);
+  for(unsigned int i=0; i<nd; i++)
+  {
+    setParamName("lengthscale", 1 + i);
+    addTransform(CTransform::defaultPositive(), 1 + i);
+  }
+  variance = 1.0;
+  lengthscales.assign(nd, 1.0);
+}
+void CMultiDimIntegralLimitsKern::setLengthscales(const vector<double>& newLs)
+{
+  if(newLs.size()!=_nDim())
+    throw ndlexceptions::Error("Multidimensional_Integral_Limits lengthscales must have inputDim/2 entries.");
+  lengthscales = newLs;
+}
+void CMultiDimIntegralLimitsKern::setParam(double val, unsigned int paramNo)
+{
+  BOUNDCHECK(paramNo<nParams);
+  if(paramNo==0) variance = val;
+  else lengthscales[paramNo-1] = val;
+}
+double CMultiDimIntegralLimitsKern::getParam(unsigned int paramNo) const
+{
+  BOUNDCHECK(paramNo<nParams);
+  return (paramNo==0) ? variance : lengthscales[paramNo-1];
+}
+double CMultiDimIntegralLimitsKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                                   const CMatrix& X2, unsigned int index2) const
+{
+  requireActiveColumns(X1, activeDims, "Multidimensional_Integral_Limits");
+  requireActiveColumns(X2, activeDims, "Multidimensional_Integral_Limits");
+  double prod = 1.0;
+  for(unsigned int q=0; q<_nDim(); q++)
+  {
+    const unsigned int c0 = activeDims[2*q], c1 = activeDims[2*q+1];
+    prod *= integral_kxf_lim(X1.getVal(index1, c0), X2.getVal(index2, c0), X1.getVal(index1, c1), lengthscales[q]);
+  }
+  return variance * prod;
+}
+double CMultiDimIntegralLimitsKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  requireActiveColumns(X, activeDims, "Multidimensional_Integral_Limits");
+  BOUNDCHECK(index<X.getRows());
+  return variance;
+}
+void CMultiDimIntegralLimitsKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  MATRIXPROPERTIES(K.isSquare());
+  requireActiveColumns(X, activeDims, "Multidimensional_Integral_Limits");
+  const unsigned int nd = _nDim();
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int j=0; j<X.getRows(); j++)
+    {
+      double prod = 1.0;
+      for(unsigned int q=0; q<nd; q++)
+      {
+        const unsigned int c0 = activeDims[2*q], c1 = activeDims[2*q+1];
+        prod *= integral_kxx_lim(X.getVal(i, c0), X.getVal(j, c0), X.getVal(i, c1), X.getVal(j, c1), lengthscales[q]);
+      }
+      K.setVal(variance * prod, i, j);
+    }
+  K.setSymmetric(true);
+}
+void CMultiDimIntegralLimitsKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==X2.getRows());
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int j=0; j<X2.getRows(); j++)
+      K.setVal(computeElement(X, i, X2, j), i, j);
+}
+void CMultiDimIntegralLimitsKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==1);
+  BOUNDCHECK(row<X2.getRows());
+  for(unsigned int i=0; i<X.getRows(); i++)
+    K.setVal(computeElement(X, i, X2, row), i, 0);
+}
+void CMultiDimIntegralLimitsKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  BOUNDCHECK(row<X.getRows());
+  DIMENSIONMATCH(gX.getRows()==X2.getRows());
+  DIMENSIONMATCH(gX.getCols()==X2.getCols());
+  requireActiveColumns(X, activeDims, "Multidimensional_Integral_Limits");
+  requireActiveColumns(X2, activeDims, "Multidimensional_Integral_Limits");
+  if(!addG)
+    for(unsigned int k=0; k<gX.getRows(); k++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, k, c);
+  const unsigned int nd = _nDim();
+  vector<double> f(nd);
+  for(unsigned int k=0; k<X2.getRows(); k++)
+  {
+    for(unsigned int q=0; q<nd; q++)
+    {
+      const unsigned int c0 = activeDims[2*q], c1 = activeDims[2*q+1];
+      f[q] = integral_kxf_lim(X.getVal(row, c0), X2.getVal(k, c0), X.getVal(row, c1), lengthscales[q]);
+    }
+    for(unsigned int q=0; q<nd; q++)
+    {
+      double other = variance;
+      for(unsigned int r=0; r<nd; r++)
+        if(r != q) other *= f[r];
+      const unsigned int c0 = activeDims[2*q], c1 = activeDims[2*q+1];
+      const double t = X.getVal(row, c0), s = X.getVal(row, c1), tp = X2.getVal(k, c0);
+      const double zt = (t - tp) / lengthscales[q], zs = (tp - s) / lengthscales[q];
+      gX.addVal(other * std::exp(-zt * zt), k, c0);
+      gX.addVal(-other * std::exp(-zs * zs), k, c1);
+    }
+  }
+}
+void CMultiDimIntegralLimitsKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  if(!addG)
+    for(unsigned int i=0; i<gX.getRows(); i++)
+      for(unsigned int c=0; c<gX.getCols(); c++)
+        gX.setVal(0.0, i, c);
+}
+void CMultiDimIntegralLimitsKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows()==1);
+  DIMENSIONMATCH(g.getCols()==nParams);
+  DIMENSIONMATCH(cvGrd.getRows()==X.getRows());
+  DIMENSIONMATCH(cvGrd.getCols()==X.getRows());
+  requireActiveColumns(X, activeDims, "Multidimensional_Integral_Limits");
+  const unsigned int nd = _nDim();
+  vector<double> gv(nParams, 0.0);
+  vector<double> kt(nd), dkt(nd);
+  for(unsigned int i=0; i<X.getRows(); i++)
+    for(unsigned int j=0; j<X.getRows(); j++)
+    {
+      const double c = cvGrd.getVal(i, j);
+      double prod = 1.0;
+      for(unsigned int q=0; q<nd; q++)
+      {
+        const unsigned int c0 = activeDims[2*q], c1 = activeDims[2*q+1];
+        const double t = X.getVal(i, c0), tp = X.getVal(j, c0);
+        const double s = X.getVal(i, c1), sp = X.getVal(j, c1);
+        kt[q] = integral_kxx_lim(t, tp, s, sp, lengthscales[q]);
+        dkt[q] = integral_dkdl_lim(t, tp, s, sp, lengthscales[q]);
+        prod *= kt[q];
+      }
+      gv[0] += c * prod;
+      for(unsigned int q=0; q<nd; q++)
+      {
+        double dprod = variance * dkt[q];
+        for(unsigned int r=0; r<nd; r++)
+          if(r != q) dprod *= kt[r];
+        gv[1 + q] += c * dprod;
+      }
+    }
+  for(unsigned int p=0; p<nParams; p++)
+    g.setVal(gv[p], p);
+  if(regularise)
+    addPriorGrad(g);
+}
+void CMultiDimIntegralLimitsKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  if(&X == &X2 || (X.dimensionsMatch(X2) && X.equals(X2)))
+  {
+    getGradParams(g, X, cvGrd, regularise);
+    return;
+  }
+  throw ndlexceptions::NotImplementedError("Multidimensional_Integral_Limits: parameter gradients for cross-covariance K_xf are not implemented.");
+}
+double CMultiDimIntegralLimitsKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  CMatrix g(1, nParams);
+  getGradParams(g, X, X2, cvGrd, false);
+  return g.getVal(index);
+}
+double CMultiDimIntegralLimitsKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  BOUNDCHECK(index<nParams);
+  CMatrix g(1, nParams);
+  getGradParams(g, X, cvGrd, false);
+  return g.getVal(index);
+}
+void CMultiDimIntegralLimitsKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "numParams", getNumParams());
+  CMatrix par(1, getNumParams());
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CMultiDimIntegralLimitsKern::readParamsFromStream(istream& in)
+{
+  const unsigned int d = readIntFromStream(in, "inputDim");
+  setInputDim(d);
+  unsigned int nPars = readIntFromStream(in, "numParams");
+  if(nPars!=getNumParams())
+    throw ndlexceptions::StreamFormatError("numParams", "Listed number of parameters does not match computed number of parameters.");
+  CMatrix par(1, nPars);
+  par.fromStream(in);
+  setParams(par);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
+// ---------------------------------------------------------------------------
+// CIP-004A Phase 5b: DiffKern (GPy diff_kern.py).
+// Partial-derivative wrapper using central finite differences on baseKern for
+// K, dK_dX, dK_dX2, dK2_dXdX2 and exact parameter-gradient propagation via
+// baseKern->getGradParams.
+// ---------------------------------------------------------------------------
+namespace {
+constexpr double DIFF_H1 = 1e-6;
+constexpr double DIFF_H2 = 1e-5;
+
+CMatrix shiftCol(const CMatrix& X, unsigned int col, double delta)
+{
+  CMatrix Y(X);
+  for(unsigned int i = 0; i < Y.getRows(); i++)
+    Y.setVal(Y.getVal(i, col) + delta, i, col);
+  return Y;
+}
+
+CMatrix extractSubmatrix(const CMatrix& M, const std::vector<unsigned int>& rows, const std::vector<unsigned int>& cols)
+{
+  CMatrix out(static_cast<unsigned int>(rows.size()), static_cast<unsigned int>(cols.size()));
+  for(unsigned int i = 0; i < rows.size(); i++)
+    for(unsigned int j = 0; j < cols.size(); j++)
+      out.setVal(M.getVal(rows[i], cols[j]), i, j);
+  return out;
+}
+
+// Group row indices by integer-rounded value in column `col`.
+// Returns sorted vector of (group_id, row_indices).
+std::vector<std::pair<int, std::vector<unsigned int>>> groupRowsByIndex(const CMatrix& X, unsigned int col)
+{
+  std::vector<std::pair<int, std::vector<unsigned int>>> groups;
+  for(unsigned int i = 0; i < X.getRows(); i++)
+  {
+    int idx = static_cast<int>(std::llround(X.getVal(i, col)));
+    bool found = false;
+    for(auto& kv : groups)
+    {
+      if(kv.first == idx)
+      {
+        kv.second.push_back(i);
+        found = true;
+        break;
+      }
+    }
+    if(!found)
+      groups.push_back({idx, {i}});
+  }
+  std::sort(groups.begin(), groups.end(),
+            [](const auto& a, const auto& b) { return a.first < b.first; });
+  return groups;
+}
+} // namespace
+
+CDiffKern::CDiffKern() : CKern(), baseKern(new CRbfKern(1)), diffDim(0)
+{
+  _init();
+}
+CDiffKern::CDiffKern(const CKern& base, unsigned int dimension)
+  : CKern(), baseKern(base.clone()), diffDim(dimension)
+{
+  _init();
+}
+CDiffKern::CDiffKern(std::unique_ptr<CKern> base, unsigned int dimension)
+  : CKern(), baseKern(std::move(base)), diffDim(dimension)
+{
+  if(!baseKern)
+    throw ndlexceptions::Error("DiffKern requires a non-null base kernel");
+  _init();
+}
+CDiffKern::CDiffKern(const CDiffKern& k)
+  : CKern(k), baseKern(k.baseKern ? k.baseKern->clone() : nullptr), diffDim(k.diffDim)
+{
+  _syncFromBase();
+}
+CDiffKern::~CDiffKern() {}
+
+void CDiffKern::_init()
+{
+  if(diffDim >= baseKern->getInputDim())
+    throw ndlexceptions::Error("DiffKern: dimension must be < base_kern.input_dim");
+  setType("diff");
+  setName("DiffKern");
+  setStationary(false);
+  _syncFromBase();
+}
+void CDiffKern::_syncFromBase()
+{
+  setInputDim(baseKern->getInputDim());
+  nParams = baseKern->getNumParams();
+  clearTransforms();
+  for(unsigned int i = 0; i < baseKern->getNumTransforms(); i++)
+    addTransform(baseKern->getTransform(i)->clone(), baseKern->getTransformIndex(i));
+  for(unsigned int i = 0; i < nParams; i++)
+    setParamName(baseKern->getParamName(i), i);
+}
+double CDiffKern::getVariance() const { return baseKern->getVariance(); }
+void CDiffKern::setVariance(double val) { baseKern->setVariance(val); }
+void CDiffKern::setInitParam() {}
+void CDiffKern::setParam(double val, unsigned int paramNo)
+{
+  BOUNDCHECK(paramNo < nParams);
+  baseKern->setParam(val, paramNo);
+}
+double CDiffKern::getParam(unsigned int paramNo) const
+{
+  BOUNDCHECK(paramNo < nParams);
+  return baseKern->getParam(paramNo);
+}
+void CDiffKern::computeDKdX(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  DIMENSIONMATCH(K.getRows() == X.getRows());
+  DIMENSIONMATCH(K.getCols() == X2.getRows());
+  CMatrix Xp = shiftCol(X, diffDim, DIFF_H1);
+  CMatrix Xm = shiftCol(X, diffDim, -DIFF_H1);
+  CMatrix Kp(X.getRows(), X2.getRows()), Km(X.getRows(), X2.getRows());
+  baseKern->compute(Kp, Xp, X2);
+  baseKern->compute(Km, Xm, X2);
+  const double inv = 1.0 / (2.0 * DIFF_H1);
+  for(unsigned int i = 0; i < K.getRows(); i++)
+    for(unsigned int j = 0; j < K.getCols(); j++)
+      K.setVal((Kp.getVal(i, j) - Km.getVal(i, j)) * inv, i, j);
+}
+void CDiffKern::computeDKdX2(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  DIMENSIONMATCH(K.getRows() == X.getRows());
+  DIMENSIONMATCH(K.getCols() == X2.getRows());
+  CMatrix X2p = shiftCol(X2, diffDim, DIFF_H1);
+  CMatrix X2m = shiftCol(X2, diffDim, -DIFF_H1);
+  CMatrix Kp(X.getRows(), X2.getRows()), Km(X.getRows(), X2.getRows());
+  baseKern->compute(Kp, X, X2p);
+  baseKern->compute(Km, X, X2m);
+  const double inv = 1.0 / (2.0 * DIFF_H1);
+  for(unsigned int i = 0; i < K.getRows(); i++)
+    for(unsigned int j = 0; j < K.getCols(); j++)
+      K.setVal((Kp.getVal(i, j) - Km.getVal(i, j)) * inv, i, j);
+}
+void CDiffKern::computeDK2dXdX2(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int dimX2) const
+{
+  DIMENSIONMATCH(K.getRows() == X.getRows());
+  DIMENSIONMATCH(K.getCols() == X2.getRows());
+  CMatrix Xp = shiftCol(X, diffDim, DIFF_H2);
+  CMatrix Xm = shiftCol(X, diffDim, -DIFF_H2);
+  CMatrix X2p = shiftCol(X2, dimX2, DIFF_H2);
+  CMatrix X2m = shiftCol(X2, dimX2, -DIFF_H2);
+  CMatrix Kpp(X.getRows(), X2.getRows()), Kpm(X.getRows(), X2.getRows());
+  CMatrix Kmp(X.getRows(), X2.getRows()), Kmm(X.getRows(), X2.getRows());
+  baseKern->compute(Kpp, Xp, X2p);
+  baseKern->compute(Kpm, Xp, X2m);
+  baseKern->compute(Kmp, Xm, X2p);
+  baseKern->compute(Kmm, Xm, X2m);
+  const double inv = 1.0 / (4.0 * DIFF_H2 * DIFF_H2);
+  for(unsigned int i = 0; i < K.getRows(); i++)
+    for(unsigned int j = 0; j < K.getCols(); j++)
+      K.setVal((Kpp.getVal(i, j) - Kpm.getVal(i, j) - Kmp.getVal(i, j) + Kmm.getVal(i, j)) * inv, i, j);
+}
+double CDiffKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                 const CMatrix& X2, unsigned int index2) const
+{
+  CMatrix x1(1, X1.getCols()), x2(1, X2.getCols());
+  for(unsigned int c = 0; c < X1.getCols(); c++) x1.setVal(X1.getVal(index1, c), 0, c);
+  for(unsigned int c = 0; c < X2.getCols(); c++) x2.setVal(X2.getVal(index2, c), 0, c);
+  CMatrix K(1, 1);
+  computeDK2dXdX2(K, x1, x2, diffDim);
+  return K.getVal(0, 0);
+}
+double CDiffKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  return computeElement(X, index, X, index);
+}
+void CDiffKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  computeDK2dXdX2(K, X, X, diffDim);
+  K.setSymmetric(true);
+}
+void CDiffKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  computeDK2dXdX2(K, X, X2, diffDim);
+}
+void CDiffKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  DIMENSIONMATCH(K.getRows() == X.getRows());
+  DIMENSIONMATCH(K.getCols() == 1);
+  CMatrix x2(1, X2.getCols());
+  for(unsigned int c = 0; c < X2.getCols(); c++) x2.setVal(X2.getVal(row, c), 0, c);
+  computeDK2dXdX2(K, X, x2, diffDim);
+}
+void CDiffKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X2));
+  if(!addG) gX.zeros();
+  const double eps = 1e-6;
+  CMatrix xRow(1, X.getCols());
+  for(unsigned int c = 0; c < X.getCols(); c++) xRow.setVal(X.getVal(row, c), 0, c);
+  for(unsigned int d = 0; d < X.getCols(); d++)
+  {
+    CMatrix xp(xRow), xm(xRow);
+    xp.setVal(xRow.getVal(0, d) + eps, 0, d);
+    xm.setVal(xRow.getVal(0, d) - eps, 0, d);
+    CMatrix Kp(1, X2.getRows()), Km(1, X2.getRows());
+    computeDK2dXdX2(Kp, xp, X2, diffDim);
+    computeDK2dXdX2(Km, xm, X2, diffDim);
+    for(unsigned int k = 0; k < X2.getRows(); k++)
+      gX.addVal((Kp.getVal(0, k) - Km.getVal(0, k)) / (2.0 * eps), k, d);
+  }
+}
+void CDiffKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  if(!addG) gX.zeros();
+}
+void CDiffKern::getGradParamsDKdX(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows() == 1);
+  DIMENSIONMATCH(g.getCols() == nParams);
+  CMatrix Xp = shiftCol(X, diffDim, DIFF_H1);
+  CMatrix Xm = shiftCol(X, diffDim, -DIFF_H1);
+  CMatrix gp(1, nParams), gm(1, nParams);
+  baseKern->getGradParams(gp, Xp, X2, cvGrd, false);
+  baseKern->getGradParams(gm, Xm, X2, cvGrd, false);
+  const double inv = 1.0 / (2.0 * DIFF_H1);
+  for(unsigned int p = 0; p < nParams; p++)
+    g.setVal((gp.getVal(0, p) - gm.getVal(0, p)) * inv, 0, p);
+  if(regularise) addPriorGrad(g);
+}
+void CDiffKern::getGradParamsDKdX2(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows() == 1);
+  DIMENSIONMATCH(g.getCols() == nParams);
+  CMatrix X2p = shiftCol(X2, diffDim, DIFF_H1);
+  CMatrix X2m = shiftCol(X2, diffDim, -DIFF_H1);
+  CMatrix gp(1, nParams), gm(1, nParams);
+  baseKern->getGradParams(gp, X, X2p, cvGrd, false);
+  baseKern->getGradParams(gm, X, X2m, cvGrd, false);
+  const double inv = 1.0 / (2.0 * DIFF_H1);
+  for(unsigned int p = 0; p < nParams; p++)
+    g.setVal((gp.getVal(0, p) - gm.getVal(0, p)) * inv, 0, p);
+  if(regularise) addPriorGrad(g);
+}
+void CDiffKern::getGradParamsDK2dXdX2(CMatrix& g, const CMatrix& X, const CMatrix& X2, unsigned int dimX2, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows() == 1);
+  DIMENSIONMATCH(g.getCols() == nParams);
+  CMatrix Xp = shiftCol(X, diffDim, DIFF_H2);
+  CMatrix Xm = shiftCol(X, diffDim, -DIFF_H2);
+  CMatrix X2p = shiftCol(X2, dimX2, DIFF_H2);
+  CMatrix X2m = shiftCol(X2, dimX2, -DIFF_H2);
+  CMatrix gpp(1, nParams), gpm(1, nParams), gmp(1, nParams), gmm(1, nParams);
+  baseKern->getGradParams(gpp, Xp, X2p, cvGrd, false);
+  baseKern->getGradParams(gpm, Xp, X2m, cvGrd, false);
+  baseKern->getGradParams(gmp, Xm, X2p, cvGrd, false);
+  baseKern->getGradParams(gmm, Xm, X2m, cvGrd, false);
+  const double inv = 1.0 / (4.0 * DIFF_H2 * DIFF_H2);
+  for(unsigned int p = 0; p < nParams; p++)
+    g.setVal((gpp.getVal(0, p) - gpm.getVal(0, p) - gmp.getVal(0, p) + gmm.getVal(0, p)) * inv, 0, p);
+  if(regularise) addPriorGrad(g);
+}
+void CDiffKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  getGradParamsDK2dXdX2(g, X, X2, diffDim, cvGrd, regularise);
+}
+void CDiffKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  getGradParamsDK2dXdX2(g, X, X, diffDim, cvGrd, regularise);
+}
+double CDiffKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  CMatrix g(1, nParams);
+  getGradParams(g, X, X2, cvGrd, false);
+  return g.getVal(0, index);
+}
+double CDiffKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  CMatrix g(1, nParams);
+  getGradParams(g, X, cvGrd, false);
+  return g.getVal(0, index);
+}
+void CDiffKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "diffDim", diffDim);
+  baseKern->toStream(out);
+}
+void CDiffKern::readParamsFromStream(istream& in)
+{
+  setInputDim(readIntFromStream(in, "inputDim"));
+  diffDim = static_cast<unsigned int>(readIntFromStream(in, "diffDim"));
+  baseKern.reset(readKernFromStream(in));
+  _syncFromBase();
+}
+
+// ---------------------------------------------------------------------------
+// CIP-004A Phase 5c: IndependentOutputs (GPy independent_outputs.py).
+// ---------------------------------------------------------------------------
+CIndependentOutputsKern::CIndependentOutputsKern()
+  : CKern(), singleKern(true), indexDim(-1)
+{
+  kerns.emplace_back(new CRbfKern(1));
+  _init();
+}
+CIndependentOutputsKern::CIndependentOutputsKern(const CKern& kern, int idxDim)
+  : CKern(), singleKern(true), indexDim(idxDim)
+{
+  kerns.emplace_back(kern.clone());
+  _init();
+}
+CIndependentOutputsKern::CIndependentOutputsKern(const std::vector<const CKern*>& ks, int idxDim)
+  : CKern(), singleKern(false), indexDim(idxDim)
+{
+  if(ks.empty())
+    throw ndlexceptions::Error("IndependentOutputs requires at least one kernel");
+  for(const CKern* k : ks)
+  {
+    if(!k) throw ndlexceptions::Error("IndependentOutputs: null kernel");
+    kerns.emplace_back(k->clone());
+  }
+  _init();
+}
+CIndependentOutputsKern::CIndependentOutputsKern(const CIndependentOutputsKern& k)
+  : CKern(k), singleKern(k.singleKern), indexDim(k.indexDim)
+{
+  for(const auto& ptr : k.kerns)
+    kerns.emplace_back(ptr->clone());
+  _syncFromKerns();
+}
+CIndependentOutputsKern::~CIndependentOutputsKern() {}
+
+void CIndependentOutputsKern::_init()
+{
+  setType("independ");
+  setName("IndependentOutputs");
+  setStationary(false);
+  _syncFromKerns();
+}
+void CIndependentOutputsKern::_syncFromKerns()
+{
+  unsigned int maxD = 0;
+  unsigned int totalP = 0;
+  for(const auto& k : kerns)
+  {
+    if(k->getInputDim() > maxD) maxD = k->getInputDim();
+    totalP += k->getNumParams();
+  }
+  setInputDim(maxD + 1);
+  nParams = totalP;
+  clearTransforms();
+  unsigned int offset = 0;
+  for(unsigned int ki = 0; ki < kerns.size(); ki++)
+  {
+    const CKern* k = kerns[ki].get();
+    for(unsigned int t = 0; t < k->getNumTransforms(); t++)
+      addTransform(k->getTransform(t)->clone(), offset + k->getTransformIndex(t));
+    for(unsigned int p = 0; p < k->getNumParams(); p++)
+      setParamName(k->getParamName(p), offset + p);
+    offset += k->getNumParams();
+  }
+}
+unsigned int CIndependentOutputsKern::_resolveCol(const CMatrix& X) const
+{
+  int c = indexDim < 0 ? static_cast<int>(X.getCols()) + indexDim : indexDim;
+  if(c < 0 || c >= static_cast<int>(X.getCols()))
+    throw ndlexceptions::Error("IndependentOutputs: index_dim out of bounds");
+  return static_cast<unsigned int>(c);
+}
+CMatrix CIndependentOutputsKern::_extractFeatures(const CMatrix& X, const std::vector<unsigned int>& rows,
+                                                  unsigned int col, const CKern* k) const
+{
+  const bool keepAll = (k->getInputDim() == X.getCols());
+  const unsigned int ncols = keepAll ? X.getCols() : (X.getCols() - 1);
+  CMatrix out(static_cast<unsigned int>(rows.size()), ncols);
+  for(unsigned int i = 0; i < rows.size(); i++)
+  {
+    unsigned int dst = 0;
+    for(unsigned int c = 0; c < X.getCols(); c++)
+    {
+      if(!keepAll && c == col) continue;
+      out.setVal(X.getVal(rows[i], c), i, dst++);
+    }
+  }
+  return out;
+}
+double CIndependentOutputsKern::getVariance() const { return kerns[0]->getVariance(); }
+void CIndependentOutputsKern::setVariance(double val) { kerns[0]->setVariance(val); }
+void CIndependentOutputsKern::setInitParam() {}
+void CIndependentOutputsKern::setParam(double val, unsigned int paramNo)
+{
+  BOUNDCHECK(paramNo < nParams);
+  unsigned int offset = 0;
+  for(auto& k : kerns)
+  {
+    if(paramNo < offset + k->getNumParams())
+    {
+      k->setParam(val, paramNo - offset);
+      return;
+    }
+    offset += k->getNumParams();
+  }
+}
+double CIndependentOutputsKern::getParam(unsigned int paramNo) const
+{
+  BOUNDCHECK(paramNo < nParams);
+  unsigned int offset = 0;
+  for(const auto& k : kerns)
+  {
+    if(paramNo < offset + k->getNumParams())
+      return k->getParam(paramNo - offset);
+    offset += k->getNumParams();
+  }
+  return 0.0;
+}
+double CIndependentOutputsKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                               const CMatrix& X2, unsigned int index2) const
+{
+  const unsigned int col1 = _resolveCol(X1);
+  const unsigned int col2 = _resolveCol(X2);
+  const int idx1 = static_cast<int>(std::llround(X1.getVal(index1, col1)));
+  const int idx2 = static_cast<int>(std::llround(X2.getVal(index2, col2)));
+  if(idx1 != idx2 || idx1 < 0) return 0.0;
+  const CKern* k = singleKern ? kerns[0].get()
+                              : (static_cast<unsigned int>(idx1) < kerns.size() ? kerns[idx1].get() : nullptr);
+  if(!k) return 0.0;
+  CMatrix x1 = _extractFeatures(X1, {index1}, col1, k);
+  CMatrix x2 = _extractFeatures(X2, {index2}, col2, k);
+  return k->computeElement(x1, 0, x2, 0);
+}
+double CIndependentOutputsKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  return computeElement(X, index, X, index);
+}
+void CIndependentOutputsKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  DIMENSIONMATCH(K.getRows() == X.getRows());
+  DIMENSIONMATCH(K.getCols() == X.getRows());
+  K.zeros();
+  const unsigned int col = _resolveCol(X);
+  auto groups = groupRowsByIndex(X, col);
+  for(const auto& grp : groups)
+  {
+    int idx = grp.first;
+    if(idx < 0) continue;
+    const CKern* k = singleKern ? kerns[0].get()
+                                : (static_cast<unsigned int>(idx) < kerns.size() ? kerns[idx].get() : nullptr);
+    if(!k) continue;
+    const auto& rows = grp.second;
+    CMatrix Xsub = _extractFeatures(X, rows, col, k);
+    CMatrix Ksub(static_cast<unsigned int>(rows.size()), static_cast<unsigned int>(rows.size()));
+    k->compute(Ksub, Xsub);
+    for(unsigned int i = 0; i < rows.size(); i++)
+      for(unsigned int j = 0; j < rows.size(); j++)
+        K.setVal(Ksub.getVal(i, j), rows[i], rows[j]);
+  }
+  K.setSymmetric(true);
+}
+void CIndependentOutputsKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  DIMENSIONMATCH(K.getRows() == X.getRows());
+  DIMENSIONMATCH(K.getCols() == X2.getRows());
+  K.zeros();
+  const unsigned int col1 = _resolveCol(X);
+  const unsigned int col2 = _resolveCol(X2);
+  auto g1 = groupRowsByIndex(X, col1);
+  auto g2 = groupRowsByIndex(X2, col2);
+  for(const auto& a : g1)
+  {
+    int idx = a.first;
+    if(idx < 0) continue;
+    const CKern* k = singleKern ? kerns[0].get()
+                                : (static_cast<unsigned int>(idx) < kerns.size() ? kerns[idx].get() : nullptr);
+    if(!k) continue;
+    for(const auto& b : g2)
+    {
+      if(b.first != idx) continue;
+      CMatrix X1sub = _extractFeatures(X, a.second, col1, k);
+      CMatrix X2sub = _extractFeatures(X2, b.second, col2, k);
+      CMatrix Ksub(static_cast<unsigned int>(a.second.size()), static_cast<unsigned int>(b.second.size()));
+      k->compute(Ksub, X1sub, X2sub);
+      for(unsigned int i = 0; i < a.second.size(); i++)
+        for(unsigned int j = 0; j < b.second.size(); j++)
+          K.setVal(Ksub.getVal(i, j), a.second[i], b.second[j]);
+    }
+  }
+}
+void CIndependentOutputsKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  DIMENSIONMATCH(K.getRows() == X.getRows());
+  DIMENSIONMATCH(K.getCols() == 1);
+  for(unsigned int i = 0; i < X.getRows(); i++)
+    K.setVal(computeElement(X, i, X2, row), i, 0);
+}
+void CIndependentOutputsKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X2));
+  if(!addG) gX.zeros();
+}
+void CIndependentOutputsKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  if(!addG) gX.zeros();
+}
+void CIndependentOutputsKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows() == 1);
+  DIMENSIONMATCH(g.getCols() == nParams);
+  g.zeros();
+  const unsigned int col1 = _resolveCol(X);
+  const unsigned int col2 = _resolveCol(X2);
+  auto g1 = groupRowsByIndex(X, col1);
+  auto g2 = groupRowsByIndex(X2, col2);
+  std::vector<unsigned int> offsets(kerns.size(), 0);
+  for(unsigned int i = 1; i < kerns.size(); i++)
+    offsets[i] = offsets[i - 1] + kerns[i - 1]->getNumParams();
+  for(const auto& a : g1)
+  {
+    int idx = a.first;
+    if(idx < 0) continue;
+    unsigned int ki = singleKern ? 0 : static_cast<unsigned int>(idx);
+    if(ki >= kerns.size()) continue;
+    const CKern* k = kerns[ki].get();
+    for(const auto& b : g2)
+    {
+      if(b.first != idx) continue;
+      CMatrix X1sub = _extractFeatures(X, a.second, col1, k);
+      CMatrix X2sub = _extractFeatures(X2, b.second, col2, k);
+      CMatrix cgSub = extractSubmatrix(cvGrd, a.second, b.second);
+      CMatrix gk(1, k->getNumParams());
+      k->getGradParams(gk, X1sub, X2sub, cgSub, false);
+      for(unsigned int p = 0; p < k->getNumParams(); p++)
+        g.addVal(gk.getVal(0, p), 0, offsets[ki] + p);
+    }
+  }
+  if(regularise) addPriorGrad(g);
+}
+void CIndependentOutputsKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  getGradParams(g, X, X, cvGrd, regularise);
+}
+double CIndependentOutputsKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  CMatrix g(1, nParams);
+  getGradParams(g, X, X2, cvGrd, false);
+  return g.getVal(0, index);
+}
+double CIndependentOutputsKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  CMatrix g(1, nParams);
+  getGradParams(g, X, cvGrd, false);
+  return g.getVal(0, index);
+}
+void CIndependentOutputsKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "singleKern", singleKern ? 1 : 0);
+  writeToStream(out, "indexDim", indexDim);
+  writeToStream(out, "numKerns", static_cast<unsigned int>(kerns.size()));
+  for(const auto& k : kerns)
+    k->toStream(out);
+}
+void CIndependentOutputsKern::readParamsFromStream(istream& in)
+{
+  setInputDim(readIntFromStream(in, "inputDim"));
+  singleKern = (readIntFromStream(in, "singleKern") != 0);
+  indexDim = readIntFromStream(in, "indexDim");
+  unsigned int n = static_cast<unsigned int>(readIntFromStream(in, "numKerns"));
+  kerns.clear();
+  for(unsigned int i = 0; i < n; i++)
+    kerns.emplace_back(readKernFromStream(in));
+  _syncFromKerns();
+}
+
+// ---------------------------------------------------------------------------
+// CIP-004A Phase 5c: Hierarchical (GPy independent_outputs.py).
+// ---------------------------------------------------------------------------
+CHierarchicalKern::CHierarchicalKern() : CKern(), baseInputDim(1)
+{
+  kerns.emplace_back(new CRbfKern(1));
+  kerns.emplace_back(new CRbfKern(1));
+  _init();
+}
+CHierarchicalKern::CHierarchicalKern(const std::vector<const CKern*>& ks)
+  : CKern(), baseInputDim(1)
+{
+  if(ks.size() < 2)
+    throw ndlexceptions::Error("Hierarchical requires at least 2 kernels (base + >=1 level)");
+  baseInputDim = ks[0]->getInputDim();
+  for(const CKern* k : ks)
+  {
+    if(!k) throw ndlexceptions::Error("Hierarchical: null kernel");
+    if(k->getInputDim() != baseInputDim)
+      throw ndlexceptions::Error("Hierarchical: all kernels must have the same input_dim");
+    kerns.emplace_back(k->clone());
+  }
+  _init();
+}
+CHierarchicalKern::CHierarchicalKern(const CHierarchicalKern& k)
+  : CKern(k), baseInputDim(k.baseInputDim)
+{
+  for(const auto& ptr : k.kerns)
+    kerns.emplace_back(ptr->clone());
+  _syncFromKerns();
+}
+CHierarchicalKern::~CHierarchicalKern() {}
+
+void CHierarchicalKern::_init()
+{
+  setType("hierarchy");
+  setName("Hierarchical");
+  setStationary(false);
+  _syncFromKerns();
+}
+void CHierarchicalKern::_syncFromKerns()
+{
+  baseInputDim = kerns[0]->getInputDim();
+  setInputDim(baseInputDim + static_cast<unsigned int>(kerns.size()) - 1);
+  unsigned int totalP = 0;
+  for(const auto& k : kerns) totalP += k->getNumParams();
+  nParams = totalP;
+  clearTransforms();
+  unsigned int offset = 0;
+  for(const auto& k : kerns)
+  {
+    for(unsigned int t = 0; t < k->getNumTransforms(); t++)
+      addTransform(k->getTransform(t)->clone(), offset + k->getTransformIndex(t));
+    for(unsigned int p = 0; p < k->getNumParams(); p++)
+      setParamName(k->getParamName(p), offset + p);
+    offset += k->getNumParams();
+  }
+}
+CMatrix CHierarchicalKern::_extractBase(const CMatrix& X, const std::vector<unsigned int>& rows) const
+{
+  CMatrix out(static_cast<unsigned int>(rows.size()), baseInputDim);
+  for(unsigned int i = 0; i < rows.size(); i++)
+    for(unsigned int c = 0; c < baseInputDim; c++)
+      out.setVal(X.getVal(rows[i], c), i, c);
+  return out;
+}
+double CHierarchicalKern::getVariance() const { return kerns[0]->getVariance(); }
+void CHierarchicalKern::setVariance(double val) { kerns[0]->setVariance(val); }
+void CHierarchicalKern::setInitParam() {}
+void CHierarchicalKern::setParam(double val, unsigned int paramNo)
+{
+  BOUNDCHECK(paramNo < nParams);
+  unsigned int offset = 0;
+  for(auto& k : kerns)
+  {
+    if(paramNo < offset + k->getNumParams())
+    {
+      k->setParam(val, paramNo - offset);
+      return;
+    }
+    offset += k->getNumParams();
+  }
+}
+double CHierarchicalKern::getParam(unsigned int paramNo) const
+{
+  BOUNDCHECK(paramNo < nParams);
+  unsigned int offset = 0;
+  for(const auto& k : kerns)
+  {
+    if(paramNo < offset + k->getNumParams())
+      return k->getParam(paramNo - offset);
+    offset += k->getNumParams();
+  }
+  return 0.0;
+}
+double CHierarchicalKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                         const CMatrix& X2, unsigned int index2) const
+{
+  CMatrix x1 = _extractBase(X1, {index1});
+  CMatrix x2 = _extractBase(X2, {index2});
+  double val = kerns[0]->computeElement(x1, 0, x2, 0);
+  for(unsigned int l = 1; l < kerns.size(); l++)
+  {
+    unsigned int col = baseInputDim + l - 1;
+    int g1 = static_cast<int>(std::llround(X1.getVal(index1, col)));
+    int g2 = static_cast<int>(std::llround(X2.getVal(index2, col)));
+    if(g1 == g2)
+      val += kerns[l]->computeElement(x1, 0, x2, 0);
+  }
+  return val;
+}
+double CHierarchicalKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  return computeElement(X, index, X, index);
+}
+void CHierarchicalKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  DIMENSIONMATCH(K.getRows() == X.getRows());
+  DIMENSIONMATCH(K.getCols() == X.getRows());
+  std::vector<unsigned int> allRows(X.getRows());
+  for(unsigned int i = 0; i < X.getRows(); i++) allRows[i] = i;
+  CMatrix Xb = _extractBase(X, allRows);
+  kerns[0]->compute(K, Xb);
+  for(unsigned int l = 1; l < kerns.size(); l++)
+  {
+    unsigned int col = baseInputDim + l - 1;
+    auto groups = groupRowsByIndex(X, col);
+    for(const auto& grp : groups)
+    {
+      const auto& rows = grp.second;
+      CMatrix Xsub = _extractBase(X, rows);
+      CMatrix Ksub(static_cast<unsigned int>(rows.size()), static_cast<unsigned int>(rows.size()));
+      kerns[l]->compute(Ksub, Xsub);
+      for(unsigned int i = 0; i < rows.size(); i++)
+        for(unsigned int j = 0; j < rows.size(); j++)
+          K.addVal(Ksub.getVal(i, j), rows[i], rows[j]);
+    }
+  }
+  K.setSymmetric(true);
+}
+void CHierarchicalKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  DIMENSIONMATCH(K.getRows() == X.getRows());
+  DIMENSIONMATCH(K.getCols() == X2.getRows());
+  std::vector<unsigned int> r1(X.getRows()), r2(X2.getRows());
+  for(unsigned int i = 0; i < X.getRows(); i++) r1[i] = i;
+  for(unsigned int j = 0; j < X2.getRows(); j++) r2[j] = j;
+  CMatrix X1b = _extractBase(X, r1);
+  CMatrix X2b = _extractBase(X2, r2);
+  kerns[0]->compute(K, X1b, X2b);
+  for(unsigned int l = 1; l < kerns.size(); l++)
+  {
+    unsigned int col = baseInputDim + l - 1;
+    auto g1 = groupRowsByIndex(X, col);
+    auto g2 = groupRowsByIndex(X2, col);
+    for(const auto& a : g1)
+      for(const auto& b : g2)
+      {
+        if(a.first != b.first) continue;
+        CMatrix X1sub = _extractBase(X, a.second);
+        CMatrix X2sub = _extractBase(X2, b.second);
+        CMatrix Ksub(static_cast<unsigned int>(a.second.size()), static_cast<unsigned int>(b.second.size()));
+        kerns[l]->compute(Ksub, X1sub, X2sub);
+        for(unsigned int i = 0; i < a.second.size(); i++)
+          for(unsigned int j = 0; j < b.second.size(); j++)
+            K.addVal(Ksub.getVal(i, j), a.second[i], b.second[j]);
+      }
+  }
+}
+void CHierarchicalKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  DIMENSIONMATCH(K.getRows() == X.getRows());
+  DIMENSIONMATCH(K.getCols() == 1);
+  for(unsigned int i = 0; i < X.getRows(); i++)
+    K.setVal(computeElement(X, i, X2, row), i, 0);
+}
+void CHierarchicalKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X2));
+  if(!addG) gX.zeros();
+}
+void CHierarchicalKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  if(!addG) gX.zeros();
+}
+void CHierarchicalKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows() == 1);
+  DIMENSIONMATCH(g.getCols() == nParams);
+  g.zeros();
+  std::vector<unsigned int> r1(X.getRows()), r2(X2.getRows());
+  for(unsigned int i = 0; i < X.getRows(); i++) r1[i] = i;
+  for(unsigned int j = 0; j < X2.getRows(); j++) r2[j] = j;
+  CMatrix X1b = _extractBase(X, r1);
+  CMatrix X2b = _extractBase(X2, r2);
+  {
+    CMatrix g0(1, kerns[0]->getNumParams());
+    kerns[0]->getGradParams(g0, X1b, X2b, cvGrd, false);
+    for(unsigned int p = 0; p < kerns[0]->getNumParams(); p++)
+      g.setVal(g0.getVal(0, p), 0, p);
+  }
+  unsigned int offset = kerns[0]->getNumParams();
+  for(unsigned int l = 1; l < kerns.size(); l++)
+  {
+    unsigned int col = baseInputDim + l - 1;
+    auto g1 = groupRowsByIndex(X, col);
+    auto g2 = groupRowsByIndex(X2, col);
+    for(const auto& a : g1)
+      for(const auto& b : g2)
+      {
+        if(a.first != b.first) continue;
+        CMatrix X1sub = _extractBase(X, a.second);
+        CMatrix X2sub = _extractBase(X2, b.second);
+        CMatrix cgSub = extractSubmatrix(cvGrd, a.second, b.second);
+        CMatrix gl(1, kerns[l]->getNumParams());
+        kerns[l]->getGradParams(gl, X1sub, X2sub, cgSub, false);
+        for(unsigned int p = 0; p < kerns[l]->getNumParams(); p++)
+          g.addVal(gl.getVal(0, p), 0, offset + p);
+      }
+    offset += kerns[l]->getNumParams();
+  }
+  if(regularise) addPriorGrad(g);
+}
+void CHierarchicalKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  getGradParams(g, X, X, cvGrd, regularise);
+}
+double CHierarchicalKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  CMatrix g(1, nParams);
+  getGradParams(g, X, X2, cvGrd, false);
+  return g.getVal(0, index);
+}
+double CHierarchicalKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  CMatrix g(1, nParams);
+  getGradParams(g, X, cvGrd, false);
+  return g.getVal(0, index);
+}
+void CHierarchicalKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "numKerns", static_cast<unsigned int>(kerns.size()));
+  for(const auto& k : kerns)
+    k->toStream(out);
+}
+void CHierarchicalKern::readParamsFromStream(istream& in)
+{
+  setInputDim(readIntFromStream(in, "inputDim"));
+  unsigned int n = static_cast<unsigned int>(readIntFromStream(in, "numKerns"));
+  kerns.clear();
+  for(unsigned int i = 0; i < n; i++)
+    kerns.emplace_back(readKernFromStream(in));
+  _syncFromKerns();
+}
+
+// ---------------------------------------------------------------------------
+// CIP-004A Phase 5c: MultioutputKern (GPy multioutput_kern.py).
+// ---------------------------------------------------------------------------
+CMultioutputKern::CMultioutputKern() : CKern(), indexDim(-1)
+{
+  kerns.emplace_back(new CRbfKern(1));
+  _init();
+}
+CMultioutputKern::CMultioutputKern(const std::vector<const CKern*>& ks,
+                                   const std::vector<std::tuple<unsigned int, unsigned int, const CKern*>>& xks,
+                                   int idxDim)
+  : CKern(), indexDim(idxDim)
+{
+  if(ks.empty())
+    throw ndlexceptions::Error("MultioutputKern requires at least one kernel");
+  for(const CKern* k : ks)
+  {
+    if(!k) throw ndlexceptions::Error("MultioutputKern: null kernel");
+    kerns.emplace_back(k->clone());
+  }
+  for(const auto& t : xks)
+  {
+    const CKern* ck = std::get<2>(t);
+    if(!ck) throw ndlexceptions::Error("MultioutputKern: null cross kernel");
+    crossKerns.push_back({std::get<0>(t), std::get<1>(t), std::unique_ptr<CKern>(ck->clone())});
+  }
+  _init();
+}
+CMultioutputKern::CMultioutputKern(const CMultioutputKern& k)
+  : CKern(k), indexDim(k.indexDim)
+{
+  for(const auto& ptr : k.kerns)
+    kerns.emplace_back(ptr->clone());
+  for(const auto& e : k.crossKerns)
+    crossKerns.push_back({e.i, e.j, std::unique_ptr<CKern>(e.kern->clone())});
+  _syncFromKerns();
+}
+CMultioutputKern::~CMultioutputKern() {}
+
+void CMultioutputKern::_init()
+{
+  setType("multioutput");
+  setName("MultioutputKern");
+  setStationary(false);
+  _syncFromKerns();
+}
+void CMultioutputKern::_syncFromKerns()
+{
+  unsigned int maxD = 0;
+  unsigned int totalP = 0;
+  for(const auto& k : kerns)
+  {
+    if(k->getInputDim() > maxD) maxD = k->getInputDim();
+    totalP += k->getNumParams();
+  }
+  setInputDim(maxD + 1);
+  nParams = totalP;
+  clearTransforms();
+  unsigned int offset = 0;
+  for(const auto& k : kerns)
+  {
+    for(unsigned int t = 0; t < k->getNumTransforms(); t++)
+      addTransform(k->getTransform(t)->clone(), offset + k->getTransformIndex(t));
+    for(unsigned int p = 0; p < k->getNumParams(); p++)
+      setParamName(k->getParamName(p), offset + p);
+    offset += k->getNumParams();
+  }
+}
+unsigned int CMultioutputKern::_resolveCol(const CMatrix& X) const
+{
+  int c = indexDim < 0 ? static_cast<int>(X.getCols()) + indexDim : indexDim;
+  if(c < 0 || c >= static_cast<int>(X.getCols()))
+    throw ndlexceptions::Error("MultioutputKern: index_dim out of bounds");
+  return static_cast<unsigned int>(c);
+}
+CMatrix CMultioutputKern::_extractFeatures(const CMatrix& X, const std::vector<unsigned int>& rows,
+                                           unsigned int col, const CKern* k) const
+{
+  const bool keepAll = (k->getInputDim() == X.getCols());
+  const unsigned int ncols = keepAll ? X.getCols() : (X.getCols() - 1);
+  CMatrix out(static_cast<unsigned int>(rows.size()), ncols);
+  for(unsigned int i = 0; i < rows.size(); i++)
+  {
+    unsigned int dst = 0;
+    for(unsigned int c = 0; c < X.getCols(); c++)
+    {
+      if(!keepAll && c == col) continue;
+      out.setVal(X.getVal(rows[i], c), i, dst++);
+    }
+  }
+  return out;
+}
+const CKern* CMultioutputKern::_findCross(unsigned int i, unsigned int j) const
+{
+  for(const auto& e : crossKerns)
+    if(e.i == i && e.j == j)
+      return e.kern.get();
+  return nullptr;
+}
+double CMultioutputKern::getVariance() const { return kerns[0]->getVariance(); }
+void CMultioutputKern::setVariance(double val) { kerns[0]->setVariance(val); }
+void CMultioutputKern::setInitParam() {}
+void CMultioutputKern::setParam(double val, unsigned int paramNo)
+{
+  BOUNDCHECK(paramNo < nParams);
+  unsigned int offset = 0;
+  for(auto& k : kerns)
+  {
+    if(paramNo < offset + k->getNumParams())
+    {
+      k->setParam(val, paramNo - offset);
+      return;
+    }
+    offset += k->getNumParams();
+  }
+}
+double CMultioutputKern::getParam(unsigned int paramNo) const
+{
+  BOUNDCHECK(paramNo < nParams);
+  unsigned int offset = 0;
+  for(const auto& k : kerns)
+  {
+    if(paramNo < offset + k->getNumParams())
+      return k->getParam(paramNo - offset);
+    offset += k->getNumParams();
+  }
+  return 0.0;
+}
+double CMultioutputKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                        const CMatrix& X2, unsigned int index2) const
+{
+  const unsigned int col1 = _resolveCol(X1);
+  const unsigned int col2 = _resolveCol(X2);
+  const int idx1 = static_cast<int>(std::llround(X1.getVal(index1, col1)));
+  const int idx2 = static_cast<int>(std::llround(X2.getVal(index2, col2)));
+  if(idx1 < 0 || idx2 < 0) return 0.0;
+  const unsigned int u1 = static_cast<unsigned int>(idx1);
+  const unsigned int u2 = static_cast<unsigned int>(idx2);
+  const CKern* k = (u1 == u2)
+    ? (u1 < kerns.size() ? kerns[u1].get() : nullptr)
+    : _findCross(u1, u2);
+  if(!k) return 0.0;
+  CMatrix x1 = _extractFeatures(X1, {index1}, col1, k);
+  CMatrix x2 = _extractFeatures(X2, {index2}, col2, k);
+  return k->computeElement(x1, 0, x2, 0);
+}
+double CMultioutputKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  return computeElement(X, index, X, index);
+}
+void CMultioutputKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  compute(K, X, X);
+  K.setSymmetric(true);
+}
+void CMultioutputKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  DIMENSIONMATCH(K.getRows() == X.getRows());
+  DIMENSIONMATCH(K.getCols() == X2.getRows());
+  K.zeros();
+  const unsigned int col1 = _resolveCol(X);
+  const unsigned int col2 = _resolveCol(X2);
+  auto g1 = groupRowsByIndex(X, col1);
+  auto g2 = groupRowsByIndex(X2, col2);
+  for(const auto& a : g1)
+  {
+    if(a.first < 0) continue;
+    unsigned int u1 = static_cast<unsigned int>(a.first);
+    for(const auto& b : g2)
+    {
+      if(b.first < 0) continue;
+      unsigned int u2 = static_cast<unsigned int>(b.first);
+      const CKern* k = (u1 == u2)
+        ? (u1 < kerns.size() ? kerns[u1].get() : nullptr)
+        : _findCross(u1, u2);
+      if(!k) continue;
+      CMatrix X1sub = _extractFeatures(X, a.second, col1, k);
+      CMatrix X2sub = _extractFeatures(X2, b.second, col2, k);
+      CMatrix Ksub(static_cast<unsigned int>(a.second.size()), static_cast<unsigned int>(b.second.size()));
+      k->compute(Ksub, X1sub, X2sub);
+      for(unsigned int i = 0; i < a.second.size(); i++)
+        for(unsigned int j = 0; j < b.second.size(); j++)
+          K.setVal(Ksub.getVal(i, j), a.second[i], b.second[j]);
+    }
+  }
+}
+void CMultioutputKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  DIMENSIONMATCH(K.getRows() == X.getRows());
+  DIMENSIONMATCH(K.getCols() == 1);
+  for(unsigned int i = 0; i < X.getRows(); i++)
+    K.setVal(computeElement(X, i, X2, row), i, 0);
+}
+void CMultioutputKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X2));
+  if(!addG) gX.zeros();
+}
+void CMultioutputKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  if(!addG) gX.zeros();
+}
+void CMultioutputKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows() == 1);
+  DIMENSIONMATCH(g.getCols() == nParams);
+  g.zeros();
+  const unsigned int col1 = _resolveCol(X);
+  const unsigned int col2 = _resolveCol(X2);
+  auto g1 = groupRowsByIndex(X, col1);
+  auto g2 = groupRowsByIndex(X2, col2);
+  std::vector<unsigned int> offsets(kerns.size(), 0);
+  for(unsigned int i = 1; i < kerns.size(); i++)
+    offsets[i] = offsets[i - 1] + kerns[i - 1]->getNumParams();
+  for(const auto& a : g1)
+  {
+    if(a.first < 0) continue;
+    unsigned int u1 = static_cast<unsigned int>(a.first);
+    if(u1 >= kerns.size()) continue;
+    for(const auto& b : g2)
+    {
+      if(b.first != a.first) continue;
+      const CKern* k = kerns[u1].get();
+      CMatrix X1sub = _extractFeatures(X, a.second, col1, k);
+      CMatrix X2sub = _extractFeatures(X2, b.second, col2, k);
+      CMatrix cgSub = extractSubmatrix(cvGrd, a.second, b.second);
+      CMatrix gk(1, k->getNumParams());
+      k->getGradParams(gk, X1sub, X2sub, cgSub, false);
+      for(unsigned int p = 0; p < k->getNumParams(); p++)
+        g.addVal(gk.getVal(0, p), 0, offsets[u1] + p);
+    }
+  }
+  if(regularise) addPriorGrad(g);
+}
+void CMultioutputKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  getGradParams(g, X, X, cvGrd, regularise);
+}
+double CMultioutputKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  CMatrix g(1, nParams);
+  getGradParams(g, X, X2, cvGrd, false);
+  return g.getVal(0, index);
+}
+double CMultioutputKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  CMatrix g(1, nParams);
+  getGradParams(g, X, cvGrd, false);
+  return g.getVal(0, index);
+}
+void CMultioutputKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "indexDim", indexDim);
+  writeToStream(out, "numKerns", static_cast<unsigned int>(kerns.size()));
+  for(const auto& k : kerns)
+    k->toStream(out);
+  writeToStream(out, "numCrossKerns", static_cast<unsigned int>(crossKerns.size()));
+  for(const auto& e : crossKerns)
+  {
+    writeToStream(out, "crossI", e.i);
+    writeToStream(out, "crossJ", e.j);
+    e.kern->toStream(out);
+  }
+}
+void CMultioutputKern::readParamsFromStream(istream& in)
+{
+  setInputDim(readIntFromStream(in, "inputDim"));
+  indexDim = readIntFromStream(in, "indexDim");
+  unsigned int n = static_cast<unsigned int>(readIntFromStream(in, "numKerns"));
+  kerns.clear();
+  for(unsigned int i = 0; i < n; i++)
+    kerns.emplace_back(readKernFromStream(in));
+  unsigned int nc = static_cast<unsigned int>(readIntFromStream(in, "numCrossKerns"));
+  crossKerns.clear();
+  for(unsigned int i = 0; i < nc; i++)
+  {
+    unsigned int ci = static_cast<unsigned int>(readIntFromStream(in, "crossI"));
+    unsigned int cj = static_cast<unsigned int>(readIntFromStream(in, "crossJ"));
+    crossKerns.push_back({ci, cj, std::unique_ptr<CKern>(readKernFromStream(in))});
+  }
+  _syncFromKerns();
+}
+
+// ---------------------------------------------------------------------------
+// CIP-004A Phase 5c: MultioutputDerivativeKern (GPy multioutput_derivative_kern.py).
+// ---------------------------------------------------------------------------
+CMultioutputDerivKern::CMultioutputDerivKern() : CKern(), indexDim(-1)
+{
+  kerns.emplace_back(new CRbfKern(1));
+  kerns.emplace_back(new CDiffKern(*kerns[0], 0));
+  baseOwners = {0, 0};
+  _init();
+}
+CMultioutputDerivKern::CMultioutputDerivKern(const std::vector<const CKern*>& ks,
+                                             const std::vector<unsigned int>& owners,
+                                             int idxDim)
+  : CKern(), baseOwners(owners), indexDim(idxDim)
+{
+  if(ks.empty())
+    throw ndlexceptions::Error("MultioutputDerivativeKern requires at least one kernel");
+  if(owners.size() != ks.size())
+    throw ndlexceptions::Error("MultioutputDerivativeKern: baseOwners size must match kernels size");
+  for(const CKern* k : ks)
+  {
+    if(!k) throw ndlexceptions::Error("MultioutputDerivativeKern: null kernel");
+    kerns.emplace_back(k->clone());
+  }
+  _init();
+}
+CMultioutputDerivKern::CMultioutputDerivKern(const CMultioutputDerivKern& k)
+  : CKern(k), baseOwners(k.baseOwners), indexDim(k.indexDim)
+{
+  for(const auto& ptr : k.kerns)
+    kerns.emplace_back(ptr->clone());
+  _syncFromKerns();
+}
+CMultioutputDerivKern::~CMultioutputDerivKern() {}
+
+void CMultioutputDerivKern::_init()
+{
+  setType("multioutputderiv");
+  setName("MultioutputDerivativeKern");
+  setStationary(false);
+  _syncFromKerns();
+}
+void CMultioutputDerivKern::_syncFromKerns()
+{
+  uniqueOwners.clear();
+  for(unsigned int i = 0; i < kerns.size(); i++)
+  {
+    unsigned int own = baseOwners[i];
+    if(std::find(uniqueOwners.begin(), uniqueOwners.end(), own) == uniqueOwners.end())
+      uniqueOwners.push_back(own);
+  }
+  unsigned int maxD = 0;
+  for(const auto& k : kerns)
+    if(k->getInputDim() > maxD) maxD = k->getInputDim();
+  setInputDim(maxD + 1);
+  unsigned int totalP = 0;
+  for(unsigned int own : uniqueOwners)
+    totalP += kerns[own]->getNumParams();
+  nParams = totalP;
+  clearTransforms();
+  unsigned int offset = 0;
+  for(unsigned int own : uniqueOwners)
+  {
+    const CKern* k = kerns[own].get();
+    for(unsigned int t = 0; t < k->getNumTransforms(); t++)
+      addTransform(k->getTransform(t)->clone(), offset + k->getTransformIndex(t));
+    for(unsigned int p = 0; p < k->getNumParams(); p++)
+      setParamName(k->getParamName(p), offset + p);
+    offset += k->getNumParams();
+  }
+}
+void CMultioutputDerivKern::_propagateParamsFromOwner(unsigned int ownerIdx)
+{
+  const CKern* src = kerns[ownerIdx].get();
+  for(unsigned int i = 0; i < kerns.size(); i++)
+  {
+    if(i == ownerIdx || baseOwners[i] != ownerIdx) continue;
+    for(unsigned int p = 0; p < src->getNumParams(); p++)
+      kerns[i]->setParam(src->getParam(p), p);
+  }
+}
+unsigned int CMultioutputDerivKern::_resolveCol(const CMatrix& X) const
+{
+  int c = indexDim < 0 ? static_cast<int>(X.getCols()) + indexDim : indexDim;
+  if(c < 0 || c >= static_cast<int>(X.getCols()))
+    throw ndlexceptions::Error("MultioutputDerivativeKern: index_dim out of bounds");
+  return static_cast<unsigned int>(c);
+}
+CMatrix CMultioutputDerivKern::_extractFeatures(const CMatrix& X, const std::vector<unsigned int>& rows,
+                                                unsigned int col, const CKern* k) const
+{
+  const bool keepAll = (k->getInputDim() == X.getCols());
+  const unsigned int ncols = keepAll ? X.getCols() : (X.getCols() - 1);
+  CMatrix out(static_cast<unsigned int>(rows.size()), ncols);
+  for(unsigned int i = 0; i < rows.size(); i++)
+  {
+    unsigned int dst = 0;
+    for(unsigned int c = 0; c < X.getCols(); c++)
+    {
+      if(!keepAll && c == col) continue;
+      out.setVal(X.getVal(rows[i], c), i, dst++);
+    }
+  }
+  return out;
+}
+double CMultioutputDerivKern::getVariance() const { return kerns[uniqueOwners[0]]->getVariance(); }
+void CMultioutputDerivKern::setVariance(double val)
+{
+  kerns[uniqueOwners[0]]->setVariance(val);
+  _propagateParamsFromOwner(uniqueOwners[0]);
+}
+void CMultioutputDerivKern::setInitParam() {}
+void CMultioutputDerivKern::setParam(double val, unsigned int paramNo)
+{
+  BOUNDCHECK(paramNo < nParams);
+  unsigned int offset = 0;
+  for(unsigned int own : uniqueOwners)
+  {
+    unsigned int np = kerns[own]->getNumParams();
+    if(paramNo < offset + np)
+    {
+      kerns[own]->setParam(val, paramNo - offset);
+      _propagateParamsFromOwner(own);
+      return;
+    }
+    offset += np;
+  }
+}
+double CMultioutputDerivKern::getParam(unsigned int paramNo) const
+{
+  BOUNDCHECK(paramNo < nParams);
+  unsigned int offset = 0;
+  for(unsigned int own : uniqueOwners)
+  {
+    unsigned int np = kerns[own]->getNumParams();
+    if(paramNo < offset + np)
+      return kerns[own]->getParam(paramNo - offset);
+    offset += np;
+  }
+  return 0.0;
+}
+double CMultioutputDerivKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                             const CMatrix& X2, unsigned int index2) const
+{
+  CMatrix x1(1, X1.getCols()), x2(1, X2.getCols());
+  for(unsigned int c = 0; c < X1.getCols(); c++) x1.setVal(X1.getVal(index1, c), 0, c);
+  for(unsigned int c = 0; c < X2.getCols(); c++) x2.setVal(X2.getVal(index2, c), 0, c);
+  CMatrix K(1, 1);
+  compute(K, x1, x2);
+  return K.getVal(0, 0);
+}
+double CMultioutputDerivKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  return computeElement(X, index, X, index);
+}
+void CMultioutputDerivKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  compute(K, X, X);
+  K.setSymmetric(true);
+}
+void CMultioutputDerivKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  DIMENSIONMATCH(K.getRows() == X.getRows());
+  DIMENSIONMATCH(K.getCols() == X2.getRows());
+  K.zeros();
+  const unsigned int col1 = _resolveCol(X);
+  const unsigned int col2 = _resolveCol(X2);
+  auto g1 = groupRowsByIndex(X, col1);
+  auto g2 = groupRowsByIndex(X2, col2);
+  for(const auto& a : g1)
+  {
+    if(a.first < 0) continue;
+    unsigned int u1 = static_cast<unsigned int>(a.first);
+    if(u1 >= kerns.size()) continue;
+    for(const auto& b : g2)
+    {
+      if(b.first < 0) continue;
+      unsigned int u2 = static_cast<unsigned int>(b.first);
+      if(u2 >= kerns.size()) continue;
+      if(baseOwners[u1] != baseOwners[u2]) continue;
+
+      const CDiffKern* d1 = dynamic_cast<const CDiffKern*>(kerns[u1].get());
+      const CDiffKern* d2 = dynamic_cast<const CDiffKern*>(kerns[u2].get());
+      CMatrix X1sub = _extractFeatures(X, a.second, col1, kerns[u1].get());
+      CMatrix X2sub = _extractFeatures(X2, b.second, col2, kerns[u2].get());
+      CMatrix Ksub(static_cast<unsigned int>(a.second.size()), static_cast<unsigned int>(b.second.size()));
+      if(!d1 && !d2)
+        kerns[u1]->compute(Ksub, X1sub, X2sub);
+      else if(d1 && !d2)
+        d1->computeDKdX(Ksub, X1sub, X2sub);
+      else if(!d1 && d2)
+        d2->computeDKdX2(Ksub, X1sub, X2sub);
+      else
+        d1->computeDK2dXdX2(Ksub, X1sub, X2sub, d2->getDimension());
+
+      for(unsigned int i = 0; i < a.second.size(); i++)
+        for(unsigned int j = 0; j < b.second.size(); j++)
+          K.setVal(Ksub.getVal(i, j), a.second[i], b.second[j]);
+    }
+  }
+}
+void CMultioutputDerivKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const
+{
+  DIMENSIONMATCH(K.getRows() == X.getRows());
+  DIMENSIONMATCH(K.getCols() == 1);
+  for(unsigned int i = 0; i < X.getRows(); i++)
+    K.setVal(computeElement(X, i, X2, row), i, 0);
+}
+void CMultioutputDerivKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, const CMatrix& X2, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X2));
+  if(!addG) gX.zeros();
+}
+void CMultioutputDerivKern::getDiagGradX(CMatrix& gX, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(gX.dimensionsMatch(X));
+  if(!addG) gX.zeros();
+}
+void CMultioutputDerivKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows() == 1);
+  DIMENSIONMATCH(g.getCols() == nParams);
+  g.zeros();
+  const unsigned int col1 = _resolveCol(X);
+  const unsigned int col2 = _resolveCol(X2);
+  auto g1 = groupRowsByIndex(X, col1);
+  auto g2 = groupRowsByIndex(X2, col2);
+  std::vector<unsigned int> ownerOffsets(kerns.size(), 0);
+  {
+    unsigned int off = 0;
+    for(unsigned int own : uniqueOwners)
+    {
+      ownerOffsets[own] = off;
+      off += kerns[own]->getNumParams();
+    }
+  }
+  for(const auto& a : g1)
+  {
+    if(a.first < 0) continue;
+    unsigned int u1 = static_cast<unsigned int>(a.first);
+    if(u1 >= kerns.size()) continue;
+    for(const auto& b : g2)
+    {
+      if(b.first < 0) continue;
+      unsigned int u2 = static_cast<unsigned int>(b.first);
+      if(u2 >= kerns.size()) continue;
+      if(baseOwners[u1] != baseOwners[u2]) continue;
+
+      unsigned int own = baseOwners[u1];
+      unsigned int np = kerns[own]->getNumParams();
+      const CDiffKern* d1 = dynamic_cast<const CDiffKern*>(kerns[u1].get());
+      const CDiffKern* d2 = dynamic_cast<const CDiffKern*>(kerns[u2].get());
+      CMatrix X1sub = _extractFeatures(X, a.second, col1, kerns[u1].get());
+      CMatrix X2sub = _extractFeatures(X2, b.second, col2, kerns[u2].get());
+      CMatrix cgSub = extractSubmatrix(cvGrd, a.second, b.second);
+      CMatrix gk(1, np);
+      if(!d1 && !d2)
+        kerns[u1]->getGradParams(gk, X1sub, X2sub, cgSub, false);
+      else if(d1 && !d2)
+        d1->getGradParamsDKdX(gk, X1sub, X2sub, cgSub, false);
+      else if(!d1 && d2)
+        d2->getGradParamsDKdX2(gk, X1sub, X2sub, cgSub, false);
+      else
+        d1->getGradParamsDK2dXdX2(gk, X1sub, X2sub, d2->getDimension(), cgSub, false);
+
+      for(unsigned int p = 0; p < np; p++)
+        g.addVal(gk.getVal(0, p), 0, ownerOffsets[own] + p);
+    }
+  }
+  if(regularise) addPriorGrad(g);
+}
+void CMultioutputDerivKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  getGradParams(g, X, X, cvGrd, regularise);
+}
+double CMultioutputDerivKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const
+{
+  CMatrix g(1, nParams);
+  getGradParams(g, X, X2, cvGrd, false);
+  return g.getVal(0, index);
+}
+double CMultioutputDerivKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const
+{
+  CMatrix g(1, nParams);
+  getGradParams(g, X, cvGrd, false);
+  return g.getVal(0, index);
+}
+void CMultioutputDerivKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "indexDim", indexDim);
+  writeToStream(out, "numKerns", static_cast<unsigned int>(kerns.size()));
+  for(unsigned int i = 0; i < kerns.size(); i++)
+  {
+    writeToStream(out, "baseOwner", baseOwners[i]);
+    kerns[i]->toStream(out);
+  }
+}
+void CMultioutputDerivKern::readParamsFromStream(istream& in)
+{
+  setInputDim(readIntFromStream(in, "inputDim"));
+  indexDim = readIntFromStream(in, "indexDim");
+  unsigned int n = static_cast<unsigned int>(readIntFromStream(in, "numKerns"));
+  kerns.clear();
+  baseOwners.clear();
+  for(unsigned int i = 0; i < n; i++)
+  {
+    baseOwners.push_back(static_cast<unsigned int>(readIntFromStream(in, "baseOwner")));
+    kerns.emplace_back(readKernFromStream(in));
+  }
+  _syncFromKerns();
+}
+
 // CIP-004A Phase 2: GPy spectral periodic kernels (GPy periodic.py).
 // Value path (K, Kdiag), analytic parameter gradients (port of GPy's update_gradients_full) and
 // input gradients (an addition over GPy). Checked by finite differences in testGpyPhase2Kern and
@@ -12125,6 +16781,46 @@ CKern* readKernFromStream(istream& in)
     pkern = new CPeriodicMatern52Kern();
   else if(type=="linfull")
     pkern = new CLinearFullKern();
+  else if(type=="spline")
+    pkern = new CSplineKern();
+  else if(type=="trunclinear")
+    pkern = new CTruncLinearKern();
+  else if(type=="trunclinearinf")
+    pkern = new CTruncLinearInfKern();
+  else if(type=="polybasis")
+    pkern = new CPolyBasisFuncKern();
+  else if(type=="linslopebasis")
+    pkern = new CLinearSlopeBasisFuncKern();
+  else if(type=="changepointbasis")
+    pkern = new CChangePointBasisFuncKern();
+  else if(type=="domain")
+    pkern = new CDomainKern();
+  else if(type=="logisticbasis")
+    pkern = new CLogisticBasisFuncKern();
+  else if(type=="symmetric")
+    pkern = new CSymmetricKern();
+  else if(type=="gridrbf")
+    pkern = new CGridRbfKern();
+  else if(type=="split")
+    pkern = new CSplitKern();
+  else if(type=="detime")
+    pkern = new CDeTimeKern();
+  else if(type=="integral")
+    pkern = new CIntegralKern();
+  else if(type=="integrallimits")
+    pkern = new CIntegralLimitsKern();
+  else if(type=="mdintegrallimits")
+    pkern = new CMultiDimIntegralLimitsKern();
+  else if(type=="diff")
+    pkern = new CDiffKern();
+  else if(type=="independ")
+    pkern = new CIndependentOutputsKern();
+  else if(type=="hierarchy")
+    pkern = new CHierarchicalKern();
+  else if(type=="multioutput")
+    pkern = new CMultioutputKern();
+  else if(type=="multioutputderiv")
+    pkern = new CMultioutputDerivKern();
   else
     throw ndlexceptions::StreamFormatError("type", "Unknown kernel type " + type);
   pkern->readParamsFromStream(in);  

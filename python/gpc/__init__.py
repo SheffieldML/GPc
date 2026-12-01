@@ -39,11 +39,14 @@ from .models import (
     GPHeteroscedasticRegression,
     GPLVM,
     GPRegression,
+    InputWarpedGP,
     MRD,
     SVGP,
     SparseGPClassification,
     SparseGPClassificationUncertainInput,
     SparseGPRegression,
+    TPRegression,
+    WarpedGP,
 )
 
 __all__ = [
@@ -62,6 +65,9 @@ __all__ = [
     "SVGP",
     "SparseGPClassification",
     "SparseGPClassificationUncertainInput",
+    "TPRegression",
+    "WarpedGP",
+    "InputWarpedGP",
     "likelihoods",
     "Matrix",
     "GpcError",

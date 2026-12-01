@@ -3,7 +3,7 @@ id: "flexibility-with-performance"
 title: "Flexibility Without a Performance Tax"
 status: "Active"
 created: "2026-11-13"
-last_reviewed: "2026-11-13"
+last_reviewed: "2026-12-01"
 review_frequency: "Annual"
 conflicts_with: ["compose-through-interfaces"]
 tags:
@@ -27,6 +27,7 @@ tags:
 - Offering FTC, DTC, FITC, and PITC approximations so large data sets stay tractable without abandoning the GP interface
 - Prefetching distances and kernel submatrices (`updateX`) when X changes, instead of recomputing them on every element access
 - Keeping command-line training of the oil and sinc examples interactive (minutes, not hours) on ordinary hardware
+- Keeping parameter metadata (paths, transforms, tie groups) on the host while passing flat contiguous parameter vectors to optimisers and samplers, enabling batched restarts, multi-chain HMC, and future GPU deployment
 
 **Counter-examples**:
 - Adding a high-level scripting layer that reallocates full kernel matrices on every likelihood evaluation

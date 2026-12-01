@@ -54,7 +54,7 @@ This CIP adds `CMixedNoise` in C++ and `gpc.likelihoods.MixedNoise` / `gpc.likel
 
 - Holds child `CNoise*` objects, one per output, and an integer `output_index` vector of length \(N\).
 - **Gaussian path (Phase 1, GPy parity)**: when all children are `CGaussianNoise`, expose a per-datum diagonal noise vector so exact FTC / DTCVAR inference stays closed-form.
-- **Non-Gaussian path (Phase 2, GPc extension)**: dispatch `logDensity`, 1st to 3rd derivatives and parameter gradients per row to the child `CNoise`, for Laplace, EP and SVGP.
+- **Non-Gaussian path (Phase 2, GPc extension)**: group rows by `output_index` and dispatch `logDensity`, 1st to 3rd derivatives and parameter gradients per output channel (contiguous slices rather than per-datum branching, keeping the path vector- and accelerator-friendly), for Laplace, EP and SVGP.
 - **Parameter paths**: child parameters are named by output and noise family, for example `mixed_noise.Gaussian_noise_0.variance`, in line with GPy's `Gaussian_noise` naming. Confirm the exact GPy path string against `GPy` before fixing it.
 - **Stream I/O**: child count, child blocks and output-index metadata, under a versioned key.
 

@@ -2,8 +2,8 @@
 author: "Neil Lawrence"
 created: "2026-11-30"
 id: "004E"
-last_updated: "2026-11-30"
-status: "Proposed"
+last_updated: "2026-12-01"
+status: "Implemented"
 compressed: false
 related_requirements: ["001B", "0019", "000E"]
 related_cips: ["003A", "0031", "001D"]
@@ -24,9 +24,9 @@ title: "Remaining GPy likelihoods and composable link functions"
 ## Status
 
 - [x] Proposed - Initial idea documented
-- [ ] Accepted - Approved, ready to start work
-- [ ] In Progress - Actively being implemented
-- [ ] Implemented - Work complete, awaiting verification
+- [x] Accepted - Approved, ready to start work (2026-12-01)
+- [x] In Progress - Actively being implemented (2026-12-01)
+- [x] Implemented - Work complete, awaiting verification (2026-12-01)
 - [ ] Closed - Verified and complete
 - [ ] Rejected - Will not be implemented
 - [ ] Deferred - Postponed
@@ -99,9 +99,9 @@ Each implements the `CNoise` Laplace/EP/SVGP density and derivative contract fro
 
 ## Implementation Status
 
-- [ ] Phase 1: `CLinkFunction` and `gpc.likelihoods.link_functions`
-- [ ] Phase 2: `LogGaussian`, `Weibull`, `LogLogistic` in C++ and Python
-- [ ] Phase 3: GPy `v1.16.0rc2` parity tests and stream round-trips
+- [x] Phase 1: `CLinkFunction` and `gpc.likelihoods.link_functions`
+- [x] Phase 2: `LogGaussian`, `Weibull`, `LogLogistic` in C++ and Python
+- [x] Phase 3: GPy `v1.16.0rc2` parity tests and stream round-trips
 
 ## References
 

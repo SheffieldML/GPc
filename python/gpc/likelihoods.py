@@ -97,6 +97,142 @@ class Gamma(Likelihood):
         self.beta = float(beta)
 
 
+# --- CIP-004E: Composable link functions (GPy.likelihoods.link_functions) ---
+
+
+class _LinkFunction:
+    """Base class for C++-backed link functions (CIP-004E)."""
+
+    spec: str
+
+    def _eval(self, f: Any, order: int) -> np.ndarray:
+        arr = np.asarray(f, dtype=float)
+        out = np.asarray(_gpc.link_eval(self.spec, arr.reshape(-1), order), dtype=float)
+        return out.reshape(arr.shape)
+
+    def transf(self, f: Any) -> np.ndarray:
+        return self._eval(f, 0)
+
+    def dtransf_df(self, f: Any) -> np.ndarray:
+        return self._eval(f, 1)
+
+    def d2transf_df2(self, f: Any) -> np.ndarray:
+        return self._eval(f, 2)
+
+    def d3transf_df3(self, f: Any) -> np.ndarray:
+        return self._eval(f, 3)
+
+
+class _IdentityLink(_LinkFunction):
+    spec = "identity"
+
+
+class _ProbitLink(_LinkFunction):
+    spec = "probit"
+
+
+class _ScaledProbitLink(_LinkFunction):
+    def __init__(self, nu: float = 1.0) -> None:
+        if nu <= 0.0:
+            raise ValueError("ScaledProbit requires nu > 0")
+        self.nu = float(nu)
+        self.spec = f"scaled_probit:{self.nu!r}"
+
+
+class _CloglogLink(_LinkFunction):
+    spec = "cloglog"
+
+
+class _LogLink(_LinkFunction):
+    spec = "log"
+
+
+class _LogEx1Link(_LinkFunction):
+    spec = "log_ex_1"
+
+
+class _ReciprocalLink(_LinkFunction):
+    spec = "reciprocal"
+
+
+class _HeavisideLink(_LinkFunction):
+    spec = "heaviside"
+
+
+class _LinkFunctionsNamespace:
+    """GPy-compatible ``gpc.likelihoods.link_functions`` namespace (CIP-004E)."""
+
+    GPTransformation = _LinkFunction
+    Identity = _IdentityLink
+    Probit = _ProbitLink
+    ScaledProbit = _ScaledProbitLink
+    Cloglog = _CloglogLink
+    Log = _LogLink
+    Log_ex_1 = _LogEx1Link
+    Reciprocal = _ReciprocalLink
+    Heaviside = _HeavisideLink
+
+
+link_functions = _LinkFunctionsNamespace()
+
+
+class _LinkedScalarLikelihood(Likelihood):
+    """Scalar likelihood supporting ``gp_link`` and 1st..3rd f-derivatives (CIP-004E)."""
+
+    def __init__(self, type: str, gp_link: Any = None, **params: float) -> None:
+        super().__init__(type, **params)
+        self.gp_link = gp_link
+
+    def _call_params(self) -> dict[str, Any]:
+        d: dict[str, Any] = dict(self.params)
+        if self.gp_link is not None:
+            d["gp_link"] = self.gp_link.spec if hasattr(self.gp_link, "spec") else str(self.gp_link)
+        return d
+
+    def logpdf(self, f: Any, y: Any) -> np.ndarray:
+        return _gpc.noise_log_density(self.type, _as1d(y), _as1d(f), self._call_params())
+
+    def dlogpdf_df(self, f: Any, y: Any) -> np.ndarray:
+        return _gpc.noise_laplace_derivs(self.type, _as1d(y), _as1d(f), self._call_params())[1]
+
+    def d2logpdf_df2(self, f: Any, y: Any) -> np.ndarray:
+        return _gpc.noise_laplace_derivs(self.type, _as1d(y), _as1d(f), self._call_params())[2]
+
+    def d3logpdf_df3(self, f: Any, y: Any) -> np.ndarray:
+        return _gpc.noise_laplace_derivs(self.type, _as1d(y), _as1d(f), self._call_params())[3]
+
+
+class LogGaussian(_LinkedScalarLikelihood):
+    """Log-Gaussian likelihood matching ``GPy.likelihoods.loggaussian.LogGaussian``."""
+
+    def __init__(self, gp_link: Any = None, sigma: float = 1.0) -> None:
+        if gp_link is None:
+            gp_link = link_functions.Identity()
+        super().__init__("log_gaussian", gp_link=gp_link, sigma=sigma)
+        self.sigma = float(sigma)
+        self.variance = self.sigma * self.sigma
+
+
+class Weibull(_LinkedScalarLikelihood):
+    """Weibull likelihood matching ``GPy.likelihoods.weibull.Weibull``."""
+
+    def __init__(self, gp_link: Any = None, beta: float = 1.0) -> None:
+        if gp_link is None:
+            gp_link = link_functions.Log()
+        super().__init__("weibull", gp_link=gp_link, beta=beta)
+        self.beta = float(beta)
+
+
+class LogLogistic(_LinkedScalarLikelihood):
+    """Log-Logistic likelihood matching ``GPy.likelihoods.loglogistic.LogLogistic``."""
+
+    def __init__(self, gp_link: Any = None, r: float = 1.0) -> None:
+        if gp_link is None:
+            gp_link = link_functions.Log()
+        super().__init__("log_logistic", gp_link=gp_link, r=r)
+        self.r = float(r)
+
+
 class _MultiClass(Likelihood):
     """Block likelihood over ``K`` latent functions per datum (CIP-003E).
 
@@ -224,6 +360,12 @@ def from_dict(d: Mapping[str, Any]) -> Likelihood:
         return Exponential()
     if t == "gamma":
         return Gamma(beta=float(d.get("beta", 1.0)))
+    if t == "log_gaussian":
+        return LogGaussian(sigma=float(d.get("sigma", 1.0)))
+    if t == "weibull":
+        return Weibull(beta=float(d.get("beta", 1.0)))
+    if t == "log_logistic":
+        return LogLogistic(r=float(d.get("r", 1.0)))
     if t in ("robustmax", "robust_max"):
         return RobustMax(num_classes=int(d["num_classes"]), eps=float(d.get("eps", 1e-3)))
     if t == "softmax":
@@ -246,6 +388,10 @@ __all__ = [
     "Binomial",
     "Exponential",
     "Gamma",
+    "LogGaussian",
+    "Weibull",
+    "LogLogistic",
+    "link_functions",
     "RobustMax",
     "Softmax",
     "from_dict",

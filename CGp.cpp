@@ -731,8 +731,11 @@ double CGp::noisePriorGradBeta() const
 void CGp::sampledParams(std::vector<SampledParam>& params) const
 {
   params.clear();
-  if(isOptimiseX() || isOutputScaleLearnt() || isEpInference() || isLaplaceInference())
-    throw ndlexceptions::NotImplementedError("CGp::sampledParams supports only exact or sparse models with kernel and likelihood.variance parameters (CIP-003B).");
+  // CIP-0044: Laplace on FTC optimises kernel parameters only (CIP-0033), which are described
+  // below, and its objective gradient is checked against finite differences (testLaplaceGrad),
+  // so INLA-style hyperparameter integration can use this target. EP is still refused.
+  if(isOptimiseX() || isOutputScaleLearnt() || isEpInference())
+    throw ndlexceptions::NotImplementedError("CGp::sampledParams supports only exact, sparse or Laplace models with kernel and likelihood.variance parameters (CIP-003B, CIP-0044).");
   if(isSparseApproximation() && !isInducingFixed())
     throw ndlexceptions::NotImplementedError("CGp::sampledParams for sparse models requires fixed inducing points (call setInducingFixed(true)); inducing inputs have no prior (CIP-003B).");
   for(unsigned int i=0; i<pkern->getNumParams(); i++)

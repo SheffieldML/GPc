@@ -2,8 +2,8 @@
 author: "Neil Lawrence"
 created: "2026-11-30"
 id: "004A"
-last_updated: "2026-11-30"
-status: "Implemented"
+last_updated: "2026-12-01"
+status: "Closed"
 compressed: false
 related_requirements: ["0005", "000E", "0008", "0006", "001F"]
 related_cips: ["000C", "0014", "001D", "0038", "0048", "004B"]
@@ -27,7 +27,7 @@ title: "GPy 1.16rc covariance parity — complete remaining GPy.kern catalogue"
 - [x] Accepted - Approved, ready to start work (2026-11-30)
 - [x] In Progress - Actively being implemented (Phase 1 on branch `cip004A-gpy-covariance-parity`)
 - [x] Implemented - Work complete, awaiting verification (Phases 1–6 implemented and verified against GPy 1.16.0rc2)
-- [ ] Closed - Verified and complete
+- [x] Closed - Verified and complete (2026-12-01)
 - [ ] Rejected - Will not be implemented
 - [ ] Deferred - Postponed
 

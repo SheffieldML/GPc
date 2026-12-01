@@ -1,7 +1,7 @@
 ---
 id: "2026-11-30_cip004A-phase1-wiener-static"
 title: "CIP-004A Phase 1: Wrap WienerVelocity and implement Fixed, Precomputed, WhiteHeteroscedastic"
-status: "In Progress"
+status: "Completed"
 priority: "High"
 created: "2026-11-30"
 last_updated: "2026-11-30"

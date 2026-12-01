@@ -2,8 +2,8 @@
 author: "Neil Lawrence"
 created: "2026-11-30"
 id: "004F"
-last_updated: "2026-11-30"
-status: "Proposed"
+last_updated: "2026-12-01"
+status: "Implemented"
 compressed: false
 related_requirements: ["0006", "001B", "000E"]
 related_cips: ["000D", "003A", "004A", "004E"]
@@ -24,9 +24,9 @@ title: "Mixed-noise multi-output likelihoods (MixedNoise and MultioutputLikeliho
 ## Status
 
 - [x] Proposed - Initial idea documented
-- [ ] Accepted - Approved, ready to start work
-- [ ] In Progress - Actively being implemented
-- [ ] Implemented - Work complete, awaiting verification
+- [x] Accepted - Approved, ready to start work (2026-12-01)
+- [x] In Progress - Actively being implemented (2026-12-01)
+- [x] Implemented - Work complete, awaiting verification (2026-12-01)
 - [ ] Closed - Verified and complete
 - [ ] Rejected - Will not be implemented
 - [ ] Deferred - Postponed

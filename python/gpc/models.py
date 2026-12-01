@@ -396,6 +396,7 @@ class GPCoregionalizedRegression(GPRegression):
         kernel: Any,
         rank: int = 1,
         *,
+        likelihood: Any = None,
         indexwhite: bool = True,
         verbosity: int = 0,
     ) -> None:
@@ -411,11 +412,35 @@ class GPCoregionalizedRegression(GPRegression):
             k: kern_mod.Kern = kernel
         else:
             k = mo.ICM(q, D, kernel, W_rank=int(rank))
+        init_variances: list[float] | None = None
+        if likelihood is not None:
+            from . import likelihoods as lik_mod
+
+            if not isinstance(likelihood, lik_mod.MixedNoise):
+                raise TypeError(
+                    "GPCoregionalizedRegression likelihood must be a gpc.likelihoods.MixedNoise"
+                )
+            if len(likelihood.likelihoods_list) != D:
+                raise ValueError(
+                    f"MixedNoise has {len(likelihood.likelihoods_list)} likelihoods, expected {D}"
+                )
+            if not likelihood.is_all_gaussian:
+                raise TypeError(
+                    "Exact GPCoregionalizedRegression requires all-Gaussian MixedNoise"
+                )
+            init_variances = [l.variance for l in likelihood.likelihoods_list]
+            indexwhite = True
         if indexwhite and not _contains_indexwhite(k):
-            k = k + kern_mod.IndexWhite(
-                1, output_dim=D, variance=0.1, active_dims=[q]
-            )
+            if init_variances is not None:
+                k = k + kern_mod.IndexWhite(
+                    1, output_dim=D, variances=init_variances, active_dims=[q]
+                )
+            else:
+                k = k + kern_mod.IndexWhite(
+                    1, output_dim=D, variance=0.1, active_dims=[q]
+                )
         self._num_outputs = D
+        self.likelihood = likelihood
         self._input_dim = q
         super().__init__(X, Y, kernel=k, verbosity=verbosity)
 

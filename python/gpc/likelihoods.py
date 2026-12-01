@@ -233,6 +233,121 @@ class LogLogistic(_LinkedScalarLikelihood):
         self.r = float(r)
 
 
+# --- CIP-004F: MixedNoise and MultioutputLikelihood ---
+
+
+class MixedNoise(Likelihood):
+    """Per-output observation likelihoods matching ``GPy.likelihoods.MixedNoise`` (CIP-004F).
+
+    Dispatches per output channel by grouping rows on ``Y_metadata['output_index']``
+    (contiguous channel slices rather than per-datum branching). Supports both
+    all-Gaussian channels (exact inference parity with GPy) and mixed non-Gaussian
+    channels for ``logpdf`` evaluation.
+    """
+
+    def __init__(self, likelihoods_list: Any, name: str = "mixed_noise") -> None:
+        liks = list(likelihoods_list)
+        if not liks:
+            raise ValueError("MixedNoise requires a non-empty list of likelihoods")
+        super().__init__("mixed_noise")
+        self.likelihoods_list = liks
+        self.name = str(name)
+
+    @property
+    def is_all_gaussian(self) -> bool:
+        return all(isinstance(l, Gaussian) for l in self.likelihoods_list)
+
+    def _output_index(self, Y_metadata: Any) -> np.ndarray:
+        if Y_metadata is None or "output_index" not in Y_metadata:
+            raise ValueError("MixedNoise requires Y_metadata['output_index']")
+        ind = np.asarray(Y_metadata["output_index"], dtype=int).reshape(-1)
+        if ind.size > 0 and (ind.min() < 0 or ind.max() >= len(self.likelihoods_list)):
+            raise IndexError(
+                f"output_index out of range [0, {len(self.likelihoods_list) - 1}]"
+            )
+        return ind
+
+    def gaussian_variance(self, Y_metadata: Any) -> np.ndarray:
+        if not self.is_all_gaussian:
+            raise TypeError("gaussian_variance requires all child likelihoods to be Gaussian")
+        ind = self._output_index(Y_metadata)
+        variance = np.zeros(ind.size, dtype=float)
+        for j, lik in enumerate(self.likelihoods_list):
+            mask = ind == j
+            if np.any(mask):
+                variance[mask] = lik.variance
+        return variance
+
+    def exact_inference_gradients(self, dL_dKdiag: Any, Y_metadata: Any) -> np.ndarray:
+        if not self.is_all_gaussian:
+            raise TypeError("exact_inference_gradients requires all child likelihoods to be Gaussian")
+        ind = self._output_index(Y_metadata)
+        d = np.asarray(dL_dKdiag, dtype=float).reshape(-1)
+        return np.array(
+            [float(d[ind == j].sum()) for j in range(len(self.likelihoods_list))],
+            dtype=float,
+        )
+
+    def predictive_values(
+        self, mu: Any, var: Any, full_cov: bool = False, Y_metadata: Any = None
+    ) -> tuple[np.ndarray, np.ndarray]:
+        mu_arr = np.asarray(mu, dtype=float)
+        var_arr = np.array(var, dtype=float, copy=True)
+        noise_var = self.gaussian_variance(Y_metadata)
+        if full_cov:
+            var_arr += np.diag(noise_var)
+        else:
+            var_arr += noise_var.reshape(var_arr.shape)
+        return mu_arr, var_arr
+
+    def log_predictive_density(
+        self, y_test: Any, mu_star: Any, var_star: Any, Y_metadata: Any = None
+    ) -> np.ndarray:
+        ind = self._output_index(Y_metadata)
+        y_arr = np.asarray(y_test, dtype=float)
+        mu_arr = np.asarray(mu_star, dtype=float)
+        var_arr = np.asarray(var_star, dtype=float)
+        lpd = np.zeros_like(y_arr, dtype=float)
+        for j, lik in enumerate(self.likelihoods_list):
+            mask = ind == j
+            if not np.any(mask):
+                continue
+            if isinstance(lik, Gaussian):
+                tot_var = var_arr[mask] + lik.variance
+                lpd[mask] = (
+                    -0.5 * np.log(2.0 * np.pi * tot_var)
+                    - 0.5 * ((y_arr[mask] - mu_arr[mask]) ** 2) / tot_var
+                )
+            else:
+                lpd[mask] = lik.logpdf(mu_arr[mask], y_arr[mask]).reshape(y_arr[mask].shape)
+        return lpd
+
+    def logpdf(self, f: Any, y: Any, Y_metadata: Any = None) -> np.ndarray:
+        """Elementwise ``log p(y|f)`` dispatched per output channel (contiguous slices)."""
+        ind = self._output_index(Y_metadata)
+        f_arr = _as1d(f)
+        y_arr = _as1d(y)
+        out = np.empty_like(f_arr, dtype=float)
+        for j, lik in enumerate(self.likelihoods_list):
+            mask = ind == j
+            if np.any(mask):
+                out[mask] = lik.logpdf(f_arr[mask], y_arr[mask])
+        return out
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "type": "mixed_noise",
+            "name": self.name,
+            "likelihoods_list": [l.to_dict() for l in self.likelihoods_list],
+        }
+
+
+class MultioutputLikelihood(MixedNoise):
+    """Alias matching ``GPy.likelihoods.MultioutputLikelihood`` (CIP-004F)."""
+
+    pass
+
+
 class _MultiClass(Likelihood):
     """Block likelihood over ``K`` latent functions per datum (CIP-003E).
 
@@ -366,6 +481,9 @@ def from_dict(d: Mapping[str, Any]) -> Likelihood:
         return Weibull(beta=float(d.get("beta", 1.0)))
     if t == "log_logistic":
         return LogLogistic(r=float(d.get("r", 1.0)))
+    if t in ("mixed_noise", "multioutput_likelihood"):
+        liks = [from_dict(sub) for sub in d["likelihoods_list"]]
+        return MixedNoise(liks, name=str(d.get("name", "mixed_noise")))
     if t in ("robustmax", "robust_max"):
         return RobustMax(num_classes=int(d["num_classes"]), eps=float(d.get("eps", 1e-3)))
     if t == "softmax":
@@ -391,6 +509,8 @@ __all__ = [
     "LogGaussian",
     "Weibull",
     "LogLogistic",
+    "MixedNoise",
+    "MultioutputLikelihood",
     "link_functions",
     "RobustMax",
     "Softmax",

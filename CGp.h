@@ -430,6 +430,9 @@ public:
   // (kernel paths such as rbf.lengthscale, or likelihood.variance). The model
   // does not take ownership of dist; it must outlive the model.
   void addPriorByPath(const string& path, CDist* dist);
+  void constrainBounded(const string& path, double lower, double upper);
+  void constrainPositive(const string& path);
+  void unconstrain(const string& path);
   // CIP-003B: log prior and its gradient (log-likelihood convention) for likelihood.variance.
   // CIP-003B: sampling target (exact FTC, Gaussian likelihood only for now).
   void sampledParams(std::vector<SampledParam>& params) const;

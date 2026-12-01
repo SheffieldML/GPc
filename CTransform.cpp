@@ -1,4 +1,6 @@
 #include "CTransform.h"
+#include <iomanip>
+#include <sstream>
 
 const double CTransform::eps = 1e-16;
 CTransform* CTransform::defaultPositive()
@@ -19,6 +21,16 @@ CTransform* CTransform::getNewTransformPointer(const string transformType)
     return new CExpTransform();
   else if(transformType=="linear")
     return new CLinearTransform();
+  else if(transformType.compare(0, 8, "bounded:") == 0)
+  {
+    string body = transformType.substr(8);
+    size_t comma = body.find(',');
+    if(comma == string::npos)
+      throw ndlexceptions::Error("Invalid bounded transform spec: " + transformType);
+    double lo = atof(body.substr(0, comma).c_str());
+    double hi = atof(body.substr(comma + 1).c_str());
+    return new CBoundedTransform(lo, hi);
+  }
   else
     throw ndlexceptions::Error("Transform type " + transformType + " is currently unknown.");
 }
@@ -182,6 +194,55 @@ double CSigmoidTransform::logJacobian(double x) const
 double CSigmoidTransform::gradLogJacobian(double x) const
 {
   return 1.0 - 2.0*x;
+}
+
+CBoundedTransform::CBoundedTransform(double lo, double hi)
+  : lower(lo), upper(hi)
+{
+  if(!std::isfinite(lower) || !std::isfinite(upper) || !(lower < upper))
+    throw ndlexceptions::Error("CBoundedTransform requires finite lower < upper");
+  transform = true;
+  std::ostringstream oss;
+  oss << "bounded:" << std::setprecision(17) << lower << "," << upper;
+  setType(oss.str());
+}
+
+double CBoundedTransform::atox(double a) const
+{
+  double s;
+  if(a < -limVal)
+    s = ndlutil::EPS;
+  else if(a < limVal)
+    s = ndlutil::sigmoid(a);
+  else
+    s = 1.0 - ndlutil::EPS;
+  return lower + (upper - lower) * s;
+}
+
+double CBoundedTransform::xtoa(double x) const
+{
+  double s = (x - lower) / (upper - lower);
+  SANITYCHECK(s > 0.0 && s < 1.0);
+  return ndlutil::invSigmoid(s);
+}
+
+double CBoundedTransform::gradfact(double x) const
+{
+  double s = (x - lower) / (upper - lower);
+  return (upper - lower) * s * (1.0 - s);
+}
+
+double CBoundedTransform::logJacobian(double x) const
+{
+  double s = (x - lower) / (upper - lower);
+  SANITYCHECK(s > 0.0 && s < 1.0);
+  return log(upper - lower) + log(s) + log1p(-s);
+}
+
+double CBoundedTransform::gradLogJacobian(double x) const
+{
+  double s = (x - lower) / (upper - lower);
+  return 1.0 - 2.0 * s;
 }
 
 void CParamTransforms::writeParamsToStream(ostream& out) const

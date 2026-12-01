@@ -488,6 +488,7 @@ class CKern : public CMatInterface, public CStreamInterface, public CTransformab
   virtual void setByPath(const string& path, double val);
   virtual void constrainPositive(const string& path);
   virtual void constrainZeroOne(const string& path);
+  virtual void constrainBounded(const string& path, double lower, double upper);
   virtual void constrainNone(const string& path);
   // GPy default component name for this kernel type (e.g. Mat32, rbf).
   virtual string gpyComponentName() const;
@@ -710,6 +711,7 @@ class CComponentKern : public CKern
   virtual void setByPath(const string& path, double val);
   virtual void constrainPositive(const string& path);
   virtual void constrainZeroOne(const string& path);
+  virtual void constrainBounded(const string& path, double lower, double upper);
   virtual void constrainNone(const string& path);
   // Rebuild parent transform list from children (shared pointers, no delete).
   void syncTransformsFromComponents();

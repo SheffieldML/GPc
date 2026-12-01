@@ -231,6 +231,158 @@ class CWangDist : public CDist {
    void _init();
   double M;
 };
+
+// CIP-004D: General-mean Gaussian prior N(mu, sigma^2).
+class CNormalDist : public CDist {
+ public:
+  CNormalDist(double mu=0.0, double sigma=1.0);
+  CNormalDist(const CNormalDist&);
+  ~CNormalDist() {}
+  CNormalDist* clone() const { return new CNormalDist(*this); }
+  double getParam(unsigned int paramNo) const;
+  void setParam(double val, unsigned int paramNo);
+  double getGradInput(double x) const;
+  void setInitParam();
+  double logProb(double val) const;
+ private:
+  void _init();
+  double mu;
+  double sigma;
+};
+
+// CIP-004D: Log-Gaussian prior LogN(mu, sigma^2) on x > 0.
+class CLogGaussianDist : public CDist {
+ public:
+  CLogGaussianDist(double mu=0.0, double sigma=1.0);
+  CLogGaussianDist(const CLogGaussianDist&);
+  ~CLogGaussianDist() {}
+  CLogGaussianDist* clone() const { return new CLogGaussianDist(*this); }
+  double getParam(unsigned int paramNo) const;
+  void setParam(double val, unsigned int paramNo);
+  double getGradInput(double x) const;
+  void setInitParam();
+  double logProb(double val) const;
+ private:
+  void _init();
+  double mu;
+  double sigma;
+};
+
+// CIP-004D: Half-Student-t prior HalfT(A, nu) on x > 0 (GPy v1.16.0rc2).
+class CHalfTDist : public CDist {
+ public:
+  CHalfTDist(double A=1.0, double nu=1.0);
+  CHalfTDist(const CHalfTDist&);
+  ~CHalfTDist() {}
+  CHalfTDist* clone() const { return new CHalfTDist(*this); }
+  double getParam(unsigned int paramNo) const;
+  void setParam(double val, unsigned int paramNo);
+  double getGradInput(double x) const;
+  void setInitParam();
+  double logProb(double val) const;
+ private:
+  void _init();
+  double A;
+  double nu;
+};
+
+// CIP-004D: Inverse-Gamma prior IG(a, b) on x > 0.
+class CInverseGammaDist : public CDist {
+ public:
+  CInverseGammaDist(double a=1.0, double b=1.0);
+  CInverseGammaDist(const CInverseGammaDist&);
+  ~CInverseGammaDist() {}
+  CInverseGammaDist* clone() const { return new CInverseGammaDist(*this); }
+  double getParam(unsigned int paramNo) const;
+  void setParam(double val, unsigned int paramNo);
+  double getGradInput(double x) const;
+  void setInitParam();
+  double logProb(double val) const;
+ private:
+  void _init();
+  double a;
+  double b;
+};
+
+// CIP-004D: Uniform prior U(lower, upper).
+class CUniformDist : public CDist {
+ public:
+  CUniformDist(double lower=0.0, double upper=1.0);
+  CUniformDist(const CUniformDist&);
+  ~CUniformDist() {}
+  CUniformDist* clone() const { return new CUniformDist(*this); }
+  double getParam(unsigned int paramNo) const;
+  void setParam(double val, unsigned int paramNo);
+  double getGradInput(double x) const;
+  void setInitParam();
+  double logProb(double val) const;
+ private:
+  void _init();
+  double lower;
+  double upper;
+};
+
+// CIP-004D: Exponential prior Exp(l) on x > 0.
+class CExponentialDist : public CDist {
+ public:
+  CExponentialDist(double l=1.0);
+  CExponentialDist(const CExponentialDist&);
+  ~CExponentialDist() {}
+  CExponentialDist* clone() const { return new CExponentialDist(*this); }
+  double getParam(unsigned int paramNo) const;
+  void setParam(double val, unsigned int paramNo);
+  double getGradInput(double x) const;
+  void setInitParam();
+  double logProb(double val) const;
+ private:
+  void _init();
+  double l;
+};
+
+// CIP-004D: Student-t prior t(mu, sigma, nu).
+class CStudentTDist : public CDist {
+ public:
+  CStudentTDist(double mu=0.0, double sigma=1.0, double nu=1.0);
+  CStudentTDist(const CStudentTDist&);
+  ~CStudentTDist() {}
+  CStudentTDist* clone() const { return new CStudentTDist(*this); }
+  double getParam(unsigned int paramNo) const;
+  void setParam(double val, unsigned int paramNo);
+  double getGradInput(double x) const;
+  void setInitParam();
+  double logProb(double val) const;
+ private:
+  void _init();
+  double mu;
+  double sigma;
+  double nu;
+};
+
+// CIP-004D: Multivariate Gaussian prior N(mu, var) over a vector/matrix x.
+class CMvGaussianDist : public CDist {
+ public:
+  CMvGaussianDist();
+  CMvGaussianDist(const CMatrix& muIn, const CMatrix& varIn);
+  CMvGaussianDist(const CMvGaussianDist&);
+  ~CMvGaussianDist() {}
+  CMvGaussianDist* clone() const { return new CMvGaussianDist(*this); }
+  double getParam(unsigned int paramNo) const;
+  void setParam(double val, unsigned int paramNo);
+  double getGradInput(double x) const;
+  void getGradInputs(CMatrix& g, const CMatrix& x);
+  void setInitParam();
+  double logProb(double val) const;
+  double logProb(const CMatrix& x) const;
+  void writeParamsToStream(ostream& out) const;
+  void readParamsFromStream(istream& in);
+ private:
+  void _init();
+  void updateInv();
+  CMatrix mu;
+  CMatrix var;
+  CMatrix invVar;
+  double constant;
+};
 // A class which stores distributions in a container for priors over parameters.
 class CParamPriors : CMatInterface {
   

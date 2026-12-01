@@ -1019,6 +1019,52 @@ class GPHeteroscedasticRegression(GPRegression):
         )
 
 
+def _make_set_prior(base_fn):
+    def _model_set_prior(self, path: str, prior_or_spec: Any, *params: float) -> None:
+        """Attach a prior to ``path`` (accepts ``gpc.priors.Prior``, spec string, or ``(family, *params)``)."""
+        from .inference import prior_spec
+
+        if hasattr(prior_or_spec, "spec") and not isinstance(prior_or_spec, str):
+            spec = prior_spec(prior_or_spec)
+        elif params:
+            spec = prior_spec(prior_or_spec, *params)
+        else:
+            spec = str(prior_or_spec)
+        if base_fn is not None:
+            base_fn(self, path, spec)
+            return
+        target = getattr(self, "_impl", None) or getattr(self, "_gp", None)
+        if target is None or not hasattr(target, "set_prior"):
+            raise TypeError(f"{type(self).__name__} does not support set_prior")
+        target.set_prior(path, spec)
+
+    return _model_set_prior
+
+
+def _model_constrain_bounded(self, path: str, lower: float, upper: float) -> None:
+    """Constrain parameter at ``path`` to ``(lower, upper)`` via logistic transform (CIP-004D)."""
+    target = getattr(self, "_impl", None) or getattr(self, "_gp", None)
+    if target is None or not hasattr(target, "constrain_bounded"):
+        raise TypeError(f"{type(self).__name__} does not support constrain_bounded")
+    target.constrain_bounded(path, float(lower), float(upper))
+
+
+def _model_constrain_positive(self, path: str) -> None:
+    """Constrain parameter at ``path`` to be positive (CIP-004D)."""
+    target = getattr(self, "_impl", None) or getattr(self, "_gp", None)
+    if target is None or not hasattr(target, "constrain_positive"):
+        raise TypeError(f"{type(self).__name__} does not support constrain_positive")
+    target.constrain_positive(path)
+
+
+def _model_unconstrain(self, path: str) -> None:
+    """Remove any transform constraint on parameter at ``path`` (CIP-004D)."""
+    target = getattr(self, "_impl", None) or getattr(self, "_gp", None)
+    if target is None or not hasattr(target, "unconstrain"):
+        raise TypeError(f"{type(self).__name__} does not support unconstrain")
+    target.unconstrain(path)
+
+
 for _cls in (
     GPRegression,
     SparseGPRegression,
@@ -1033,6 +1079,14 @@ for _cls in (
     GPHeteroscedasticRegression,
 ):
     _cls.optimize_restarts = _optimize_restarts  # type: ignore[attr-defined]
+    _base_sp = getattr(_cls, "set_prior", None)
+    _cls.set_prior = _make_set_prior(_base_sp)  # type: ignore[attr-defined]
+    if not hasattr(_cls, "constrain_bounded"):
+        _cls.constrain_bounded = _model_constrain_bounded  # type: ignore[attr-defined]
+    if not hasattr(_cls, "constrain_positive"):
+        _cls.constrain_positive = _model_constrain_positive  # type: ignore[attr-defined]
+    if not hasattr(_cls, "unconstrain"):
+        _cls.unconstrain = _model_unconstrain  # type: ignore[attr-defined]
 
 
 __all__ = [

@@ -394,6 +394,32 @@ void CKern::constrainZeroOne(const string& path)
   replaceTransform(CTransform::defaultZeroOne(), paramIndex(path));
 }
 
+void CKern::constrainBounded(const string& path, double lower, double upper)
+{
+  unsigned int index=0;
+  LeafConv conv=LEAF_NATIVE;
+  resolveAtomicPath(*this, path, index, conv);
+  double lo = lower;
+  double hi = upper;
+  if(conv != LEAF_NATIVE)
+  {
+    if(!(lower > 0.0) || !(lower < upper))
+      throw ndlexceptions::Error("constrainBounded on lengthscale requires 0 < lower < upper");
+    lo = fromGpyValue(upper, conv);
+    hi = fromGpyValue(lower, conv);
+  }
+  CBoundedTransform* tr = new CBoundedTransform(lo, hi);
+  replaceTransform(tr, index);
+  double cur = getParam(index);
+  double margin = 1e-6 * (hi - lo);
+  if(cur <= lo || cur >= hi)
+    setParam(0.5 * (lo + hi), index);
+  else if(cur < lo + margin)
+    setParam(lo + margin, index);
+  else if(cur > hi - margin)
+    setParam(hi - margin, index);
+}
+
 void CKern::constrainNone(const string& path)
 {
   replaceTransform(0, paramIndex(path));
@@ -620,6 +646,16 @@ void CComponentKern::constrainZeroOne(const string& path)
   splitComponentPath(path, c, leaf);
   unlinkTransforms();
   components[c]->constrainZeroOne(leaf);
+  syncTransformsFromComponents();
+}
+
+void CComponentKern::constrainBounded(const string& path, double lower, double upper)
+{
+  unsigned int c=0;
+  string leaf;
+  splitComponentPath(path, c, leaf);
+  unlinkTransforms();
+  components[c]->constrainBounded(leaf, lower, upper);
   syncTransformsFromComponents();
 }
 

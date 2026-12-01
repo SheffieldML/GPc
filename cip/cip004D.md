@@ -2,8 +2,8 @@
 author: "Neil Lawrence"
 created: "2026-11-30"
 id: "004D"
-last_updated: "2026-11-30"
-status: "Proposed"
+last_updated: "2026-12-01"
+status: "Implemented"
 compressed: false
 related_requirements: ["001C", "0008", "000E"]
 related_cips: ["003B", "0014", "001D"]
@@ -24,9 +24,9 @@ title: "Expanded priors (gpc.priors) and bounded parameter constraints"
 ## Status
 
 - [x] Proposed - Initial idea documented
-- [ ] Accepted - Approved, ready to start work
-- [ ] In Progress - Actively being implemented
-- [ ] Implemented - Work complete, awaiting verification
+- [x] Accepted - Approved, ready to start work (2026-12-01)
+- [x] In Progress - Actively being implemented (2026-12-01)
+- [x] Implemented - Work complete, awaiting verification (2026-12-01)
 - [ ] Closed - Verified and complete
 - [ ] Rejected - Will not be implemented
 - [ ] Deferred - Postponed
@@ -96,9 +96,9 @@ Support attaching priors both via `gpc.inference.set_prior(model, path, prior)` 
 
 ## Implementation Status
 
-- [ ] Phase 1: `CBoundedTransform` in C++ and `constrain_bounded` in Python
-- [ ] Phase 2: Expanded `CDist` prior families in C++ (`COptimisable` + `CHmc`)
-- [ ] Phase 3: `gpc.priors` façade and GPy parity tests
+- [x] Phase 1: `CBoundedTransform` in C++ and `constrain_bounded` in Python
+- [x] Phase 2: Expanded `CDist` prior families in C++ (`COptimisable` + `CHmc`)
+- [x] Phase 3: `gpc.priors` façade and GPy parity tests
 
 ## References
 

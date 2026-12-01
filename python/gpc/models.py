@@ -1327,6 +1327,271 @@ class SparseGPClassificationUncertainInput:
         return mean, var
 
 
+def _minimize_unconstrained(
+    fn: Any, x0: np.ndarray, max_iters: int = 50
+) -> np.ndarray:
+    """Minimize scalar objective using SciPy L-BFGS-B when available, else NumPy backtracking GD."""
+    x = np.asarray(x0, dtype=np.float64).copy()
+    if x.size == 0:
+        return x
+    try:
+        from scipy.optimize import minimize
+
+        res = minimize(fn, x, method="L-BFGS-B", options={"maxiter": max(1, int(max_iters))})
+        return np.asarray(res.x, dtype=np.float64)
+    except ImportError:
+        pass
+    eps = 1e-5
+    fx = float(fn(x))
+    step = 0.2
+    for _ in range(max(1, int(max_iters))):
+        grad = np.zeros_like(x)
+        for i in range(x.size):
+            xp = x.copy()
+            xp[i] += eps
+            xm = x.copy()
+            xm[i] -= eps
+            grad[i] = (float(fn(xp)) - float(fn(xm))) / (2.0 * eps)
+        gnorm = float(np.linalg.norm(grad))
+        if gnorm < 1e-7 or not np.isfinite(gnorm):
+            break
+        d = grad / max(gnorm, 1.0)
+        improved = False
+        s = step
+        for _ in range(10):
+            cand = x - s * d
+            fc = float(fn(cand))
+            if np.isfinite(fc) and fc < fx:
+                x, fx = cand, fc
+                step = min(1.0, s * 1.2)
+                improved = True
+                break
+            s *= 0.5
+        if not improved:
+            break
+    return x
+
+
+class TPRegression:
+    """Student-t Process regression (Shah et al. 2014; GPy ``TPRegression``; CIP-0052).
+
+    Closed-form Student-t Process marginal likelihood and predictive distribution
+    with degrees of freedom ``deg_free`` (``nu_eff = deg_free + 2``).
+    """
+
+    def __init__(
+        self,
+        X: np.ndarray,
+        Y: np.ndarray,
+        kernel: Any = None,
+        deg_free: float = 5.0,
+        jitter: float = 1e-8,
+        name: str = "TP_regression",
+    ) -> None:
+        self.X = np.asarray(X, dtype=np.float64)
+        if self.X.ndim == 1:
+            self.X = self.X[:, None]
+        self.Y = np.asarray(Y, dtype=np.float64)
+        if self.Y.ndim == 1:
+            self.Y = self.Y[:, None]
+        if float(deg_free) <= 0.0:
+            raise ValueError("TPRegression requires deg_free > 0.0 (effective nu = deg_free + 2)")
+        self.deg_free = float(deg_free)
+        self.jitter = float(jitter)
+        self.name = name
+        self.kern = kernel if kernel is not None else kern_mod.RBF(self.X.shape[1])
+
+    @property
+    def _nu_eff(self) -> float:
+        return self.deg_free + 2.0
+
+    def _compute_posterior(self) -> Tuple[np.ndarray, np.ndarray, float, float]:
+        K = np.asarray(self.kern.K(self.X), dtype=np.float64)
+        Ky = K + self.jitter * np.eye(K.shape[0])
+        L = np.linalg.cholesky(Ky)
+        tmp = np.linalg.solve(L, self.Y)
+        alpha = np.linalg.solve(L.T, tmp)
+        beta = float(np.sum(alpha * self.Y))
+        logdet = float(2.0 * np.sum(np.log(np.diag(L))))
+        return L, alpha, beta, logdet
+
+    def log_likelihood(self) -> float:
+        import math
+
+        L, alpha, beta, logdet = self._compute_posterior()
+        nu = self._nu_eff
+        n = self.Y.shape[0]
+        ll = 0.5 * (
+            -n * np.log((nu - 2.0) * np.pi)
+            - logdet
+            - (nu + n) * np.log(1.0 + beta / (nu - 2.0))
+        )
+        ll += math.lgamma(0.5 * (nu + n)) - math.lgamma(0.5 * nu)
+        return float(ll)
+
+    def predict(
+        self, Xnew: np.ndarray, full_cov: bool = False
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        Xnew = np.asarray(Xnew, dtype=np.float64)
+        if Xnew.ndim == 1:
+            Xnew = Xnew[:, None]
+        L, alpha, beta, _ = self._compute_posterior()
+        nu = self._nu_eff
+        n = self.Y.shape[0]
+        K_star = np.asarray(self.kern.K(self.X, Xnew), dtype=np.float64)
+        mean = K_star.T @ alpha
+        v = np.linalg.solve(L, K_star)
+        scale = (nu + beta - 2.0) / (nu + n - 2.0)
+        if full_cov:
+            K_ss = np.asarray(self.kern.K(Xnew), dtype=np.float64)
+            cov = scale * (K_ss - v.T @ v)
+            return mean, cov
+        K_ss_diag = np.diag(np.asarray(self.kern.K(Xnew), dtype=np.float64))
+        var = scale * np.maximum(K_ss_diag - np.sum(v * v, axis=0), 0.0)
+        return mean, var[:, None]
+
+    def optimize(self, max_iters: int = 100) -> None:
+        def obj(u: np.ndarray) -> float:
+            self.deg_free = float(np.exp(np.clip(u[0], -10.0, 10.0)))
+            return -self.log_likelihood()
+
+        u0 = np.array([np.log(max(self.deg_free, 1e-6))])
+        u_opt = _minimize_unconstrained(obj, u0, max_iters=max_iters)
+        self.deg_free = float(np.exp(np.clip(u_opt[0], -10.0, 10.0)))
+
+
+class WarpedGP:
+    """Output-warped Gaussian Process (Snelson et al. 2004; GPy ``WarpedGP``; CIP-0052).
+
+    Transforms targets ``z = warping_function.f(Y)``, fits a GP in warped space,
+    and includes the Jacobian term ``sum(log(f'(Y)))`` in ``log_likelihood()``.
+    """
+
+    def __init__(
+        self,
+        X: np.ndarray,
+        Y: np.ndarray,
+        kernel: Any = None,
+        warping_function: Any = None,
+        warping_terms: int = 3,
+        name: str = "warped_gp",
+    ) -> None:
+        from .util.warping_functions import TanhFunction
+
+        self.X = np.asarray(X, dtype=np.float64)
+        if self.X.ndim == 1:
+            self.X = self.X[:, None]
+        self.Y_untransformed = np.asarray(Y, dtype=np.float64)
+        if self.Y_untransformed.ndim == 1:
+            self.Y_untransformed = self.Y_untransformed[:, None]
+        self.kernel_spec = kernel if kernel is not None else kern_mod.RBF(self.X.shape[1])
+        self.warping_function = (
+            warping_function if warping_function is not None else TanhFunction(n_terms=warping_terms)
+        )
+        self.name = name
+        self._gp = self._build_gp()
+
+    def _build_gp(self) -> GPRegression:
+        z = self.warping_function.f(self.Y_untransformed)
+        return GPRegression(self.X, z, kernel=self.kernel_spec)
+
+    def log_likelihood(self) -> float:
+        gp = self._build_gp()
+        return float(-gp.objective() + self.warping_function.log_jacobian(self.Y_untransformed))
+
+    def optimize(self, max_iters: int = 50) -> None:
+        w0 = self.warping_function.get_params()
+        if w0.size > 0:
+            def obj(w: np.ndarray) -> float:
+                self.warping_function.set_params(w)
+                return -self.log_likelihood()
+
+            w_opt = _minimize_unconstrained(obj, w0, max_iters=max(1, max_iters // 2))
+            self.warping_function.set_params(w_opt)
+        self._gp = self._build_gp()
+        self._gp.optimize(iters=max_iters)
+
+    def predict(
+        self, Xnew: np.ndarray, median: bool = True
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        mu_z, var_z = self._gp.predict(Xnew)
+        if median:
+            mu_y = self.warping_function.f_inv(mu_z)
+            # Delta-method variance approximation in y-space
+            dy = np.maximum(self.warping_function.fgrad_y(mu_y), 1e-12)
+            var_y = var_z / (dy * dy)
+            return mu_y, var_y
+        # Gauss-Hermite expectation
+        pts, wts = np.polynomial.hermite.hermgauss(15)
+        wts = wts / np.sqrt(np.pi)
+        std_z = np.sqrt(np.maximum(var_z, 0.0))
+        samples = np.stack(
+            [self.warping_function.f_inv(mu_z + np.sqrt(2.0) * std_z * p) for p in pts],
+            axis=0,
+        )
+        mu_y = np.tensordot(wts, samples, axes=(0, 0))
+        var_y = np.tensordot(wts, (samples - mu_y) ** 2, axes=(0, 0))
+        return mu_y, var_y
+
+
+class InputWarpedGP:
+    """Input-warped Gaussian Process (Snoek et al. 2014; GPy ``InputWarpedGP``; CIP-0052).
+
+    Applies a Kumaraswamy (or custom) input warping ``X_w = warping_function.f(X)``
+    before evaluating the GP.
+    """
+
+    def __init__(
+        self,
+        X: np.ndarray,
+        Y: np.ndarray,
+        kernel: Any = None,
+        warping_function: Any = None,
+        warping_indices: Optional[Sequence[int]] = None,
+        name: str = "input_warped_gp",
+    ) -> None:
+        from .util.input_warping_functions import KumarWarping
+
+        self.X = np.asarray(X, dtype=np.float64)
+        if self.X.ndim == 1:
+            self.X = self.X[:, None]
+        self.Y = np.asarray(Y, dtype=np.float64)
+        if self.Y.ndim == 1:
+            self.Y = self.Y[:, None]
+        self.kernel_spec = kernel if kernel is not None else kern_mod.RBF(self.X.shape[1])
+        self.warping_function = (
+            warping_function
+            if warping_function is not None
+            else KumarWarping(self.X, warping_indices=warping_indices)
+        )
+        self.name = name
+        self._gp = self._build_gp()
+
+    def _build_gp(self) -> GPRegression:
+        Xw = self.warping_function.f(self.X, test_data=False)
+        return GPRegression(Xw, self.Y, kernel=self.kernel_spec)
+
+    def log_likelihood(self) -> float:
+        gp = self._build_gp()
+        return float(-gp.objective())
+
+    def optimize(self, max_iters: int = 50) -> None:
+        w0 = self.warping_function.get_params()
+        if w0.size > 0:
+            def obj(w: np.ndarray) -> float:
+                self.warping_function.set_params(w)
+                return -self.log_likelihood()
+
+            w_opt = _minimize_unconstrained(obj, w0, max_iters=max(1, max_iters // 2))
+            self.warping_function.set_params(w_opt)
+        self._gp = self._build_gp()
+        self._gp.optimize(iters=max_iters)
+
+    def predict(self, Xnew: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+        Xw_new = self.warping_function.f(Xnew, test_data=True)
+        return self._gp.predict(Xw_new)
+
+
 __all__ = [
     "GPRegression",
     "SparseGPRegression",
@@ -1341,4 +1606,7 @@ __all__ = [
     "SparseGPClassification",
     "SparseGPClassificationUncertainInput",
     "GPHeteroscedasticRegression",
+    "TPRegression",
+    "WarpedGP",
+    "InputWarpedGP",
 ]

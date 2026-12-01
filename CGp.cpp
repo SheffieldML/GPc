@@ -74,6 +74,7 @@ CGp::CGp(unsigned int q, unsigned int d,
   case DTC:
   case DTCVAR:
   case FITC:
+  case PEP:
   case PITC:
     // positive constraint on beta
     betaTransform = CTransform::defaultPositive();
@@ -114,6 +115,7 @@ CGp::CGp(CKern* pkernel, CNoise* pnois,
   case DTC:
   case DTCVAR:
   case FITC:
+  case PEP:
   case PITC:
     // positive constraint on beta
     betaTransform = CTransform::defaultPositive();
@@ -143,6 +145,7 @@ void CGp::_init()
   sparseLinalgMode = SparseLinalgLQ;
   QlqReady = false;
   setApproximationType(FTC);
+  pepAlpha = 0.5;
   betaTransform = 0;
   numActive = 0;
   pInducing = 0;
@@ -471,6 +474,7 @@ void CGp::initStoreage()
     V.resize(numActive, getNumData());  
     break;
   case FITC:
+  case PEP:
     // Temporary variables for FITC approximation.
     gLambda.resize(getNumData(), 1);
     diagK.resize(getNumData(), 1);
@@ -1756,6 +1760,7 @@ void CGp::updateAlpha() const
       }
       break;
     case FITC:
+  case PEP:
       if(isSpherical())
       {
 	// m ./ D in a local: the member scaledM (m ./ sqrt(D), set in updateAD) feeds
@@ -1886,6 +1891,7 @@ void CGp::_posteriorVar(CMatrix& varSigma, CMatrix& kX, const CMatrix& Xin,
        && (getApproximationType() == DTC
            || getApproximationType() == DTCVAR
            || getApproximationType() == FITC
+           || getApproximationType() == PEP
            || getApproximationType() == PITC))
     {
       // vs = kxx - ||b||^2 + b^T C^{-1} b [+ β^{-1}], b = U^{-T} k_xu (CIP-0012).
@@ -2049,6 +2055,7 @@ void CGp::_updateK() const
   case DTC:
   case DTCVAR:
   case FITC:
+  case PEP:
   case PITC:
     if(pInducing != 0)
     {
@@ -2069,6 +2076,7 @@ void CGp::_updateK() const
   case DTC:
     break;
   case FITC:
+  case PEP:
   case DTCVAR:
     for(unsigned int i=0; i< getNumData(); i++) 
     {
@@ -2211,7 +2219,8 @@ void CGp::updateAD() const {
         throw ndlexceptions::NotImplementedError("Non-spherical implementations not yet in place for DTC or DTCVAR");
       }
       break;
-    case FITC:  
+    case FITC:
+  case PEP:  
       if (isSpherical()) 
       {
         const double betaValF = getBetaVal();
@@ -2219,6 +2228,7 @@ void CGp::updateAD() const {
         {
           // CIP-0012: q_i = ||B_{:,i}||^2 with B = U^{-T} K_uf; Am = β^{-1}I + V V^T
           // with V = B D^{-1/2} (≡ β^{-1} C when C = I + B Λ^{-1} B^T, Λ_i = diagD_i/β).
+          const double alphaPep = (getApproximationType() == PEP) ? pepAlpha : 1.0;
           _whitenKuf(B, K_uf);
           diagD.resize(getNumData(), 1);
           for(unsigned int j = 0; j < getNumData(); j++)
@@ -2229,7 +2239,7 @@ void CGp::updateAD() const {
               const double bij = B.getVal(i, j);
               q += bij * bij;
             }
-            diagD.setVal(1.0 + betaValF * (diagK.getVal(j) - q), j);
+            diagD.setVal(1.0 + alphaPep * betaValF * (diagK.getVal(j) - q), j);
           }
           V.deepCopy(K_uf);
           scaledM.deepCopy(m);
@@ -2451,6 +2461,7 @@ void CGp::_updateInvK(unsigned int dim) const
   case DTC:
   case DTCVAR:
   case FITC:
+  case PEP:
   case PITC:
     jit = LcholK.jitChol(K_uu); // this will initially be upper triangular.
     if(jit>1e-2)
@@ -2544,15 +2555,17 @@ double CGp::logLikelihood() const
     break;
     
   case FITC:
+  case PEP:
     if(isSpherical()) 
     {
       // 2π term applied once below with other approximations (do not add
       // N*LOGTWOPI here — that double-counted after L*=-0.5 and the common
       // d*N*HALFLOGTWOPI tail; backlog 2026-11-15_fitc-logtwopi-double-count).
       L+=((double)numActive - (double)getNumData())*log(getBetaVal());
+      const double invAlphaPep = (getApproximationType() == PEP) ? (1.0 / pepAlpha) : 1.0;
       for(unsigned int i=0; i<getNumData(); i++) 
       {
-	L += log(diagD.getVal(i));
+	L += invAlphaPep * log(diagD.getVal(i));
       }
       double temp = 0.0;
       for(unsigned int i=0; i<numActive; i++) 
@@ -2966,6 +2979,7 @@ void CGp::updateG() const
   case DTC:
   case DTCVAR:
   case FITC:
+  case PEP:
   case PITC:
     gpCovGrads();
     if(pInducing != 0)
@@ -3032,6 +3046,7 @@ void CGp::updateG() const
   case DTC:
     break;
   case FITC:
+  case PEP:
   case DTCVAR:
     // deal with diagonal term's affect on kernel parameters.
     // false here stops gradients of priors being added ...
@@ -3356,6 +3371,7 @@ void CGp::gpCovGrads() const
     break;
 
   case FITC:
+  case PEP:
     if(isSpherical())
     {
       if(isWhitenedSparseLinalg())
@@ -3383,9 +3399,10 @@ void CGp::gpCovGrads() const
         Cbar.scale(dOut);
         CMatrix Bbar(Mact, Ndat);
         Bbar.zeros();
+        const double alphaPep = (getApproximationType() == PEP) ? pepAlpha : 1.0;
         CMatrix Dbar(Ndat, 1);
         for(unsigned int j = 0; j < Ndat; j++)
-          Dbar.setVal(dOut / diagD.getVal(j), j);
+          Dbar.setVal(dOut / (alphaPep * diagD.getVal(j)), j);
 
         CMatrix w(Ndat, 1);
         CMatrix u(Mact, 1);
@@ -3469,16 +3486,16 @@ void CGp::gpCovGrads() const
         const double vvT_Cbar = frobeniusDot(Vbar, Vfit) / (2.0 * betaVal);
         gbetaM2L += vvT_Cbar + mwSum - 2.0 * betaVal * uaSum;
         for(unsigned int j = 0; j < Ndat; j++)
-          gbetaM2L += Dbar.getVal(j) * (diagK.getVal(j) - B.norm2Col(j));
+          gbetaM2L += alphaPep * Dbar.getVal(j) * (diagK.getVal(j) - B.norm2Col(j));
 
-        // q → B: Bbar -= 2β Dbar_j B_{:,j}
+        // q → B: Bbar -= 2 * alphaPep * β Dbar_j B_{:,j}
         for(unsigned int j = 0; j < Ndat; j++)
-          Bbar.axpyColCol(j, B, j, -2.0 * betaVal * Dbar.getVal(j));
+          Bbar.axpyColCol(j, B, j, -2.0 * alphaPep * betaVal * Dbar.getVal(j));
 
-        // gLambda = ∂L/∂k = -0.5 * Dbar * β
+        // gLambda = ∂L/∂k = -0.5 * alphaPep * Dbar * β
         gLambda.resize(Ndat, 1);
         for(unsigned int j = 0; j < Ndat; j++)
-          gLambda.setVal(-0.5 * Dbar.getVal(j) * betaVal, j);
+          gLambda.setVal(-0.5 * alphaPep * Dbar.getVal(j) * betaVal, j);
 
         Bbar.scale(-0.5);
         gBeta.setVal(-0.5 * gbetaM2L, 0);

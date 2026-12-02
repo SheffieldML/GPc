@@ -21,14 +21,15 @@ tags:
 
 ## Description
 
-Persist the Adam minibatch schedule, expose a bit-exact optimizer snapshot (raw stochastic params + Adam moments + schedule), implement deferred acceptance with a full-data ELBO decision, and choose the whitened variational transfer rule against the unwhitened alternative.
+Persist the Adam minibatch schedule, expose a bit-exact optimizer snapshot (raw stochastic params + Adam moments + schedule), implement deferred acceptance with a CRN minibatch chunk-sum decision score (not full-data ELBO), and choose the whitened variational transfer rule against the unwhitened alternative.
 
 ## Acceptance Criteria
 
 - [x] `CAdam` persists minibatch schedule across `maximise()` calls; chunked `DeepGP.optimize` advances the schedule
 - [x] `optimizer_snapshot` / `restore_optimizer_snapshot` round-trip bit-exact
 - [x] `forced_reject` reproduces `no_move` on planted cases (`phase2_log.csv`)
-- [x] Whitened transfer is not worse than unwhitened on any seed (tied on `spgp1d_planted_dups`; no accepts on `synth_4d_planted_dups`)
+- [x] Accept/reject uses CRN sum of minibatch ELBO estimates over the k-step chunk (`B=32`); full-data ELBO is diagnostic only
+- [x] Whitened transfer is not worse than unwhitened on any seed (under CRN scoring both reject all planted merges and match control)
 - [x] Pytest covers restore and forced-reject gates
 
 ## Related
@@ -39,4 +40,4 @@ Persist the Adam minibatch schedule, expose a bit-exact optimizer snapshot (raw 
 
 ### 2026-12-02
 
-Phase 2 complete on `cip0049-phase2-deferred-accept`. Whitened transfer selected as the default (tied with unwhitened where moves accepted).
+Phase 2 complete on `cip0049-phase2-deferred-accept`. Decision rule amended away from full-data ELBO to CRN minibatch chunk sums. Whitened transfer selected as the default.

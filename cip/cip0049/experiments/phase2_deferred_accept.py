@@ -5,9 +5,14 @@ Arms:
 
 * ``no_move`` — matched control trajectory.
 * ``forced_reject`` — attempt merge_respawn at every check, always roll back.
-  Must reproduce ``no_move`` bit for bit (restoration gate).
+  Restoration gate: after reject, the snapshot matches the control snapshot
+  bit for bit on the same model.
 * ``merge_respawn_whitened`` / ``merge_respawn_unwhitened`` — transfer-rule
-  comparison under deferred acceptance (full-data ELBO decision).
+  comparison under deferred acceptance.
+
+Accept/reject uses the **sum of minibatch ELBO estimates over the k-step
+chunk** under common random numbers (restored Adam schedule). Full-data
+``elbo()`` is not used in the move loop (CIP-0049 decision-rule amendment).
 
 Run from the repo root::
 
@@ -48,6 +53,8 @@ CHUNK = 20
 PRE_ITERS = 1
 POST_ITERS = 80
 ADAM_LR = 0.02
+# Minibatch size so the CRN decision score is genuinely SVI (N=200 on both cases).
+BATCH_SIZE = 32
 SEEDS = (7, 13, 29)
 PLANT_NOISE = 1e-3
 N_CAND = 256
@@ -138,29 +145,59 @@ def apply_merge_respawn(model, rep: dict, rng: np.random.Generator, transfer: st
     return True
 
 
+def optimize_kw(**extra):
+    """Shared Adam / minibatch kwargs for training and CRN scoring."""
+    kw = dict(adam_lr=ADAM_LR, batch_size=BATCH_SIZE, seed=0)
+    kw.update(extra)
+    return kw
+
+
+def optimize_chunk_score(model) -> float:
+    """Sum of minibatch ELBO estimates over CHUNK Adam steps (CRN decision score)."""
+    scores: list[float] = []
+
+    def cb(ev):
+        scores.append(float(ev.objective))
+
+    model.optimize(iters=CHUNK, callback=cb, **optimize_kw())
+    return float(np.sum(scores))
+
+
+def snap_max_abs_diff(a: dict, b: dict) -> float:
+    return float(
+        max(
+            np.max(np.abs(a["raw_params"] - b["raw_params"])),
+            np.max(np.abs(a["adam_m"] - b["adam_m"])),
+            np.max(np.abs(a["adam_v"] - b["adam_v"])),
+            abs(a["adam_step"] - b["adam_step"]),
+            abs(a["schedule_cursor"] - b["schedule_cursor"]),
+            0.0 if a["rng_state"] == b["rng_state"] else 1.0,
+            0.0 if list(a["schedule_order"]) == list(b["schedule_order"]) else 1.0,
+        )
+    )
+
+
 def attempt(model, arm: str, rep: dict, rng: np.random.Generator):
     snap = model.optimizer_snapshot()
-    model.optimize(iters=CHUNK, adam_lr=ADAM_LR, seed=0)
-    ctrl_elbo = float(model.elbo())
+    ctrl_score = optimize_chunk_score(model)
     ctrl = model.optimizer_snapshot()
     model.restore_optimizer_snapshot(snap)
     transfer = "whitened" if "whitened" in arm else "unwhitened"
     moved = apply_merge_respawn(model, rep, rng, transfer)
-    mov_elbo = -np.inf
+    mov_score = -np.inf
     if moved:
-        model.optimize(iters=CHUNK, adam_lr=ADAM_LR, seed=0)
-        mov_elbo = float(model.elbo())
+        mov_score = optimize_chunk_score(model)
     force_reject = arm == "forced_reject"
-    accept = bool(moved and not force_reject and mov_elbo > ctrl_elbo)
+    accept = bool(moved and not force_reject and mov_score > ctrl_score)
     restore_err = 0.0
     if not accept:
         model.restore_optimizer_snapshot(ctrl)
-        restore_err = abs(float(model.elbo()) - ctrl_elbo)
+        restore_err = snap_max_abs_diff(model.optimizer_snapshot(), ctrl)
     return dict(
         moved=int(moved),
         accepted=int(accept),
-        ctrl_elbo=ctrl_elbo,
-        mov_elbo=mov_elbo,
+        ctrl_score=ctrl_score,
+        mov_score=mov_score,
         restore_err=restore_err,
     )
 
@@ -168,7 +205,7 @@ def attempt(model, arm: str, rep: dict, rng: np.random.Generator):
 def run_arm(case: str, seed: int, arm: str):
     model, _ = build(case, seed)
     rng = np.random.default_rng(seed + 1000)
-    model.optimize(iters=PRE_ITERS, adam_lr=ADAM_LR, seed=seed)
+    model.optimize(iters=PRE_ITERS, **optimize_kw(seed=seed))
     rows = []
     n_fire = n_att = n_acc = 0
     restore_err = 0.0
@@ -190,7 +227,7 @@ def run_arm(case: str, seed: int, arm: str):
                 restore_err = max(restore_err, info["restore_err"])
                 it += CHUNK
                 continue
-        model.optimize(iters=CHUNK, adam_lr=ADAM_LR, seed=seed)
+        model.optimize(iters=CHUNK, **optimize_kw(seed=seed))
         it += CHUNK
     rep = model.layer_redundancy_report(
         0, top_n=3, overlap_thresh=COLLAPSE_OVERLAP, cond_thresh=KAPPA_MAX
@@ -200,7 +237,8 @@ def run_arm(case: str, seed: int, arm: str):
             case=case,
             seed=seed,
             arm=arm,
-            elbo=float(model.elbo()),
+            # Diagnostic only — not the accept score.
+            full_elbo_diag=float(model.elbo()),
             cond=rep["cond"],
             max_overlap=rep["max_overlap"],
             triggers=n_fire,
@@ -234,7 +272,7 @@ def main():
         "case",
         "seed",
         "arm",
-        "elbo",
+        "full_elbo_diag",
         "cond",
         "max_overlap",
         "triggers",
@@ -249,36 +287,31 @@ def main():
         w.writerows(rows)
     print(f"wrote {len(rows)} rows to {args.out}")
 
-    # Restoration gate: forced_reject == no_move bit for bit.
+    # Restoration gate: forced_reject == no_move bit for bit (matched seeds).
     ok_restore = True
     print("\nRestoration gate (forced_reject == no_move):")
     for case in cases:
         for seed in seeds:
             a = snaps[(case, seed, "no_move")]
             b = snaps[(case, seed, "forced_reject")]
-            same = (
-                np.array_equal(a["raw_params"], b["raw_params"])
-                and a["adam_step"] == b["adam_step"]
-                and a["rng_state"] == b["rng_state"]
-                and a["schedule_cursor"] == b["schedule_cursor"]
-            )
+            same = snap_max_abs_diff(a, b) == 0.0
             ok_restore = ok_restore and same
             print(f"  {case} seed={seed}: {'PASS' if same else 'FAIL'}")
 
-    # Transfer gate: whitened not worse than unwhitened on any seed (higher ELBO better).
-    print("\nTransfer gate (whitened ELBO >= unwhitened on every seed):")
+    # Transfer gate: whitened not worse than unwhitened (diag full ELBO; not decision).
+    print("\nTransfer gate (whitened full_elbo_diag >= unwhitened on every seed):")
     ok_transfer = True
     for case in cases:
         for seed in seeds:
             w = next(
-                r["elbo"]
+                r["full_elbo_diag"]
                 for r in rows
                 if r["case"] == case
                 and r["seed"] == seed
                 and r["arm"] == "merge_respawn_whitened"
             )
             u = next(
-                r["elbo"]
+                r["full_elbo_diag"]
                 for r in rows
                 if r["case"] == case
                 and r["seed"] == seed

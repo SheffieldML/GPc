@@ -475,6 +475,35 @@ void CDeepGp::setStochasticParams(const CMatrix& param)
   }
 }
 
+void CDeepGp::getRawStochasticParams(CMatrix& param) const
+{
+  const unsigned int P = getStochasticNumParams();
+  param.resize(1, P);
+  for(unsigned int ell = 0; ell < numLayers; ell++)
+  {
+    CMatrix pe;
+    layers[ell]->getRawStochasticParams(pe);
+    const unsigned int off = layerParamOffset[ell];
+    DIMENSIONMATCH(pe.getCols() == layerParamOffset[ell + 1] - off);
+    for(unsigned int i = 0; i < pe.getCols(); i++)
+      param.setVal(pe.getVal(i), off + i);
+  }
+}
+
+void CDeepGp::setRawStochasticParams(const CMatrix& param)
+{
+  DIMENSIONMATCH(param.getRows() == 1 && param.getCols() == getStochasticNumParams());
+  for(unsigned int ell = 0; ell < numLayers; ell++)
+  {
+    const unsigned int off = layerParamOffset[ell];
+    const unsigned int n = layerParamOffset[ell + 1] - off;
+    CMatrix pe(1, n);
+    for(unsigned int i = 0; i < n; i++)
+      pe.setVal(param.getVal(off + i), i);
+    layers[ell]->setRawStochasticParams(pe);
+  }
+}
+
 double CDeepGp::elboEstimate()
 {
   vector<unsigned int> all(nData);

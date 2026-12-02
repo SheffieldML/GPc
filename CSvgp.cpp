@@ -1137,6 +1137,140 @@ void CSvgp::setOptParams(const CMatrix& param)
   updateKernelMatrices();
 }
 
+void CSvgp::getRawOptParams(CMatrix& param) const
+{
+  const unsigned int P = getOptNumParams();
+  param.resize(1, P);
+  unsigned int counter = 0;
+  for(unsigned int i = 0; i < pkern->getNumParams(); i++)
+    param.setVal(pkern->getParam(i), counter++);
+  pInducing->getRawParams(param, counter);
+  counter += pInducing->getNumParams();
+  param.setVal(beta, counter++);
+}
+
+void CSvgp::setRawOptParams(const CMatrix& param)
+{
+  DIMENSIONMATCH(param.getRows() == 1 && param.getCols() == getOptNumParams());
+  unsigned int counter = 0;
+  for(unsigned int i = 0; i < pkern->getNumParams(); i++)
+    pkern->setParam(param.getVal(counter++), i);
+  pInducing->setRawParams(param, counter);
+  counter += pInducing->getNumParams();
+  beta = param.getVal(counter++);
+  if(!(beta > 0.0))
+    throw ndlexceptions::Error("CSvgp::setRawOptParams: beta must be positive");
+  updateKernelMatrices();
+}
+
+void CSvgp::getRawStochasticParams(CMatrix& param) const
+{
+  const unsigned int nOpt = getOptNumParams();
+  const unsigned int nStoch = getStochasticNumParams();
+  param.resize(1, nStoch);
+  CMatrix opt(1, nOpt);
+  getRawOptParams(opt);
+  for(unsigned int i = 0; i < nOpt; i++)
+    param.setVal(opt.getVal(i), i);
+  if(qParamMode == QModeCholesky)
+  {
+    if(qChol.size() != outputDim)
+      throw ndlexceptions::Error("CSvgp::getRawStochasticParams: Cholesky q is uninitialised");
+    const unsigned int M = numInducing;
+    unsigned int counter = nOpt;
+    for(unsigned int j = 0; j < outputDim; j++)
+    {
+      for(unsigned int r = 0; r < M; r++)
+        param.setVal(qMean.getVal(r, j), counter++);
+      for(unsigned int c = 0; c < M; c++)
+        for(unsigned int r = c; r < M; r++)
+          param.setVal(qChol[j].getVal(r, c), counter++);
+    }
+  }
+}
+
+void CSvgp::setRawStochasticParams(const CMatrix& param)
+{
+  DIMENSIONMATCH(param.getRows() == 1 && param.getCols() == getStochasticNumParams());
+  const unsigned int nOpt = getOptNumParams();
+  CMatrix opt(1, nOpt);
+  for(unsigned int i = 0; i < nOpt; i++)
+    opt.setVal(param.getVal(i), i);
+  setRawOptParams(opt);
+  if(qParamMode == QModeCholesky)
+  {
+    ensureCholStorage();
+    const unsigned int M = numInducing;
+    unsigned int counter = nOpt;
+    for(unsigned int j = 0; j < outputDim; j++)
+    {
+      for(unsigned int r = 0; r < M; r++)
+        qMean.setVal(param.getVal(counter++), r, j);
+      qChol[j].zeros();
+      for(unsigned int c = 0; c < M; c++)
+        for(unsigned int r = c; r < M; r++)
+        {
+          const double v = param.getVal(counter++);
+          qChol[j].setVal(v, r, c);
+        }
+      // Rebuild qCov = L L^T from the restored factor.
+      qCov[j].resize(M, M);
+      qCov[j].zeros();
+      qCov[j].setSymmetric(true);
+      for(unsigned int c = 0; c < M; c++)
+        for(unsigned int r = c; r < M; r++)
+        {
+          double acc = 0.0;
+          for(unsigned int k = 0; k <= c; k++)
+            acc += qChol[j].getVal(r, k) * qChol[j].getVal(c, k);
+          qCov[j].setVal(acc, r, c);
+          if(r != c)
+            qCov[j].setVal(acc, c, r);
+        }
+    }
+  }
+}
+
+void CSvgp::resetUnitWhitenedPrior(unsigned int unit)
+{
+  if(unit >= numInducing)
+    throw ndlexceptions::Error("CSvgp::resetUnitWhitenedPrior: unit out of range");
+  for(unsigned int j = 0; j < outputDim; j++)
+  {
+    qMean.setVal(0.0, unit, j);
+    for(unsigned int i = 0; i < numInducing; i++)
+    {
+      const double v = (i == unit) ? 1.0 : 0.0;
+      qCov[j].setVal(v, unit, i);
+      qCov[j].setVal(v, i, unit);
+    }
+  }
+  if(qParamMode == QModeCholesky)
+    syncCholFromCov();
+}
+
+void CSvgp::copyUnitWhitened(unsigned int dst, unsigned int src, double scale)
+{
+  if(dst >= numInducing || src >= numInducing)
+    throw ndlexceptions::Error("CSvgp::copyUnitWhitened: unit out of range");
+  if(!(scale > 0.0))
+    throw ndlexceptions::Error("CSvgp::copyUnitWhitened: scale must be positive");
+  for(unsigned int j = 0; j < outputDim; j++)
+  {
+    qMean.setVal(qMean.getVal(src, j), dst, j);
+    // Independent unit with scaled parent marginal variance (merge-with-split halves).
+    const double sSrc = qCov[j].getVal(src, src);
+    for(unsigned int i = 0; i < numInducing; i++)
+    {
+      const double v = (i == dst) ? (scale * sSrc) : 0.0;
+      qCov[j].setVal(v, dst, i);
+      qCov[j].setVal(v, i, dst);
+    }
+  }
+  if(qParamMode == QModeCholesky)
+    syncCholFromCov();
+}
+
 void CSvgp::packInducingGrad(CMatrix& gFlat, unsigned int offset,
                              const CMatrix& gZ) const
 {

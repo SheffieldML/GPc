@@ -57,6 +57,19 @@ class CSvgp : public CStochasticOptimisable {
   // CIP-0049 Phase 0: K_uu redundancy of a weight-space inducing set.
   CInducingWeightSpace::RedundancyReport redundancyReport(
       unsigned int topN = 5, double overlapThresh = 0.98, double condThresh = 1e5) const;
+  // CIP-0049 Phase 2: bit-exact raw optimiser / stochastic snapshot (no transforms).
+  // Layout matches getOptParams / getStochasticParams; inducing and beta are raw,
+  // and Cholesky q packs natural L_ii (not log) so round-trips are bit-exact.
+  void getRawOptParams(CMatrix& param) const;
+  void setRawOptParams(const CMatrix& param);
+  void getRawStochasticParams(CMatrix& param) const;
+  void setRawStochasticParams(const CMatrix& param);
+  // CIP-0049 Phase 2: after a merge/respawn, set unit m to the whitened prior
+  // (m~_m = 0, S~ row/col m = e_m) while leaving other units' whitened state.
+  void resetUnitWhitenedPrior(unsigned int unit);
+  // Copy whitened mean of src into dst and scale that unit's S~ block by scale
+  // (merge-with-split: two halves share the parent mean, cov scaled by 1/2).
+  void copyUnitWhitened(unsigned int dst, unsigned int src, double scale = 1.0);
   const CInducing* getInducing() const { return pInducing; }
   // Centres storage for families that need a non-owned CMatrix* (points, WN, greens).
   CMatrix& getCentresStorage() { return Z; }

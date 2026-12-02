@@ -36,6 +36,19 @@ class CInducing
   virtual unsigned int getNumParams() const = 0;
   virtual void getParams(CMatrix& param, unsigned int offset) const = 0;
   virtual void setParams(const CMatrix& param, unsigned int offset) = 0;
+  // CIP-0046 / CIP-0049: untransformed block, same length/order as getParams.
+  // Types that override round-trip bit for bit; default refuses (transformed path
+  // is not exactly invertible).
+  virtual void getRawParams(CMatrix& /*param*/, unsigned int /*offset*/) const
+  {
+    throw ndlexceptions::NotImplementedError(
+        "raw parameter snapshot not implemented for this inducing type");
+  }
+  virtual void setRawParams(const CMatrix& /*param*/, unsigned int /*offset*/)
+  {
+    throw ndlexceptions::NotImplementedError(
+        "raw parameter snapshot not implemented for this inducing type");
+  }
 
   virtual const CMatrix& centres() const = 0;
   virtual void setCentres(const CMatrix& Z) = 0;
@@ -229,6 +242,8 @@ class CInducingWeightSpace : public CInducing
   unsigned int getNumParams() const;
   void getParams(CMatrix& param, unsigned int offset) const;
   void setParams(const CMatrix& param, unsigned int offset);
+  void getRawParams(CMatrix& param, unsigned int offset) const;
+  void setRawParams(const CMatrix& param, unsigned int offset);
 
   const CMatrix& centres() const { return W; }
   void setCentres(const CMatrix& Z);

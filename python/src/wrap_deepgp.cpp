@@ -634,7 +634,6 @@ void PyDeepGP::optimize(unsigned int iters, int batch_size,
 
   model->setNumSamples(samples);
   model->setNatGradGamma(natgrad_gamma);
-  model->setSeed(seed);
   model->clearProgressObserver();
 
   const bool haveCallback = !(callback.is_none());
@@ -648,14 +647,19 @@ void PyDeepGP::optimize(unsigned int iters, int batch_size,
     });
   }
 
-  // CIP-003C: one CAdam per model so moments and step count survive across
-  // calls (chunked optimize == one long run for fixed seed schedule).
+  // CIP-003C / CIP-0049: one CAdam per model so moments, step count and the
+  // minibatch schedule survive across calls (chunked optimize == one long run).
+  // Seed is applied only when creating Adam or after reset_optimizer(); re-seeding
+  // every call would replay the same batches.
   if(!adam)
+  {
     adam = std::make_unique<CAdam>(adam_lr);
+    adam->setSeed(seed);
+    model->setSeed(seed);
+  }
   adam->setLearningRate(adam_lr);
   adam->setBatchSize(B);
   adam->setMaxIters(iters);
-  adam->setSeed(seed);
   {
     py::gil_scoped_release release;
     adam->maximise(*model);
@@ -738,8 +742,84 @@ py::array_t<double> PyDeepGP::predict_proba(
 
 void PyDeepGP::reset_optimizer()
 {
-  if(adam)
-    adam->resetState();
+  // Drop Adam entirely so the next optimize() re-seeds from its seed argument.
+  adam.reset();
+}
+
+py::dict PyDeepGP::optimizer_snapshot() const
+{
+  if(!model)
+    throw ndlexceptions::Error("DeepGP is uninitialised");
+  if(!adam || !adam->hasState())
+    throw ndlexceptions::Error("optimizer_snapshot() requires a warm Adam state; call optimize() first.");
+  CMatrix raw;
+  model->getRawStochasticParams(raw);
+  CMatrix m, v;
+  unsigned long step = 0;
+  adam->getMomentState(m, v, step);
+  const std::vector<unsigned int> order = adam->getScheduleOrder();
+  py::array_t<double> rawArr(static_cast<py::ssize_t>(raw.getCols()));
+  py::array_t<double> mArr(static_cast<py::ssize_t>(m.getCols()));
+  py::array_t<double> vArr(static_cast<py::ssize_t>(v.getCols()));
+  auto rr = rawArr.mutable_unchecked<1>();
+  auto rm = mArr.mutable_unchecked<1>();
+  auto rv = vArr.mutable_unchecked<1>();
+  for(unsigned int i = 0; i < raw.getCols(); i++)
+    rr(i) = raw.getVal(i);
+  for(unsigned int i = 0; i < m.getCols(); i++)
+  {
+    rm(i) = m.getVal(i);
+    rv(i) = v.getVal(i);
+  }
+  py::list orderList;
+  for(unsigned int idx : order)
+    orderList.append(idx);
+  py::dict out;
+  out["raw_params"] = rawArr;
+  out["adam_m"] = mArr;
+  out["adam_v"] = vArr;
+  out["adam_step"] = step;
+  out["schedule_order"] = orderList;
+  out["schedule_cursor"] = adam->getScheduleCursor();
+  out["rng_state"] = adam->getRngState();
+  out["n_data"] = model->getNumData();
+  return out;
+}
+
+void PyDeepGP::restore_optimizer_snapshot(const py::dict& snap)
+{
+  if(!model)
+    throw ndlexceptions::Error("DeepGP is uninitialised");
+  if(!adam)
+    adam = std::make_unique<CAdam>();
+  auto rawArr = py::cast<py::array_t<double, py::array::c_style | py::array::forcecast>>(snap["raw_params"]);
+  auto mArr = py::cast<py::array_t<double, py::array::c_style | py::array::forcecast>>(snap["adam_m"]);
+  auto vArr = py::cast<py::array_t<double, py::array::c_style | py::array::forcecast>>(snap["adam_v"]);
+  const unsigned int P = model->getStochasticNumParams();
+  auto rr = rawArr.unchecked<1>();
+  auto rm = mArr.unchecked<1>();
+  auto rv = vArr.unchecked<1>();
+  if(static_cast<unsigned int>(rr.shape(0)) != P
+     || static_cast<unsigned int>(rm.shape(0)) != P
+     || static_cast<unsigned int>(rv.shape(0)) != P)
+    throw ndlexceptions::Error("restore_optimizer_snapshot: parameter length mismatch.");
+  CMatrix raw(1, P), m(1, P), v(1, P);
+  for(unsigned int i = 0; i < P; i++)
+  {
+    raw.setVal(rr(i), i);
+    m.setVal(rm(i), i);
+    v.setVal(rv(i), i);
+  }
+  model->setRawStochasticParams(raw);
+  const unsigned long step = py::cast<unsigned long>(snap["adam_step"]);
+  adam->setMomentState(m, v, step);
+  std::vector<unsigned int> order;
+  for(py::handle h : snap["schedule_order"])
+    order.push_back(py::cast<unsigned int>(h));
+  adam->setScheduleState(order,
+                         py::cast<unsigned int>(snap["schedule_cursor"]),
+                         py::cast<std::string>(snap["rng_state"]),
+                         py::cast<unsigned int>(snap["n_data"]));
 }
 
 py::array_t<double> conv_kern_K(
@@ -999,6 +1079,63 @@ void PyDeepGP::set_layer_window_unit(
   model->layer(ell).updateKernelMatrices();
 }
 
+void PyDeepGP::reset_layer_unit_whitened_prior(unsigned int ell, unsigned int unit)
+{
+  if(!model)
+    throw ndlexceptions::Error("DeepGP is uninitialised");
+  if(ell >= model->getNumLayers())
+    throw ndlexceptions::Error("layer index out of range");
+  model->layer(ell).resetUnitWhitenedPrior(unit);
+}
+
+void PyDeepGP::copy_layer_unit_whitened(unsigned int ell, unsigned int dst,
+                                        unsigned int src, double scale)
+{
+  if(!model)
+    throw ndlexceptions::Error("DeepGP is uninitialised");
+  if(ell >= model->getNumLayers())
+    throw ndlexceptions::Error("layer index out of range");
+  model->layer(ell).copyUnitWhitened(dst, src, scale);
+}
+
+py::array_t<double> PyDeepGP::layer_q_mean(unsigned int ell) const
+{
+  if(!model)
+    throw ndlexceptions::Error("DeepGP is uninitialised");
+  if(ell >= model->getNumLayers())
+    throw ndlexceptions::Error("layer index out of range");
+  return matrixToNumpy(model->layer(ell).getQMean());
+}
+
+py::array_t<double> PyDeepGP::layer_q_cov(unsigned int ell, unsigned int output) const
+{
+  if(!model)
+    throw ndlexceptions::Error("DeepGP is uninitialised");
+  if(ell >= model->getNumLayers())
+    throw ndlexceptions::Error("layer index out of range");
+  return matrixToNumpy(model->layer(ell).getQCov(output));
+}
+
+void PyDeepGP::set_layer_q(
+    unsigned int ell, py::array_t<double, py::array::c_style | py::array::forcecast> mean,
+    py::array_t<double, py::array::c_style | py::array::forcecast> cov)
+{
+  if(!model)
+    throw ndlexceptions::Error("DeepGP is uninitialised");
+  if(ell >= model->getNumLayers())
+    throw ndlexceptions::Error("layer index out of range");
+  CMatrix m = matrixFromNumpy(mean);
+  CMatrix S = matrixFromNumpy(cov);
+  std::vector<CMatrix> covs(1, S);
+  // Multi-output: cov is the first output; remaining outputs keep current unwhitened S.
+  CSvgp& layer = model->layer(ell);
+  for(unsigned int j = 1; j < layer.getOutputDim(); j++)
+    covs.push_back(layer.getQCov(j));
+  if(m.getCols() != layer.getOutputDim())
+    throw ndlexceptions::Error("set_layer_q: mean must be M x d");
+  layer.setQ(m, covs);
+}
+
 void PyDeepGP::set_drop_residual(bool val)
 {
   if(!model)
@@ -1212,6 +1349,10 @@ void bind_deepgp(py::module_& m)
            py::arg("seed") = 0,
            "Latent-function predictive mean/variance (no observation noise); "
            "otherwise as predict().")
+      .def("optimizer_snapshot", &PyDeepGP::optimizer_snapshot,
+           "CIP-0049 Phase 2: bit-exact raw params + Adam moments + minibatch schedule.")
+      .def("restore_optimizer_snapshot", &PyDeepGP::restore_optimizer_snapshot, py::arg("snapshot"),
+           "Restore a snapshot from optimizer_snapshot() (bit-exact rollback).")
       .def("reset_optimizer", &PyDeepGP::reset_optimizer,
            "Discard Adam moments and step count (kept between optimize calls "
            "by default).")
@@ -1246,6 +1387,19 @@ void bind_deepgp(py::module_& m)
            py::arg("layer"), py::arg("unit"), py::arg("dir"), py::arg("a"), py::arg("s"),
            "Overwrite one weight-space window unit and refresh the layer K_uu "
            "(CIP-0049 Phase 0 planted-duplicate harness).")
+      .def("reset_layer_unit_whitened_prior", &PyDeepGP::reset_layer_unit_whitened_prior,
+           py::arg("layer"), py::arg("unit"),
+           "CIP-0049 Phase 2: set whitened q for one unit to the prior (m~=0, S~ row = e_m).")
+      .def("copy_layer_unit_whitened", &PyDeepGP::copy_layer_unit_whitened,
+           py::arg("layer"), py::arg("dst"), py::arg("src"), py::arg("scale") = 1.0,
+           "CIP-0049 Phase 2: copy whitened mean from src to dst; set dst marginal to scale*S_src.")
+      .def("layer_q_mean", &PyDeepGP::layer_q_mean, py::arg("layer"),
+           "Unwhitened variational mean m = L m~ (M x d).")
+      .def("layer_q_cov", &PyDeepGP::layer_q_cov, py::arg("layer"), py::arg("output") = 0,
+           "Unwhitened variational covariance S = L S~ L^T for one output.")
+      .def("set_layer_q", &PyDeepGP::set_layer_q, py::arg("layer"), py::arg("mean"),
+           py::arg("cov"),
+           "Set unwhitened q(u) (re-whitened through the current K_uu).")
       .def_property_readonly("drop_residual", &PyDeepGP::drop_residual)
       .def("jacobian_spread",
            &PyDeepGP::jacobian_spread,

@@ -91,6 +91,15 @@ public:
   void set_layer_window_unit(unsigned int ell, unsigned int unit,
                              py::array_t<double, py::array::c_style | py::array::forcecast> dir,
                              double a, double s);
+  // CIP-0049 Phase 2: whitened variational transfer helpers for merge moves.
+  void reset_layer_unit_whitened_prior(unsigned int ell, unsigned int unit);
+  void copy_layer_unit_whitened(unsigned int ell, unsigned int dst, unsigned int src,
+                                double scale = 1.0);
+  // Unwhitened q(u) for transfer comparisons (CIP-0049 Phase 2).
+  py::array_t<double> layer_q_mean(unsigned int ell) const;
+  py::array_t<double> layer_q_cov(unsigned int ell, unsigned int output = 0) const;
+  void set_layer_q(unsigned int ell, py::array_t<double, py::array::c_style | py::array::forcecast> mean,
+                   py::array_t<double, py::array::c_style | py::array::forcecast> cov);
   // CIP-0040: inducing patches as (M, h, w, C); patch weights (P).
   py::array_t<double> conv_filters() const;
   py::array_t<double> conv_patch_weights() const;
@@ -98,6 +107,9 @@ public:
 
   void reset_optimizer();
   unsigned long optimizer_steps() const { return adam ? adam->getStepCount() : 0; }
+  // CIP-0049 Phase 2: bit-exact snapshot of raw stochastic params + Adam + schedule.
+  py::dict optimizer_snapshot() const;
+  void restore_optimizer_snapshot(const py::dict& snap);
 
   bool learn_window_width() const { return learnWindowWidth && !learnWindowWidths; }
   bool learn_window_widths() const { return learnWindowWidths; }

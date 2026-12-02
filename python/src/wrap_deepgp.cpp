@@ -6,6 +6,7 @@
 #include <pybind11/stl.h>
 
 #include "CAdam.h"
+#include "CInducing.h"
 #include "COptimisable.h"
 #include "matrix_numpy.h"
 #include "ndlexceptions.h"
@@ -904,6 +905,100 @@ double PyDeepGP::layer_input_mean_sqnorm(unsigned int ell) const
   return model->layerInputMeanSqNorm(ell);
 }
 
+py::array_t<double> PyDeepGP::layer_window_widths(unsigned int ell) const
+{
+  if(!model)
+    throw ndlexceptions::Error("DeepGP is uninitialised");
+  if(ell >= model->getNumLayers())
+    throw ndlexceptions::Error("layer index out of range");
+  const CInducing* pInd = model->layer(ell).getInducing();
+  if(pInd == 0 || pInd->numWindowWidths() == 0)
+    return py::array_t<double>(0);
+  const unsigned int M = pInd->numWindowWidths();
+  py::array_t<double> out(static_cast<py::ssize_t>(M));
+  auto r = out.mutable_unchecked<1>();
+  for(unsigned int m = 0; m < M; m++)
+    r(m) = pInd->getWindowWidthAt(m);
+  return out;
+}
+
+py::dict PyDeepGP::layer_redundancy_report(unsigned int ell, unsigned int top_n,
+                                           double overlap_thresh,
+                                           double cond_thresh) const
+{
+  if(!model)
+    throw ndlexceptions::Error("DeepGP is uninitialised");
+  if(ell >= model->getNumLayers())
+    throw ndlexceptions::Error("layer index out of range");
+  CInducingWeightSpace::RedundancyReport rep;
+  try
+  {
+    rep = model->layer(ell).redundancyReport(top_n, overlap_thresh, cond_thresh);
+  }
+  catch(const ndlexceptions::Error&)
+  {
+    throw ndlexceptions::Error("layer_redundancy_report() requires a weightspace layer.");
+  }
+  py::list pairs;
+  for(size_t k = 0; k < rep.topPairs.size(); k++)
+  {
+    pairs.append(py::make_tuple(rep.topPairs[k].i, rep.topPairs[k].j, rep.topPairs[k].overlap));
+  }
+  py::dict out;
+  out["cond"] = rep.cond;
+  out["min_eig"] = rep.minEig;
+  out["max_eig"] = rep.maxEig;
+  out["max_overlap"] = rep.maxOverlap;
+  out["pinned_count"] = rep.pinnedCount;
+  out["collapsed"] = rep.collapsed;
+  out["top_pairs"] = pairs;
+  return out;
+}
+
+py::array_t<double> PyDeepGP::layer_inducing_windows(unsigned int ell) const
+{
+  if(!model)
+    throw ndlexceptions::Error("DeepGP is uninitialised");
+  if(ell >= model->getNumLayers())
+    throw ndlexceptions::Error("layer index out of range");
+  const CInducingWeightSpace* pWs =
+      dynamic_cast<const CInducingWeightSpace*>(model->layer(ell).getInducing());
+  if(pWs == 0)
+    throw ndlexceptions::Error("layer_inducing_windows() requires a weightspace layer.");
+  return matrixToNumpy(pWs->centres());
+}
+
+void PyDeepGP::set_layer_window_unit(
+    unsigned int ell, unsigned int unit,
+    py::array_t<double, py::array::c_style | py::array::forcecast> dir,
+    double a, double s)
+{
+  if(!model)
+    throw ndlexceptions::Error("DeepGP is uninitialised");
+  if(ell >= model->getNumLayers())
+    throw ndlexceptions::Error("layer index out of range");
+  CInducingWeightSpace* pWs =
+      dynamic_cast<CInducingWeightSpace*>(model->layer(ell).getInducing());
+  if(pWs == 0 || !pWs->isRidge())
+    throw ndlexceptions::Error("set_layer_window_unit() requires a weightspace (ridge) layer.");
+  if(!pWs->isWindowWidthUntied())
+    throw ndlexceptions::Error("set_layer_window_unit() requires learn_window_widths=True.");
+  const unsigned int M = pWs->numInducing();
+  const unsigned int d1 = pWs->weightDim();
+  if(unit >= M)
+    throw ndlexceptions::Error("set_layer_window_unit: unit index out of range.");
+  auto r = dir.unchecked<1>();
+  if(static_cast<unsigned int>(r.shape(0)) != d1)
+    throw ndlexceptions::Error("set_layer_window_unit: direction must have d+1 entries.");
+  CMatrix W = pWs->centres();
+  for(unsigned int c = 0; c < d1; c++)
+    W.setVal(r(c), unit, c);
+  W.setVal(a, unit, d1);
+  pWs->setCentres(W);
+  pWs->setWindowWidthAt(unit, s);
+  model->layer(ell).updateKernelMatrices();
+}
+
 void PyDeepGP::set_drop_residual(bool val)
 {
   if(!model)
@@ -1136,6 +1231,21 @@ void bind_deepgp(py::module_& m)
            py::arg("value"), "Set one kernel parameter of one layer (before optimisation).")
       .def("layer_input_mean_sqnorm", &PyDeepGP::layer_input_mean_sqnorm, py::arg("layer"),
            "Mean over the data of the squared norm of layer's input (mean-path).")
+      .def("layer_redundancy_report", &PyDeepGP::layer_redundancy_report,
+           py::arg("layer"),
+           py::arg("top_n") = 5,
+           py::arg("overlap_thresh") = 0.98,
+           py::arg("cond_thresh") = 1e5,
+           "CIP-0049 Phase 0: K_uu redundancy report of a weight-space CSvgp layer "
+           "(cond, max_overlap, pinned_count, collapsed, top_pairs).")
+      .def("layer_window_widths", &PyDeepGP::layer_window_widths, py::arg("layer"),
+           "Per-unit window widths s_m of a weight-space layer (empty otherwise).")
+      .def("layer_inducing_windows", &PyDeepGP::layer_inducing_windows, py::arg("layer"),
+           "Weight-space window centres W (M x (d+2): direction | offset).")
+      .def("set_layer_window_unit", &PyDeepGP::set_layer_window_unit,
+           py::arg("layer"), py::arg("unit"), py::arg("dir"), py::arg("a"), py::arg("s"),
+           "Overwrite one weight-space window unit and refresh the layer K_uu "
+           "(CIP-0049 Phase 0 planted-duplicate harness).")
       .def_property_readonly("drop_residual", &PyDeepGP::drop_residual)
       .def("jacobian_spread",
            &PyDeepGP::jacobian_spread,

@@ -54,6 +54,9 @@ class CSvgp : public CStochasticOptimisable {
   // CIP-003D: W1-W3 for Hermite inducing on this layer's inputs (empty otherwise).
   vector<string> hermiteWarnings() const;
   string hermiteLayoutDescription() const;
+  // CIP-0049 Phase 0: K_uu redundancy of a weight-space inducing set.
+  CInducingWeightSpace::RedundancyReport redundancyReport(
+      unsigned int topN = 5, double overlapThresh = 0.98, double condThresh = 1e5) const;
   const CInducing* getInducing() const { return pInducing; }
   // Centres storage for families that need a non-owned CMatrix* (points, WN, greens).
   CMatrix& getCentresStorage() { return Z; }

@@ -85,6 +85,16 @@ string CSvgp::hermiteLayoutDescription() const
   return ph ? ph->describeLayout(*pkern, *pX) : string();
 }
 
+CInducingWeightSpace::RedundancyReport CSvgp::redundancyReport(
+    unsigned int topN, double overlapThresh, double condThresh) const
+{
+  const CInducingWeightSpace* pWs =
+      dynamic_cast<const CInducingWeightSpace*>(pInducing);
+  if(pWs == 0)
+    throw ndlexceptions::Error("CSvgp::redundancyReport requires inducing=weightspace.");
+  return pWs->redundancyReport(topN, overlapThresh, condThresh);
+}
+
 void CSvgp::setInducingType(const string& typeName)
 {
   if(typeName == "points")

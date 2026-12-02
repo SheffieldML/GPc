@@ -124,6 +124,9 @@ class CDeepGp : public CStochasticOptimisable, public CStreamInterface {
   unsigned int getStochasticNumParams() const override;
   void getStochasticParams(CMatrix& param) const override;
   void setStochasticParams(const CMatrix& param) override;
+  // CIP-0049 Phase 2: bit-exact raw stochastic snapshot (concat of layer raw blocks).
+  void getRawStochasticParams(CMatrix& param) const;
+  void setRawStochasticParams(const CMatrix& param);
   double objectiveGradBatch(const std::vector<unsigned int>& batch,
                             CMatrix& g) override;
   void afterBatchStep(const std::vector<unsigned int>& batch) override;

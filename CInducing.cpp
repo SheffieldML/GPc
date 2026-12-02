@@ -1857,6 +1857,44 @@ void CInducingWeightSpace::setParams(const CMatrix& param, unsigned int offset)
   }
 }
 
+// CIP-0046 / CIP-0049: raw blocks mirror getParams/setParams without the offset
+// transform or the width sigmoid, so setRawParams(getRawParams()) is bit-exact.
+void CInducingWeightSpace::getRawParams(CMatrix& param, unsigned int offset) const
+{
+  unsigned int counter = offset;
+  for(unsigned int j = 0; j < domainDim(); j++)
+    for(unsigned int i = 0; i < numInducing(); i++)
+      param.setVal(W.getVal(i, j), counter++);
+  if(learnS)
+  {
+    if(!untiedS)
+      param.setVal(s, counter++);
+    else
+      for(unsigned int i = 0; i < numInducing(); i++)
+        param.setVal(sVec.getVal(i, 0), counter++);
+  }
+}
+
+void CInducingWeightSpace::setRawParams(const CMatrix& param, unsigned int offset)
+{
+  unsigned int counter = offset;
+  for(unsigned int j = 0; j < domainDim(); j++)
+    for(unsigned int i = 0; i < numInducing(); i++)
+      W.setVal(param.getVal(counter++), i, j);
+  if(learnS)
+  {
+    if(!untiedS)
+      setWindowWidth(param.getVal(counter++));
+    else
+    {
+      CMatrix sIn(numInducing(), 1);
+      for(unsigned int i = 0; i < numInducing(); i++)
+        sIn.setVal(param.getVal(counter++), i, 0);
+      setWindowWidths(sIn);
+    }
+  }
+}
+
 void CInducingWeightSpace::setCentres(const CMatrix& Z)
 {
   DIMENSIONMATCH(Z.getRows() == W.getRows());

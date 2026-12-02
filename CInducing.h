@@ -313,6 +313,8 @@ class CInducingWeightSpace : public CInducing
   static double oddOffsetDaDu(double aIn);
   void setOddParity(bool on);
   bool oddParityEnabled() const { return oddParity; }
+  // CIP-0046 Phase 2: optimiser-coordinate value of a window width s (public wrapper).
+  static double windowWidthOptCoord(double sIn) { return windowWidthToUnconstrained(sIn); }
 
   // CIP-0045 Phase 2: K_uu redundancy diagnostics (odd-aware when oddParity is on).
   struct RedundancyPair

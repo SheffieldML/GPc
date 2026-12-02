@@ -105,3 +105,19 @@ def test_inducing_windows_and_redundancy_report():
         m_pts.inducing_windows()
     with pytest.raises(gpc.GpcError, match="weightspace"):
         m_pts.redundancy_report()
+
+
+def test_set_optimiser_roundtrip_cip0046():
+    """CIP-0046 Phase 1 baseline: the optimise() driver is selectable and validated."""
+    rng = np.random.default_rng(0)
+    X = np.linspace(-2.0, 2.0, 40)[:, None]
+    Y = np.sin(1.5 * X) + 0.05 * rng.normal(size=X.shape)
+    m = gpc.SparseGPRegression(X, Y, X[:6].copy(), kernel="mlp", approx="dtcvar",
+                               inducing="weightspace")
+    assert m.get_optimiser() == "scg"  # GPc default, unchanged
+    m.set_optimiser("lbfgs")
+    assert m.get_optimiser() == "quasinew"
+    m.optimize(iters=5)
+    assert np.isfinite(m.objective())
+    with pytest.raises(Exception):
+        m.set_optimiser("no_such_driver")

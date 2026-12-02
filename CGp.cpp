@@ -1687,6 +1687,94 @@ void CGp::setOptParams(const CMatrix& param)
   
 }
 
+// CIP-0046: raw counterpart of getOptParams/setOptParams (see CGp.h). Mirrors the layout
+// block by block; differs only in omitting the kernel, beta and inducing transforms.
+void CGp::getRawOptParams(CMatrix& param) const
+{
+  if(!isSparseApproximation())
+    throw ndlexceptions::NotImplementedError("getRawOptParams: sparse approximations only.");
+  if(isOptimiseX())
+    throw ndlexceptions::NotImplementedError("getRawOptParams: GP-LVM X is not covered.");
+  unsigned int counter = 0;
+  if(!isInducingFixed())
+  {
+    if(pInducing != 0)
+    {
+      pInducing->getRawParams(param, counter);
+      counter += pInducing->getNumParams();
+    }
+    else
+    {
+      for(unsigned int j = 0; j < getInputDim(); j++)
+        for(unsigned int i = 0; i < numActive; i++)
+          param.setVal(X_u.getVal(i, j), counter++);
+    }
+  }
+  for(unsigned int i = 0; i < pkern->getNumParams(); i++)
+  {
+    if(isKernParamFixed(i))
+      continue;
+    param.setVal(pkern->getParam(i), counter++);
+  }
+  if(isOutputScaleLearnt())
+  {
+    for(unsigned int j = 0; j < getOutputDim(); j++)
+    {
+      if(j < scaleParamFixed.size() && scaleParamFixed[j])
+        continue;
+      param.setVal(getScaleVal(j), counter++);
+    }
+  }
+  if(!betaFixed)
+    param.setVal(beta.getVal(0, 0), counter++);
+}
+
+void CGp::setRawOptParams(const CMatrix& param)
+{
+  if(!isSparseApproximation())
+    throw ndlexceptions::NotImplementedError("setRawOptParams: sparse approximations only.");
+  if(isOptimiseX())
+    throw ndlexceptions::NotImplementedError("setRawOptParams: GP-LVM X is not covered.");
+  invalidateCache();
+  unsigned int counter = 0;
+  if(!isInducingFixed())
+  {
+    if(pInducing != 0)
+    {
+      pInducing->setRawParams(param, counter);
+      counter += pInducing->getNumParams();
+    }
+    else
+    {
+      for(unsigned int j = 0; j < getInputDim(); j++)
+        for(unsigned int i = 0; i < numActive; i++)
+          X_u.setVal(param.getVal(counter++), i, j);
+    }
+  }
+  for(unsigned int i = 0; i < pkern->getNumParams(); i++)
+  {
+    if(isKernParamFixed(i))
+      continue;
+    pkern->setParam(param.getVal(counter++), i);
+  }
+  if(isOutputScaleLearnt())
+  {
+    for(unsigned int j = 0; j < getOutputDim(); j++)
+    {
+      if(j < scaleParamFixed.size() && scaleParamFixed[j])
+        continue;
+      scale.setVal(param.getVal(counter++), j);
+    }
+    updateM();
+  }
+  if(!betaFixed)
+  {
+    beta.setVal(param.getVal(counter++), 0);
+    if(isGaussianNoise())
+      syncLikelihoodVarianceFromSparseBeta();
+  }
+}
+
 void CGp::out(CMatrix& yPred, const CMatrix& Xin) const
 {
   DIMENSIONMATCH(yPred.getRows()==Xin.getRows());

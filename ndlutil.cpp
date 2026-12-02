@@ -273,6 +273,10 @@ namespace ndlutil {
   /* initializes mt[N] with a seed */
   void init_genrand(unsigned long s)
   {
+    // A fresh seed must give a reproducible randn() stream. Discard any Box-Muller spare
+    // left by earlier randn() calls, which otherwise shifts the stream by one draw
+    // depending on process history (CIP-0046 Phase 2 leak, found 2026-11-29).
+    resetRandn();
     mt[0]= s & 0xffffffffUL;
     for (mti=1; mti<N; mti++) {
       mt[mti] = 

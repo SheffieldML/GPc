@@ -197,6 +197,20 @@ public:
   py::dict redundancy_report(unsigned int top_n = 5,
                              double overlap_thresh = 0.98,
                              double cond_thresh = 1e5) const;
+  // CIP-0046 Phase 1 baseline: select the driver used by optimize() ("scg", "lbfgs", "conjgrad", "graddesc").
+  void set_optimiser(const std::string& name);
+  std::string get_optimiser() const;
+  // CIP-0046 Phase 1/2: full optimiser vector (kernel, noise, beta, windows) for exact snapshots.
+  unsigned int opt_num_params() const;
+  py::array_t<double> opt_params() const;
+  void set_opt_params(py::array_t<double, py::array::c_style | py::array::forcecast> v);
+  py::array_t<double> raw_opt_params() const;
+  void set_raw_opt_params(py::array_t<double, py::array::c_style | py::array::forcecast> v);
+  // CIP-0046 Phase 2: overwrite one weight-space window unit (direction, offset, width) through the
+  // optimiser vector, so the K_uu cache is refreshed exactly as in optimisation.
+  void set_window_unit(unsigned int j,
+                       py::array_t<double, py::array::c_style | py::array::forcecast> dir,
+                       double a, double s);
 
 private:
   CMatrix X;

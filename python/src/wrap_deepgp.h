@@ -79,6 +79,18 @@ public:
       uint64_t seed = 0) const;
 
   double layer_input_mean_sqnorm(unsigned int ell) const;
+  // CIP-0049 Phase 0 / CIP-0046 Phase 0: K_uu redundancy of a weight-space CSvgp layer.
+  py::dict layer_redundancy_report(unsigned int ell, unsigned int top_n = 5,
+                                   double overlap_thresh = 0.98,
+                                   double cond_thresh = 1e5) const;
+  // Per-unit window widths s_m of a weight-space layer (empty otherwise).
+  py::array_t<double> layer_window_widths(unsigned int ell) const;
+  // Weight-space window matrix W (M x (d+2): direction | offset).
+  py::array_t<double> layer_inducing_windows(unsigned int ell) const;
+  // Overwrite one window unit (direction, offset, width) and refresh K_uu.
+  void set_layer_window_unit(unsigned int ell, unsigned int unit,
+                             py::array_t<double, py::array::c_style | py::array::forcecast> dir,
+                             double a, double s);
   // CIP-0040: inducing patches as (M, h, w, C); patch weights (P).
   py::array_t<double> conv_filters() const;
   py::array_t<double> conv_patch_weights() const;

@@ -51,6 +51,7 @@ Install / build: see [`../README.md`](../README.md).
 | Kernel construction | `GPy.kern.*` + `+` | `gpc.kern.*` + `+` → exact compound; string `kernel=` is signal-only (CIP-0027) |
 | Kernel matrix / plot | `k.K(X)`, `k.plot()` | `k.K(X[, X2])`; thin `k.plot` / `gpc.plot.plot_kern` (`gpc[plot]`) — not full GPy widgets |
 | Parameter access | `m["rbf.lengthscale"]` / paramz | `set_by_path` / `get_by_path` / `param_paths` (CIP-0014 units) |
+| Fix / unfix | `param.fix()` / `unfix()` | `m.fix("rbf.variance")` / `m.unfix(...)` / `m.is_fixed(...)` (CIP-0014 C++; CIP-001D façade) |
 | Objective | log-likelihood (maximise) | `objective()` is **−log-likelihood** (minimise) |
 | Noise | `likelihood.variance` / `Gaussian_noise.variance` | Same paths (CIP-0027); sparse algebra may keep internal \(\beta\) |
 | Predict | `predict` / `predict_noiseless` | Same names (CIP-0031): `y_*` vs `f_*`; see [`examples/toy_1d_regression.ipynb`](../examples/toy_1d_regression.ipynb) |

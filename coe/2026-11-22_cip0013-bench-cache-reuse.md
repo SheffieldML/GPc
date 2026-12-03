@@ -3,9 +3,9 @@ id: "2026-11-22_cip0013-bench-cache-reuse"
 title: "CIP-0013 closed on cache-reusing timings that understated GPc cost"
 class: 1
 owner: "Neil Lawrence"
-status: "Analysed"
+status: "Closed"
 created: "2026-11-22"
-last_updated: "2026-11-22"
+last_updated: "2026-12-03"
 incident_date: "2026-11-21"
 spawned_cips: ["0013"]
 spawned_backlog: ["2026-11-16_cip0013-bench-kernel-blas"]
@@ -23,7 +23,7 @@ tags:
 
 ## Summary
 
-CIP-0013 and REQ-0007 were closed on 2026-11-21 using `bench/cip0013_close/` timings that reused GPc factorisation caches across repeats. The CIP protocol required parameter perturbation between repeats; the harness never did it. Honest timings show full GP ~1.5–2× faster than GPy (not 40–75×) and sparse VarDTC/FITC ~2–3× slower (missing the 1.3× bar). After fixing the harness, profiling shows the sparse gap is mostly extra arithmetic (default LQ + dual-path Legacy A/Ainv + recomputed \(K_{uf}\)), not C++ vs Python. CIP-0013 and REQ-0007 are reopened; harness fidelity and a sequenced sparse-path cleanup are the follow-ups.
+CIP-0013 and REQ-0007 were closed on 2026-11-21 using `bench/cip0013_close/` timings that reused GPc factorisation caches across repeats. The CIP protocol required parameter perturbation between repeats; the harness never did it. Honest timings show full GP ~1.5–2× faster than GPy (not 40–75×) and sparse VarDTC/FITC ~2–3× slower (missing the 1.3× bar). After fixing the harness, profiling shows the sparse gap is mostly extra arithmetic (default LQ + dual-path Legacy A/Ainv + recomputed \(K_{uf}\)), not C++ vs Python. Follow-ups (harness fidelity, tripwires, sparse-path cleanups) landed via #147/#148; this CoE Closed 2026-12-03. CIP-0013 / REQ-0007 stay In Progress for the 1.3× performance gate.
 ## Severity
 
 **Class**: 1
@@ -156,6 +156,12 @@ Not C++ vs Python at these sizes — both sit in BLAS/LAPACK. Rough order:
 4. **Reuse \(K_{uf}\)/\(K_{uu}\)** in `inducingGradZ`. — done (`K_uf` on RBF / rbf+white)
 5. **Bulk kernel / vectorised `exp`.** — done (`mapR2ToK` + workspace `deepCopy`)
 
+### 2026-12-03: Closed
+
+All follow-up outputs above are implemented and verified on `main` (harness + tripwires via #147; sparse-path cleanups via #148; honest rebench under [`bench/cip0013_close/`](../bench/cip0013_close/)). This CoE is Closed: the process failure (closing on cache-reusing timings) is corrected.
+
+CIP-0013 and REQ-0007 remain **In Progress** for the separate performance gate (default LQ still misses 1.3× on most sparse cells). Closing this CoE does not close that CIP.
+
 ## Checklist
 
 - [x] Severity class assigned
@@ -168,4 +174,4 @@ Not C++ vs Python at these sizes — both sit in BLAS/LAPACK. Rough order:
 - [x] Missing/incorrect traceability artifacts identified
 - [x] Follow-up outputs listed with owners (and created)
 - [x] CoE status updated to Analysed once outputs are created
-- [ ] CoE status updated to Closed once outputs are implemented
+- [x] CoE status updated to Closed once outputs are implemented (2026-12-03)

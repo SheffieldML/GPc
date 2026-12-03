@@ -2,8 +2,8 @@
 author: "Neil Lawrence"
 created: "2026-11-26"
 id: "003C"
-last_updated: "2026-11-26"
-status: "In Progress"
+last_updated: "2026-12-03"
+status: "Closed"
 compressed: false
 related_requirements: ["0002"]
 related_cips: ["0028", "0037", "003A"]
@@ -25,8 +25,8 @@ title: "Fixes and gaps found reproducing the deep GP paper experiments through t
 - [x] Proposed - Initial idea documented
 - [x] Accepted - Approved, ready to start work
 - [x] In Progress - Actively being implemented
-- [ ] Implemented - Code changes complete
-- [ ] Closed - Verified and merged
+- [x] Implemented - Code changes complete
+- [x] Closed - Verified and merged (2026-12-03; status catch-up — #154/#158; Hermite via CIP-003D #156/#157)
 - [ ] Rejected - Will not be implemented
 - [ ] Deferred - Postponed
 
@@ -94,9 +94,14 @@ C++ regression sweep for item 1; Python tests for each façade item; `checkGradi
 - [x] Hidden width above input dimension (PCA zero-padded)
 - [x] Adam state kept across `optimize` calls (`CAdam` retains moments; `reset_optimizer()`)
 - [x] Learned windows on `DeepGP` (`learn_window_width(s)`); the width gradient was not reaching the optimiser until the fix in `backlog/bugs/2026-11-26_deepgp-learned-window-width-no-effect.md`
-- [ ] Hermite features on `DeepGP` (not in GPc: the only Hermite code is Gauss-Hermite quadrature; needs new weight-space maths, so split into its own CIP)
+- [x] Hermite features on `DeepGP` (delivered by [CIP-003D](./cip003D.md); `#156`/`#157`)
 - [x] Student-t on `DeepGP` (already accepted as `likelihood='student_t'` after CIP-003A; the gap listed in section 2 was out of date)
-- [ ] Notebook workarounds removed; full-protocol run
+- [ ] Notebook workarounds removed; full-protocol run → backlog [`2026-12-03_cip003C-notebook-full-protocol`](../backlog/features/2026-12-03_cip003C-notebook-full-protocol.md)
+
+### 2026-12-03: Closed
+
+GPc-side items merged (`#154`, `#158`). Hermite on `DeepGP` closed under [CIP-003D](./cip003D.md) (`#156`/`#157`). Notebook workaround removal and `DGP_FAST=0` paper comparison moved to backlog `2026-12-03_cip003C-notebook-full-protocol`.
+
 
 ## References
 

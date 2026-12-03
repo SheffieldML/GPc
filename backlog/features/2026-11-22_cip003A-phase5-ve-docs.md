@@ -5,7 +5,9 @@ status: "Completed"
 priority: "High"
 created: "2026-11-22"
 last_updated: "2026-11-22"
-owner: ""
+category: "features"
+related_cips: ["003A"]
+owner: "Neil Lawrence"
 dependencies: ["2026-11-22_cip003A-phase4-python-facade"]
 ---
 

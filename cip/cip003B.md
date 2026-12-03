@@ -2,8 +2,8 @@
 author: "Neil Lawrence"
 created: "2026-11-25"
 id: "003B"
-last_updated: "2026-11-25"
-status: "Implemented"
+last_updated: "2026-12-03"
+status: "Closed"
 compressed: false
 related_requirements: ["0002", "001C"]
 related_cips: ["0015", "0017", "002A", "0033", "0035"]
@@ -28,7 +28,7 @@ title: "Hamiltonian Monte Carlo over COptimisable parameters"
 - [x] Accepted - Approved, ready to start work
 - [x] In Progress - Actively being implemented
 - [x] Implemented - Code changes complete
-- [ ] Closed - Verified and merged
+- [x] Closed - Verified and merged (2026-12-03; status catch-up — #151)
 - [ ] Rejected - Will not be implemented
 - [ ] Deferred - Postponed
 
@@ -148,6 +148,10 @@ Verification is against known answers, in keeping with the assert-and-verify ten
 ## GPy comparison
 
 GPy attaches priors to any parameter (including `likelihood.variance`) on the constrained value and, as far as we recall, samples in transformed space without a Jacobian and without a properness check. GPc follows the same prior model but adds the Jacobian by default and refuses improper targets.
+
+### 2026-12-03: Closed
+
+Merged (`#151`). CLI `bgplvm` sampling mode remains backlog.
 
 ## References
 

@@ -2,8 +2,8 @@
 author: "Neil Lawrence"
 created: "2026-11-26"
 id: "003D"
-last_updated: "2026-11-26"
-status: "Implemented"
+last_updated: "2026-12-03"
+status: "Closed"
 compressed: false
 related_requirements: ["0002"]
 related_cips: ["0028", "0032", "0035", "0037", "003C"]
@@ -25,8 +25,8 @@ title: "Hermite ridge windows as a fixed weight-space inducing family"
 - [x] Proposed - Initial idea documented
 - [x] Accepted - Approved, ready to start work
 - [x] In Progress - Actively being implemented
-- [ ] Implemented - Code changes complete
-- [ ] Closed - Verified and merged
+- [x] Implemented - Code changes complete
+- [x] Closed - Verified and merged (2026-12-03; status catch-up — #156/#157)
 - [ ] Rejected - Will not be implemented
 - [ ] Deferred - Postponed
 
@@ -204,6 +204,10 @@ The prototype's \(c_k=\tfrac{2}{\sqrt\pi}(-1)^j\tfrac{(2j)!}{j!\sqrt{k!}}\) and 
 - [x] Python façade and tests (phase 5: `inducing='hermite'`, `inducing_fixed=None` default, `hermite_warnings()`, layout in `str(model)`)
 - [x] Docs: trade-off against Gaussian ridges (`docs/tutorials/deepgp.md`)
 - [x] Prototype composite-task reproduction: all four configurations within the prototype's seed range (see Phase 6 results); `deepgp-mlp` notebook re-run tracked in `backlog/features/2026-11-26_cip003d-deepgp-mlp-hermite-notebook.md`
+
+### 2026-12-03: Closed
+
+Phases 1–6 merged (`#156`, `#157`). Notebook re-run tracked separately in backlog.
 
 ## References
 

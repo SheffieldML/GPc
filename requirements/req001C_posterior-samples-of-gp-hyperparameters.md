@@ -1,10 +1,10 @@
 ---
 id: "001C"
 title: "Users can obtain verified posterior samples of GP hyperparameters"
-status: "Implemented"
+status: "Validated"
 priority: "Medium"
 created: "2026-11-25"
-last_updated: "2026-11-25"
+last_updated: "2026-12-03"
 related_tenets: ["assert-and-verify", "ecosystem-interoperability", "compose-through-interfaces", "flexibility-with-performance"]
 stakeholders: ["GPy users", "modellers", "maintainers", "teachers"]
 tags: ["hmc", "sampling", "hyperparameters", "priors", "gpy", "csv"]
@@ -24,12 +24,12 @@ Sampling must be safe by construction. A target that has no proper posterior (a 
 
 ## Acceptance Criteria
 
-- [ ] Priors can be placed on kernel parameters and on the likelihood variance, and survive model cloning
-- [ ] Sampling an improper target is refused with a message naming the parameters; an explicit override exists
-- [ ] The Jacobian of every transform used for sampling is verified against finite differences; the Jacobian can be switched off to match GPy
-- [ ] Sampler output is verified against an analytic Gaussian and a grid-integrated GP length-scale posterior within effective-sample-size tolerances
-- [ ] The `gp` command line draws samples from a saved model and writes CSV with named columns
-- [ ] Non-goals for the first delivery are explicit: sparse, EP, Laplace, X-optimised and scale-learnt models; NUTS; multi-chain diagnostics; Python wrapper (later phases of the HOW)
+- [x] Priors can be placed on kernel parameters and on the likelihood variance, and survive model cloning
+- [x] Sampling an improper target is refused with a message naming the parameters; an explicit override exists
+- [x] The Jacobian of every transform used for sampling is verified against finite differences; the Jacobian can be switched off to match GPy
+- [x] Sampler output is verified against an analytic Gaussian and a grid-integrated GP length-scale posterior within effective-sample-size tolerances
+- [x] The `gp` command line draws samples from a saved model and writes CSV with named columns
+- [x] Non-goals for the first delivery are explicit: sparse, EP, Laplace, X-optimised and scale-learnt models; NUTS; multi-chain diagnostics; Python wrapper (later phases of the HOW)
 
 ## Notes (Optional)
 
@@ -44,3 +44,6 @@ HOW is [CIP-003B](../cip/cip003B.md). Extends [REQ-0002](./req0002_runnable-veri
 
 ### 2026-11-25
 Drafted retrospectively after the first four CIP-003B phases (Jacobian and improper check, noise priors, `CHmc`, CSV output and `gp sample`) were implemented and tested. Remaining phases (other models, stream-persisted noise priors, Python wrapper, tutorial) keep this In Progress.
+
+### 2026-12-03
+Validated with CIP-003B Closed on main via #151. Python façade / `bgplvm` sampling mode remain backlog follow-ups outside the first-delivery acceptance criteria.

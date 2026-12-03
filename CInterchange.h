@@ -1,13 +1,14 @@
 #ifndef CINTERCHANGE_H
 #define CINTERCHANGE_H
 
-// CIP-0016 Phase A1: canonical C++ reader/writer for the gp-scuderia GP model
+// CIP-0016: canonical C++ reader/writer for the gp-scuderia GP model
 // interchange format (JSON; YAML is converted to JSON at the boundary).
 //
 // The reader owns the format-to-GPc mappings (lengthscale <-> inverseWidth, the
-// ARD split, beta = 1/variance, zero mean, noise = kernel White + likelihood
-// variance) and refuses anything it cannot represent exactly. The Python
-// façade and the `gp` CLI delegate here.
+// ARD split, beta = 1/variance, kern.linear, mean.linear_basis kernel-form
+// rewrite, zero/constant mean, noise = kernel White + likelihood variance) and
+// refuses anything it cannot represent exactly. The Python façade and the `gp`
+// CLI delegate here.
 
 #include <memory>
 #include <string>
@@ -92,6 +93,41 @@ class CInterchange
 };
 
 class CDeepGp;
+class CBayesGplvm;
+
+// Bayesian GP-LVM reader (gp-scuderia CIP-0006 / GPc CIP-0016): models.bayesian_gplvm
+// with a latent block and data.Y only. Builds a CBayesGplvm at the document's q(X),
+// Z, kernel and noise. Point-estimate models.gplvm is refused until its own task.
+class CInterchangeLatent
+{
+ public:
+  static std::unique_ptr<CInterchangeLatent> fromJson(const CJson& doc);
+  static std::unique_ptr<CInterchangeLatent> fromFile(const std::string& path);
+  ~CInterchangeLatent();
+
+  // Document with structure from the source and parameters read back from the model.
+  CJson toJson() const;
+
+  // Collapsed VarDTC bound without KL, and KL(q(X)||N(0,I)).
+  double boundWithoutKl() const;
+  double kl() const;
+
+  // psi0 (n), psi1 (n x m), psi2 (m x m, summed over n).
+  void psi(CMatrix& psi0, CMatrix& psi1, CMatrix& psi2) const;
+
+  CBayesGplvm& model() { return *pmodel; }
+  const CBayesGplvm& model() const { return *pmodel; }
+
+  CInterchangeLatent(const CInterchangeLatent&) = delete;
+  CInterchangeLatent& operator=(const CInterchangeLatent&) = delete;
+
+ private:
+  CInterchangeLatent();
+  CJson doc;
+  std::unique_ptr<CCmpndKern> kern;
+  std::vector<CKern*> leaves;
+  std::unique_ptr<CBayesGplvm> pmodel;
+};
 
 // Deep GP reader (CIP-0008, models.deep_gp, inference: vi). Builds a CDeepGp whose
 // layer kernels, inducing points, whitened q(u), fixed mean maps, Gaussian

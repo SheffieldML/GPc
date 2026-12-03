@@ -37,7 +37,7 @@ CBayesGplvm::CBayesGplvm(CKern* kernel, const CMatrix& Yin, unsigned int latDim,
   : pkern(kernel), ownKern(false), Y(Yin), beta(1.0),
     numData(Yin.getRows()), outputDim(Yin.getCols()),
     latentDim(latDim), numActive(numInducing),
-    labelsPresent(false), KupToDate(false)
+    labelsPresent(false), kuuJitter(JITTER), KupToDate(false)
 {
   setVerbosity(verbosity);
   betaTransform = CTransform::defaultPositive();
@@ -151,7 +151,7 @@ void CBayesGplvm::updateCaches() const
 
   pkern->compute(Kmm, Z);
   for(unsigned int i = 0; i < numActive; i++)
-    Kmm.addVal(JITTER, i, i);
+    Kmm.addVal(kuuJitter, i, i);
   Kmm.setSymmetric(true);
   LcholKmm.deepCopy(Kmm);
   const double jit = LcholKmm.jitChol(LcholKmm);
@@ -282,6 +282,21 @@ void CBayesGplvm::setLatents(const CMatrix& muIn, const CMatrix& SIn, const CMat
   S.deepCopy(SIn);
   Z.deepCopy(ZIn);
   setKupToDate(false);
+}
+
+void CBayesGplvm::fillPsi0(CMatrix& out) const
+{
+  out.resize(numData, 1);
+  CMatrix muRow(1, latentDim), sRow(1, latentDim);
+  for(unsigned int n = 0; n < numData; ++n)
+  {
+    for(unsigned int q = 0; q < latentDim; ++q)
+    {
+      muRow.setVal(mu.getVal(n, q), 0, q);
+      sRow.setVal(S.getVal(n, q), 0, q);
+    }
+    out.setVal(pkern->psi0(muRow, sRow), n, 0);
+  }
 }
 
 void CBayesGplvm::latentMeanVar(CMatrix& means, CMatrix& vars, const CMatrix& Xstar) const

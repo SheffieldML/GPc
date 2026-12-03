@@ -177,6 +177,35 @@ void testNegative()
   }
   {
     CJson d = CJson::parse(kAnalytic);
+    d.set("mean", CJson::parse(
+        "{\"type\": \"mean.linear_basis\", \"basis\": {\"type\": \"basis.polynomial\", "
+        "\"powers\": [[0]]}, \"beta\": {\"mode\": \"profiled\"}}"));
+    expect(throwsWith([&] { CInterchange::fromJson(d); }, "estimated"),
+           "negative: mean.linear_basis profiled refused");
+  }
+  {
+    // Direct kern.linear leaf (the form kernel_form emits).
+    CJson d = CJson::parse(kAnalytic);
+    CJson lin = CJson::makeObject();
+    lin.set("type", CJson::makeString("kern.linear"));
+    lin.set("variance", CJson::makeNumber(0.7));
+    CJson add = CJson::makeObject();
+    add.set("type", CJson::makeString("kern.add"));
+    CJson parts = CJson::makeArray();
+    parts.push(d.at("kernel"));
+    parts.push(lin);
+    add.set("parts", parts);
+    d.set("kernel", add);
+    auto m = CInterchange::fromJson(d);
+    CJson out = m->toJson();
+    expect(out.at("kernel").dump().find("kern.linear") != string::npos,
+           "kern.linear survives a write/read round trip");
+    CJson exported = CInterchange::exportModel(m->gp());
+    expect(exported.at("kernel").dump().find("kern.linear") != string::npos,
+           "kern.linear exported from a live model");
+  }
+  {
+    CJson d = CJson::parse(kAnalytic);
     d.at("kernel").erase("lengthscale");
     expect(throwsWith([&] { CInterchange::fromJson(d); }, "lengthscale"),
            "negative: missing lengthscale (truncated parameters)");
@@ -434,6 +463,98 @@ void checkGolden(const string& path)
 
 }  // namespace
 
+void checkMatrixNear(const CMatrix& got, const CJson& want, double tol, const string& label)
+{
+  if(!want.isArray() || want.size() != got.getRows())
+  {
+    expect(false, label + " (row count)");
+    return;
+  }
+  bool ok = true;
+  for(unsigned int i = 0; i < got.getRows() && ok; ++i)
+  {
+    const CJson& row = want.at(i);
+    if(row.isArray())
+    {
+      if(row.size() != got.getCols())
+        ok = false;
+      else
+        for(unsigned int j = 0; j < got.getCols() && ok; ++j)
+          ok = std::fabs(got.getVal(i, j) - row.at(j).asNumber()) <= tol;
+    }
+    else
+      ok = (got.getCols() == 1)
+           && std::fabs(got.getVal(i, 0) - row.asNumber()) <= tol;
+  }
+  expect(ok, label);
+}
+
+void testBayesianGplvm(const string& path)
+{
+  auto m = CInterchangeLatent::fromJson(CJson::parseFile(path));
+  const CJson doc = CJson::parseFile(path);
+  const CJson& ref = doc.at("x-reference");
+  const CJson& tol = ref.at("tolerance");
+  expectNear(m->boundWithoutKl(), ref.at("bound_without_kl").asNumber(),
+             tol.at("bound_without_kl").asNumber(), path + ": bound_without_kl");
+  expectNear(m->kl(), ref.at("kl").asNumber(), tol.at("kl").asNumber(), path + ": kl");
+  // Analytic KL(q||N(0,I)) from the document, independent of the bound.
+  {
+    const CJson& mu = doc.at("latent").at("mean");
+    const CJson& S = doc.at("latent").at("variance");
+    double kl = 0.0;
+    for(size_t i = 0; i < mu.size(); ++i)
+      for(size_t j = 0; j < mu.at(i).size(); ++j)
+      {
+        const double m_ij = mu.at(i).at(j).asNumber();
+        const double s_ij = S.at(i).at(j).asNumber();
+        kl += m_ij * m_ij + s_ij - std::log(s_ij) - 1.0;
+      }
+    expectNear(m->kl(), 0.5 * kl, 1e-12, path + ": kl matches 0.5 sum(mu^2+S-log S-1)");
+  }
+  CMatrix psi0, psi1, psi2;
+  m->psi(psi0, psi1, psi2);
+  checkMatrixNear(psi0, ref.at("psi0"), tol.at("psi").asNumber(), path + ": psi0");
+  checkMatrixNear(psi1, ref.at("psi1"), tol.at("psi").asNumber(), path + ": psi1");
+  checkMatrixNear(psi2, ref.at("psi2"), tol.at("psi").asNumber(), path + ": psi2");
+
+  auto m2 = CInterchangeLatent::fromJson(m->toJson());
+  // ARD lengthscale <-> inverseWidth/inputScale is exact in theory but the
+  // round trip through natural units can move the bound by a few ulps.
+  expectNear(m2->boundWithoutKl(), m->boundWithoutKl(), 1e-9, path + ": toJson round trip bound");
+  expectNear(m2->kl(), m->kl(), 1e-12, path + ": toJson round trip kl");
+
+  // Refusals.
+  expect(throwsWith([&] {
+    CJson d = doc; d.set("type", CJson::makeString("models.gplvm"));
+    CInterchangeLatent::fromJson(d);
+  }, "not supported yet"), "negative: models.gplvm refused");
+  expect(throwsWith([&] {
+    CJson d = doc; d.at("data").set("X", CJson::parse("[[0,0]]"));
+    CInterchangeLatent::fromJson(d);
+  }, "data.X"), "negative: Bayesian GP-LVM refuses data.X");
+  expect(throwsWith([&] {
+    CJson d = doc; d.set("approximation", CJson::makeString("fitc"));
+    CInterchangeLatent::fromJson(d);
+  }, "dtcvar"), "negative: Bayesian GP-LVM requires dtcvar");
+  expect(throwsWith([&] {
+    CJson d = doc;
+    CJson badRow = CJson::makeArray();
+    badRow.push(CJson::makeNumber(-0.1));
+    badRow.push(CJson::makeNumber(0.3));
+    CJson bad = CJson::makeArray();
+    bad.push(badRow);
+    const CJson& var = doc.at("latent").at("variance");
+    for(size_t i = 1; i < var.size(); ++i)
+      bad.push(var.at(i));
+    d.at("latent").set("variance", bad);
+    CInterchangeLatent::fromJson(d);
+  }, "positive"), "negative: non-positive latent.variance");
+  expect(throwsWith([&] {
+    CInterchange::fromJson(doc);
+  }, "CInterchangeLatent"), "negative: GP reader refuses bayesian_gplvm");
+}
+
 void testYamlReading(const string& dir)
 {
   const char* names[] = {"ftc_rbf_white", "dtcvar_ard_data", "ftc_prod_matern52", "fitc_matern52",
@@ -485,6 +606,17 @@ int main(int argc, char** argv)
     checkGolden(dir + "/laplace_poisson.json");
     testLaplaceModelStream(dir + "/laplace_bernoulli.json");
     testLaplaceModelStream(dir + "/laplace_poisson.json");
+    // CIP-0009: mean.linear_basis rewritten to bias/linear (+ constant mean).
+    checkGolden(dir + "/ftc_linear_gaussian_prior_diag.json");
+    checkGolden(dir + "/ftc_linear_intercept_fixed.json");
+    // gp-scuderia CIP-0006 / GPc CIP-0016: Bayesian GP-LVM.
+    {
+      const string latent = dir + "/latent/bgplvm_rbf_ard.json";
+      if(ifstream(latent.c_str()).good())
+        testBayesianGplvm(latent);
+      else
+        cout << "SKIP: " << latent << " (latent golden absent)" << endl;
+    }
     testYamlReading(dir);
     }
   }

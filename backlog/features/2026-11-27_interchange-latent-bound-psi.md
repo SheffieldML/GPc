@@ -1,10 +1,10 @@
 ---
 id: "2026-11-27_interchange-latent-bound-psi"
 title: "Expose bound and psi statistics through the interchange"
-status: "Ready"
+status: "Completed"
 priority: "High"
 created: "2026-11-27"
-last_updated: "2026-11-27"
+last_updated: "2026-12-03"
 category: "features"
 related_cips: ["0016", "0017"]
 owner: "Neil Lawrence"
@@ -28,14 +28,16 @@ Add `CInterchange::bound()` returning `{bound_without_kl, kl}` and `CInterchange
 
 ## Acceptance Criteria
 
-- [ ] `gpc.interchange.bound(model)` returns a dict with float `bound_without_kl` and `kl`
-- [ ] `gpc.interchange.psi(model)` returns arrays psi0, psi1, psi2 of the shapes above
-- [ ] KL equals 0.5 * sum(mu^2 + S - log S - 1)
-- [ ] A model without latent variables raises `InterchangeError`
+- [x] `gpc.interchange.bound(model)` returns a dict with float `bound_without_kl` and `kl`
+- [x] `gpc.interchange.psi(model)` returns arrays psi0, psi1, psi2 of the shapes above
+- [x] KL equals 0.5 * sum(mu^2 + S - log S - 1)
+- [x] A model without latent variables raises `InterchangeError`
 
 ## Implementation Notes
 
 The psi statistics are cached as members of `CBayesGplvm` (`psi0Sum`, and the psi1/psi2 matrices) behind the bound computation; add const accessors rather than recomputing. psi0 is needed per point, so check whether only the sum is cached. Do not apply `includeKl` here: the contract reports the two terms separately so that frameworks that fold the KL in can be compared.
+
+`CBayesGplvm::fillPsi0` evaluates the kernel psi0 on each datum; `getPsi1` / `getPsi2` expose the caches. Python: `InterchangeLatentModel.bound` / `.psi`, plus module-level `gpc.interchange.bound` / `psi`.
 
 ## Related
 
@@ -46,3 +48,6 @@ The psi statistics are cached as members of `CBayesGplvm` (`psi0Sum`, and the ps
 
 ### 2026-11-27
 Task created with Ready status.
+
+### 2026-12-03
+Completed with the latent reader: C++ ops, pybind, and `gpc.interchange.bound` / `psi`.

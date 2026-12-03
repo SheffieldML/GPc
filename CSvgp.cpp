@@ -22,9 +22,11 @@ static void clampLatentVar(double& v, double kxx)
 
 CSvgp::CSvgp(CKern* kernel, const CMatrix* X, const CMatrix* y, const CMatrix& Zin,
              double betaVal, int verbos)
-  : pkern(kernel), pX(X), py(y), pnoise(0), pmean(0), Z(Zin), pInducing(0), beta(betaVal),
-    verbosity(verbos), betaTransform(CTransform::defaultPositive()), natGradGamma(0.0),
-    dropResidual(false), qParamMode(QModeCvi), lazyFullData(true), fullDataValid(false), legacyPaths(false)
+  : pkern(kernel), ownKern(false), pX(X), py(y), ownData(false), pnoise(0), pmean(0),
+    Z(Zin), pInducing(0), beta(betaVal), verbosity(verbos),
+    betaTransform(CTransform::defaultPositive()), natGradGamma(0.0),
+    dropResidual(false), qParamMode(QModeCvi), lazyFullData(true), fullDataValid(false),
+    legacyPaths(false)
 {
   if(X->getRows() != y->getRows())
     throw ndlexceptions::Error("CSvgp: X and y must have the same number of rows");
@@ -45,6 +47,8 @@ CSvgp::~CSvgp()
   delete pmean;
   delete pInducing;
   delete betaTransform;
+  if(ownKern)
+    delete pkern;
 }
 
 void CSvgp::setMean(const CMean& mean)
@@ -1912,4 +1916,139 @@ void CSvgp::afterBatchStep(const vector<unsigned int>& batch)
 {
   if(natGradGamma > 0.0)
     naturalGradientStep(natGradGamma, batch);
+}
+
+void CSvgp::display(ostream& os) const
+{
+  os << "SVGP (CIP-002A): N=" << nData
+     << " M=" << numInducing
+     << " q=" << getInputDim()
+     << " d=" << outputDim
+     << " beta=" << beta
+     << " inducing=" << (pInducing ? pInducing->typeName() : "?")
+     << " natgrad_gamma=" << natGradGamma << endl;
+  os << "  ELBO=" << elbo() << endl;
+  if(pkern != 0)
+    pkern->display(os);
+}
+
+void CSvgp::writeParamsToStream(ostream& os) const
+{
+  if(pkern == 0 || pX == 0 || py == 0 || pInducing == 0)
+    throw ndlexceptions::Error("CSvgp::writeParamsToStream: uninitialised model");
+  if(pmean != 0)
+    throw ndlexceptions::Error(
+        "CSvgp::writeParamsToStream: mean functions are not yet in the svgp stream");
+  const string indType = pInducing->typeName();
+  if(indType == "hermite" || indType == "patches")
+    throw ndlexceptions::Error(
+        "CSvgp::writeParamsToStream: inducing type '" + indType
+        + "' is not supported in the svgp stream (use points/whitenoise/weightspace/greens)");
+
+  writeToStream(os, "baseType", "svgp");
+  writeToStream(os, "type", "svgp");
+  writeToStream(os, "numData", nData);
+  writeToStream(os, "inputDim", getInputDim());
+  writeToStream(os, "outputDim", outputDim);
+  writeToStream(os, "numInducing", numInducing);
+  writeToStream(os, "beta", beta);
+  writeToStream(os, "natGradGamma", natGradGamma);
+  writeToStream(os, "dropResidual", dropResidual);
+  writeToStream(os, "qParamMode", static_cast<int>(qParamMode));
+  writeToStream(os, "inducingType", indType);
+  writeToStream(os, "windowWidth", pInducing->getWindowWidth());
+  pX->toStream(os);
+  py->toStream(os);
+  const unsigned int nInd = pInducing->getNumParams();
+  writeToStream(os, "numInducingParams", nInd);
+  CMatrix indP(1, nInd > 0 ? nInd : 1);
+  indP.zeros();
+  if(nInd > 0)
+    pInducing->getParams(indP, 0);
+  indP.toStream(os);
+  getWhitenedMean().toStream(os);
+  for(unsigned int j = 0; j < outputDim; j++)
+    getWhitenedCov(j).toStream(os);
+  pkern->toStream(os);
+}
+
+void CSvgp::readParamsFromStream(istream& is)
+{
+  string tbase = getBaseTypeStream(is);
+  if(tbase != "svgp")
+    throw ndlexceptions::StreamFormatError("baseType", "Expected svgp");
+  string t = getTypeStream(is);
+  if(t != "svgp")
+    throw ndlexceptions::StreamFormatError("type", "Expected svgp");
+
+  nData = static_cast<unsigned int>(readIntFromStream(is, "numData"));
+  const unsigned int inputDim = static_cast<unsigned int>(readIntFromStream(is, "inputDim"));
+  outputDim = static_cast<unsigned int>(readIntFromStream(is, "outputDim"));
+  numInducing = static_cast<unsigned int>(readIntFromStream(is, "numInducing"));
+  beta = readDoubleFromStream(is, "beta");
+  natGradGamma = readDoubleFromStream(is, "natGradGamma");
+  dropResidual = readBoolFromStream(is, "dropResidual");
+  const int mode = readIntFromStream(is, "qParamMode");
+  const string indType = readStringFromStream(is, "inducingType");
+  const double winW = readDoubleFromStream(is, "windowWidth");
+
+  if(nData == 0 || inputDim == 0 || outputDim == 0 || numInducing == 0)
+    throw ndlexceptions::StreamFormatError("dims", "SVGP dims must be > 0");
+  if(!(beta > 0.0))
+    throw ndlexceptions::StreamFormatError("beta", "beta must be positive");
+  if(mode != QModeCvi && mode != QModeCholesky)
+    throw ndlexceptions::StreamFormatError("qParamMode", "expected 0 (CVI) or 1 (Cholesky)");
+
+  Xstore.resize(nData, inputDim);
+  Ystore.resize(nData, outputDim);
+  Xstore.fromStream(is);
+  Ystore.fromStream(is);
+  pX = &Xstore;
+  py = &Ystore;
+  ownData = true;
+
+  const unsigned int nInd = static_cast<unsigned int>(readIntFromStream(is, "numInducingParams"));
+  CMatrix indP(1, nInd > 0 ? nInd : 1);
+  indP.fromStream(is);
+
+  CMatrix qM(numInducing, outputDim);
+  qM.fromStream(is);
+  vector<CMatrix> qC(outputDim);
+  for(unsigned int j = 0; j < outputDim; j++)
+  {
+    qC[j].resize(numInducing, numInducing);
+    qC[j].fromStream(is);
+  }
+
+  CKern* loaded = readKernFromStream(is);
+  if(ownKern)
+    delete pkern;
+  pkern = loaded;
+  ownKern = true;
+
+  delete pmean;
+  pmean = 0;
+  pnoise = 0;
+
+  Z.resize(numInducing, inputDim);
+  Z.zeros();
+  delete pInducing;
+  pInducing = new CInducingPoints(&Z);
+  if(indType != "points")
+    setInducingType(indType);
+  if(winW > 0.0)
+    pInducing->setWindowWidth(winW);
+  if(nInd > 0)
+  {
+    if(nInd != pInducing->getNumParams())
+      throw ndlexceptions::StreamFormatError(
+          "numInducingParams", "mismatch with inducing type");
+    pInducing->setParams(indP, 0);
+  }
+  updateKernelMatrices();
+  setWhitenedQ(qM, qC);
+  if(mode == QModeCholesky)
+    setQParamMode(QModeCholesky);
+  else
+    qParamMode = QModeCvi;
 }

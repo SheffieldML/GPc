@@ -30,6 +30,7 @@
 #include "CMean.h"
 #include "CMatrix.h"
 #include "CNoise.h"
+#include "CNdlInterfaces.h"
 #include "CTransform.h"
 #include "CInducing.h"
 #include "CStochasticOptimisable.h"
@@ -38,13 +39,17 @@
 
 using namespace std;
 
-class CSvgp : public CStochasticOptimisable {
+class CSvgp : public CStochasticOptimisable, public CStreamInterface {
  public:
   // X: N x q inputs, y: N x d targets, Z: M x q inducing centres (point inducing).
   // Owns a CInducingPoints on member Z. q(u_j) initialised to the prior.
+  // Borrows kernel and data unless setOwnKern / stream load takes ownership.
   CSvgp(CKern* kernel, const CMatrix* X, const CMatrix* y, const CMatrix& Z,
         double beta = 1.0, int verbos = 0);
   virtual ~CSvgp();
+
+  void setOwnKern(bool val) { ownKern = val; }
+  bool isOwnKern() const { return ownKern; }
 
   // Take ownership of pInd (non-null). Resizes q(v) if M changes.
   // For points / white-noise / Green's the object must point at getCentresStorage()
@@ -136,6 +141,10 @@ class CSvgp : public CStochasticOptimisable {
   void setInducingCentres(const CMatrix& Znew);
   CKern* getKern() { return pkern; }
   const CKern* getKern() const { return pkern; }
+  const CMatrix& getX() const { return *pX; }
+  const CMatrix& getY() const { return *py; }
+  void setVerbosity(int val) { verbosity = val; }
+  int getVerbosity() const { return verbosity; }
   // Optional non-Gaussian likelihood (Phase 4). Null => internal Gaussian beta.
   void setLikelihood(CNoise* noise);
   CNoise* getLikelihood() const { return pnoise; }
@@ -231,6 +240,12 @@ class CSvgp : public CStochasticOptimisable {
   double getNatGradGamma() const { return natGradGamma; }
   void afterBatchStep(const vector<unsigned int>& batch) override;
 
+  // CIP-002A Phase 5: .model stream (type svgp). Writes kernel, inducing, β,
+  // whitened q(v), and training data. Point / WN / weight-space / Green's only.
+  void writeParamsToStream(ostream& os) const override;
+  void readParamsFromStream(istream& is) override;
+  void display(ostream& os) const;
+
  private:
   void initVariationalPrior();
   // Add mu(X) to muOut (B x d), remembering it in wsMean for the CVI sites.
@@ -284,8 +299,12 @@ class CSvgp : public CStochasticOptimisable {
                                 vector<CMatrix>& gS) const;
 
   CKern* pkern;
+  bool ownKern;
   const CMatrix* pX;
   const CMatrix* py;
+  bool ownData;          // stream / CLI: pX/py point at Xstore/Ystore
+  CMatrix Xstore;
+  CMatrix Ystore;
   CNoise* pnoise;  // optional; not owned
   CMean* pmean;    // optional; owned clone (CIP-0042)
   CMatrix Z;       // centres storage for points / WN / greens

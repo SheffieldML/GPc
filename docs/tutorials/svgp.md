@@ -3,6 +3,34 @@
 CIP-002A adds `CSvgp`: an uncollapsed sparse variational GP with whitened
 \(q(\mathbf{u})\), CVI-form natural gradients, and Adam on seeded minibatches.
 
+Do not confuse this with `gpc.models.SVGP` (CIP-004C), which is a GPy-name
+alias of collapsed `SparseGPRegression` / DTCVAR.
+
+## CLI and stream (Phase 5)
+
+Train a small Gaussian SVGP and write a `.model` stream:
+
+```bash
+make RELEASE=1 svgp
+./svgp -s 1 learn -M 10 '-#' 50 --batch 32 --adam-lr 0.05 \
+  --natgrad-gamma 0.5 -k rbf examples/sinc.svml sinc_svgp.model
+./svgp display sinc_svgp.model
+```
+
+`baseType` / `type` are `svgp`. The stream stores \(X\), \(y\), inducing
+parameters, \(\beta\), whitened \(q\), and the kernel. Round-trip is gated in
+`testSvgp` (`crap_svgp_stream`).
+
+Python thin façade (CIP-001D hook):
+
+```python
+import gpc
+m = gpc.models.CSvgp(X, Y, Z, kernel="rbf", beta=25.0)
+m.optimize(iters=100, batch_size=32, adam_lr=0.05, natgrad_gamma=0.5, seed=1)
+mu, var = m.predict(Xtest)
+m.save("sinc_svgp.model")
+```
+
 ## Oracle (Phase 1)
 
 With Gaussian noise, the full batch and step size \(\gamma=1\), one natural-gradient
@@ -55,4 +83,6 @@ those likelihood strings when the façade constructs the matching `CNoise`. Dens
 ## Related
 
 - CIP-002A, REQ-0015; likelihood zoo: [CIP-003A](../../cip/cip003A.md)
-- Collapsed alternative: `CGp` DTCVAR; sparse classification alternative: CIP-0026 PPA
+- Collapsed alternative: `CGp` DTCVAR / `gpc.models.SVGP` (CIP-004C alias)
+- Sparse classification alternative: CIP-0026 PPA
+- Smoke: `make RELEASE=1 run-svgp-smoke`

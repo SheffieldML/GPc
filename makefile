@@ -50,6 +50,7 @@ ALL_BINARIES = benchGPc \
   gplvm \
   bgplvm \
   deepgp \
+  svgp \
   ivm \
   ppa \
   gp \
@@ -126,12 +127,12 @@ ALL_BINARIES = benchGPc \
   testTransform \
   diagLqVsStable
 
-.PHONY: all tests matio-tests run-matio-tests run-bgplvm-smoke run-deepgp-smoke run-numerical-stability compare-sparse-modes bench demos clean
+.PHONY: all tests matio-tests run-matio-tests run-bgplvm-smoke run-deepgp-smoke run-svgp-smoke run-numerical-stability compare-sparse-modes bench demos clean
 
 # Pull in generated header dependencies (silently absent on a clean tree).
 -include $(wildcard *.d tools/*.d examples/*.d bench/*.d numerical_stability/*.d)
 
-all: gplvm bgplvm deepgp ivm gp ppa libgp$(LIBSEXT) libgp$(LIBDEXT)
+all: gplvm bgplvm deepgp svgp ivm gp ppa libgp$(LIBSEXT) libgp$(LIBDEXT)
 
 # CIP-001D: Python façade (optional; needs python/.venv with pybind11+numpy).
 .PHONY: python-gpc python-gpc-test
@@ -191,6 +192,10 @@ bgplvm: bgplvm.o CClctrl.o CBayesGplvm.o CSviBayesGplvm.o CSvgp.o CAdam.o CStoch
 
 # CIP-0035: deep GP CLI.
 deepgp: deepgp.o CClctrl.o CDeepGp.o CSvgp.o CAdam.o CStochasticOptimisable.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CMltools.o ndlassert.o
+	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
+
+# CIP-002A Phase 5: SVGP CLI (Gaussian learn / display + .model stream).
+svgp: svgp.o CClctrl.o CSvgp.o CAdam.o CStochasticOptimisable.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
@@ -304,6 +309,11 @@ run-bgplvm-smoke: bgplvm
 run-deepgp-smoke: deepgp
 	chmod +x scripts/smoke_deepgp.sh
 	./scripts/smoke_deepgp.sh
+
+# CIP-002A Phase 5: CLI smoke for ./svgp.
+run-svgp-smoke: svgp
+	chmod +x scripts/smoke_svgp.sh
+	./scripts/smoke_svgp.sh
 
 # CIP-0019: adversarial / extreme-input numerical stability (separate from matio-tests).
 testNumericalStability: numerical_stability/testNumericalStability.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o

@@ -20,7 +20,7 @@ PYTHON_INCLUDE := $(shell $(PY) -c 'import sysconfig; print(sysconfig.get_path("
 EXT_SUFFIX := $(shell $(PY) -c 'import sysconfig; print(sysconfig.get_config_var("EXT_SUFFIX"))')
 
 MODULE := gpc/_gpc$(EXT_SUFFIX)
-OBJS := src/module.o src/matrix_numpy.o src/wrap_gp.o src/wrap_gplvm.o src/wrap_deepgp.o src/wrap_likelihood.o src/wrap_interchange.o
+OBJS := src/module.o src/matrix_numpy.o src/wrap_gp.o src/wrap_gplvm.o src/wrap_deepgp.o src/wrap_svgp.o src/wrap_likelihood.o src/wrap_interchange.o
 REF_FTC := ref_ftc_objective
 
 # Reuse root CCFLAGS (includes -fPIC, -std=c++17) plus pybind/numpy.

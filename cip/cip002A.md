@@ -2,7 +2,7 @@
 author: "Neil Lawrence"
 created: "2026-11-19"
 id: "002A"
-last_updated: "2026-11-21"
+last_updated: "2026-12-03"
 status: "Closed"
 compressed: false
 related_requirements: ["0015", "0002", "000F", "0014"]
@@ -160,9 +160,12 @@ Note: `CGp::posteriorMeanVar` returns variance **including** observation noise \
 - [x] Phase 2: hyperparameter / Z / β gradients (FD max rel ~7e-9)
 - [x] Phase 3: CAdam + seeded minibatches + progress observer
 - [x] Phase 4: expectedLogLikelihood + Gauss–Hermite probit
-- [x] Phase 5: tutorial `docs/tutorials/svgp.md` (CLI/stream/Python façade deferred to follow-up)
+- [x] Phase 5: tutorial `docs/tutorials/svgp.md`; CLI `./svgp`; stream I/O; `gpc.models.CSvgp` façade
 ### 2026-11-19 (implementation)
 Phases 2–4 landed on `cip002A-svgp` with `testSvgp` green (FD grads, Adam seed parity, probit GH). Tutorial under `docs/tutorials/svgp.md`. CLI/stream/Python façade remain as a light follow-up under the Phase 5 backlog task. No `gpc` SVGP notebook yet — listed under “Not yet in the Python subset” in [`python/docs/subset_checklist.md`](../python/docs/subset_checklist.md).
+
+### 2026-12-03 (Phase 5 surfaces)
+Dedicated `./svgp` CLI, `CStreamInterface` (`baseType=svgp`), stream gate in `testSvgp`, smoke `scripts/smoke_svgp.sh`, thin `gpc.models.CSvgp` (distinct from CIP-004C `SVGP` alias). Backlog `2026-11-19_cip002A-phase5-surfaces` Completed.
 
 ### Follow-on (Proposed)
 - Route `CSvgp` \(K_{uu}/K_{uf}\) through `CInducing` so white-noise / Green’s / weight-space inducing work under SVGP — backlog [`2026-11-19_cip002A-inducing-interface`](../backlog/features/2026-11-19_cip002A-inducing-interface.md) (from CIP-0028 review).

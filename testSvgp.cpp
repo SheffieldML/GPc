@@ -1801,6 +1801,53 @@ int main()
           checkLayerApi(sv, X, y, beta, "greens", 5e-4);
         }
       }
+
+      // CIP-002A Phase 5: .model stream round-trip preserves kernel, Z, β, q.
+      {
+        const unsigned int N = 12, M = 4, q = 2;
+        const double beta = 25.0;
+        CMatrix X(N, q), y(N, 1), Z(M, q);
+        for(unsigned int i = 0; i < N; i++)
+          {
+            X.setVal(0.1 * i, i, 0);
+            X.setVal(-0.05 * i, i, 1);
+            y.setVal(sin(X.getVal(i, 0)) + 0.1 * X.getVal(i, 1), i, 0);
+          }
+        for(unsigned int k = 0; k < M; k++)
+          for(unsigned int d = 0; d < q; d++)
+            Z.setVal(X.getVal(k, d), k, d);
+        CCmpndKern kern(X);
+        makeKern(kern, X, false);
+        CSvgp sv(&kern, &X, &y, Z, beta, 0);
+        sv.naturalGradientStep(1.0);
+        const double elbo0 = sv.elbo();
+        const CMatrix qM0 = sv.getWhitenedMean();
+        const CMatrix qC0 = sv.getWhitenedCov(0);
+        const CMatrix Z0 = sv.getInducingCentres();
+        const string path = "crap_svgp_stream";
+        sv.toFile(path, "testSvgp Phase 5 stream");
+
+        CMatrix Xtmp(1, 1), Ytmp(1, 1), Ztmp(1, 1);
+        Xtmp.zeros();
+        Ytmp.zeros();
+        Ztmp.zeros();
+        CRbfKern ktmp(1);
+        ktmp.setInitParam();
+        CSvgp loaded(&ktmp, &Xtmp, &Ytmp, Ztmp, 1.0, 0);
+        loaded.fromFile(path);
+        expect(fabs(loaded.elbo() - elbo0) < 1e-8,
+               "Phase 5 stream: ELBO round-trip");
+        expect(fabs(loaded.getBeta() - beta) < 1e-12,
+               "Phase 5 stream: beta round-trip");
+        expect(maxAbsDiff(loaded.getWhitenedMean(), qM0) < 1e-12,
+               "Phase 5 stream: whitened mean round-trip");
+        expect(maxAbsDiff(loaded.getWhitenedCov(0), qC0) < 1e-12,
+               "Phase 5 stream: whitened cov round-trip");
+        expect(maxAbsDiff(loaded.getInducingCentres(), Z0) < 1e-12,
+               "Phase 5 stream: Z round-trip");
+        expect(loaded.getKern()->getNumParams() == kern.getNumParams(),
+               "Phase 5 stream: kernel param count");
+      }
     }
   catch(ndlexceptions::Error& e)
     {

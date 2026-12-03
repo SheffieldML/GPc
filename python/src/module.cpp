@@ -13,6 +13,7 @@
 #include "wrap_gplvm.h"
 #include "wrap_interchange.h"
 #include "wrap_likelihood.h"
+#include "wrap_svgp.h"
 
 namespace py = pybind11;
 
@@ -113,6 +114,7 @@ PYBIND11_MODULE(_gpc, m)
   bind_gp(m);
   bind_gplvm(m);
   bind_deepgp(m);
+  bind_svgp(m);
   bind_likelihood(m);
   bind_interchange(m);
 }

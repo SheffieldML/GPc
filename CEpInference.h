@@ -87,6 +87,8 @@ class CEpInference
   bool converged() const { return didConverge; }
   const CMatrix& lastAlpha() const { return alpha; }
   const CMatrix& lastW() const { return Wi; }
+  // CIP-0042: alpha for latent k after runBlock; dL/dm0_k = alpha_k (sites fixed).
+  const CMatrix& lastAlphaBlock(unsigned int k) const { return alphaK[k]; }
 
  private:
   void recomputePosterior(const CMatrix& K,

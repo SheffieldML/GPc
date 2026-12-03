@@ -27,6 +27,7 @@
 #define CSVGP_H
 
 #include "CKern.h"
+#include "CMean.h"
 #include "CMatrix.h"
 #include "CNoise.h"
 #include "CTransform.h"
@@ -74,6 +75,19 @@ class CSvgp : public CStochasticOptimisable {
   // Centres storage for families that need a non-owned CMatrix* (points, WN, greens).
   CMatrix& getCentresStorage() { return Z; }
   const CMatrix& getCentresStorage() const { return Z; }
+
+  // CIP-0042 Phase 3: GPy-aligned mean function mu(x) on f. The latent is
+  // f(x) = mu(x) + a(x)^T v with whitened q(v) = N(m~, S~), i.e. q(u) is centred
+  // on mu(Z): u = mu(Z) + L v. The KL(q(v)||N(0,I)) is unchanged, so the mean only
+  // shifts marginal means; its parameters follow beta in the optimiser vector and
+  // receive c * dE/dmu summed over the batch. getQMean()/setQ() speak in u (GPy's
+  // q_u_mean), adding / removing mu(Z). Point inducing only; the deep-GP hidden
+  // layer API (marginalsAt, marginalsGradAt) refuses a mean.
+  void setMean(const CMean& mean);
+  void clearMean();
+  bool hasMean() const { return pmean != 0; }
+  const CMean* getMean() const { return pmean; }
+  CMean* getMean() { return pmean; }
 
   // Recompute K_uu, K_uf, diag K after kernel or inducing changes.
   void updateKernelMatrices();
@@ -163,7 +177,7 @@ class CSvgp : public CStochasticOptimisable {
   // Returns ELBO on batch.
   double elboGrad(CMatrix& gKern, CMatrix& gZ, double& gBeta,
                   const vector<unsigned int>& batch,
-                  CMatrix* gXOrNull = 0) const;
+                  CMatrix* gXOrNull = 0, CMatrix* gMeanOrNull = 0) const;
   double elboGrad(CMatrix& gKern, CMatrix& gZ, double& gBeta) const;
 
   // ---- CIP-0030 Phase 0b: explicit-input core ----
@@ -176,7 +190,7 @@ class CSvgp : public CStochasticOptimisable {
   // beta, and optionally ∂dataTerm/∂XB into gXOrNull (B x q).
   double elboGradAt(CMatrix& gKern, CMatrix& gZ, double& gBeta, CMatrix* gXOrNull,
                     const CMatrix& XB, const vector<unsigned int>& yRows,
-                    double c) const;
+                    double c, CMatrix* gMeanOrNull = 0) const;
   // CVI natural-gradient step using sites at XB (same c scaling as dataTermAt).
   void naturalGradientStepAt(double gamma, const CMatrix& XB,
                              const vector<unsigned int>& yRows, double c);
@@ -219,6 +233,14 @@ class CSvgp : public CStochasticOptimisable {
 
  private:
   void initVariationalPrior();
+  // Add mu(X) to muOut (B x d), remembering it in wsMean for the CVI sites.
+  void addMeanAt(const CMatrix& X, CMatrix& muOut) const;
+  void requireNoMean(const char* what) const;
+  // mu_f - mu(x): marginal mean of the whitened part a^T m~ (site linearisation).
+  double centredMu(unsigned int k, unsigned int j) const
+  { return pmean ? wsMu.getVal(k, j) - wsMean.getVal(k, j) : wsMu.getVal(k, j); }
+  // Mean-parameter (and optionally input) gradients from c * dE/dmu at XB.
+  void meanGradsAt(CMatrix* gMean, CMatrix* gX, const CMatrix& XB, double c) const;
   void packInducingGrad(CMatrix& gFlat, unsigned int offset, const CMatrix& gZ) const;
   void gatherXB(const vector<unsigned int>& batch, CMatrix& XB) const;
   void syncCovFromChol();
@@ -265,6 +287,7 @@ class CSvgp : public CStochasticOptimisable {
   const CMatrix* pX;
   const CMatrix* py;
   CNoise* pnoise;  // optional; not owned
+  CMean* pmean;    // optional; owned clone (CIP-0042)
   CMatrix Z;       // centres storage for points / WN / greens
   CInducing* pInducing; // owned
   double beta;
@@ -306,6 +329,7 @@ class CSvgp : public CStochasticOptimisable {
   mutable CMatrix wsABS;
   mutable CMatrix wsCoeffs;
   mutable CMatrix wsXB;
+  mutable CMatrix wsMean;  // mu at the rows of the latest marginals (CIP-0042)
 };
 
 #endif

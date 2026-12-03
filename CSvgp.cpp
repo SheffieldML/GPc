@@ -22,7 +22,7 @@ static void clampLatentVar(double& v, double kxx)
 
 CSvgp::CSvgp(CKern* kernel, const CMatrix* X, const CMatrix* y, const CMatrix& Zin,
              double betaVal, int verbos)
-  : pkern(kernel), pX(X), py(y), pnoise(0), Z(Zin), pInducing(0), beta(betaVal),
+  : pkern(kernel), pX(X), py(y), pnoise(0), pmean(0), Z(Zin), pInducing(0), beta(betaVal),
     verbosity(verbos), betaTransform(CTransform::defaultPositive()), natGradGamma(0.0),
     dropResidual(false), qParamMode(QModeCvi), lazyFullData(true), fullDataValid(false), legacyPaths(false)
 {
@@ -42,8 +42,66 @@ CSvgp::CSvgp(CKern* kernel, const CMatrix* X, const CMatrix* y, const CMatrix& Z
 
 CSvgp::~CSvgp()
 {
+  delete pmean;
   delete pInducing;
   delete betaTransform;
+}
+
+void CSvgp::setMean(const CMean& mean)
+{
+  if(pInducing->typeName() != "points")
+    throw ndlexceptions::Error("CSvgp::setMean: a mean function needs point inducing");
+  if(mean.getInputDim() != getInputDim() || mean.getOutputDim() != outputDim)
+    throw ndlexceptions::Error("CSvgp::setMean: mean dimensions must match X and Y");
+  CMean* c = mean.clone();
+  delete pmean;
+  pmean = c;
+}
+
+void CSvgp::clearMean()
+{
+  delete pmean;
+  pmean = 0;
+}
+
+void CSvgp::requireNoMean(const char* what) const
+{
+  if(pmean)
+    throw ndlexceptions::Error(string("CSvgp::") + what +
+                               ": a mean function is not supported (CIP-0042 Phase 5)");
+}
+
+void CSvgp::addMeanAt(const CMatrix& X, CMatrix& muOut) const
+{
+  if(!pmean)
+    return;
+  wsMean.resize(X.getRows(), outputDim);
+  pmean->compute(wsMean, X);
+  muOut.axpy(wsMean, 1.0);
+}
+
+void CSvgp::meanGradsAt(CMatrix* gMean, CMatrix* gX, const CMatrix& XB, double c) const
+{
+  if(!pmean)
+    return;
+  CMatrix dLdMu(wsGMu);
+  dLdMu.scale(c);
+  if(gMean)
+  {
+    const unsigned int nMean = pmean->getNumParams();
+    if(nMean > 0)
+    {
+      gMean->resize(1, nMean);
+      gMean->zeros();
+      pmean->gradParams(*gMean, dLdMu, XB);
+    }
+  }
+  if(gX)
+  {
+    CMatrix t(XB.getRows(), XB.getCols());
+    pmean->gradX(t, dLdMu, XB);
+    gX->axpy(t, 1.0);
+  }
 }
 
 void CSvgp::initVariationalPrior()
@@ -62,6 +120,8 @@ void CSvgp::setInducing(CInducing* pInd)
 {
   if(pInd == 0)
     throw ndlexceptions::Error("CSvgp::setInducing requires a non-null inducing object");
+  if(pmean && pInd->typeName() != "points")
+    throw ndlexceptions::Error("CSvgp::setInducing: a mean function needs point inducing");
   delete pInducing;
   pInducing = pInd;
   const unsigned int Mnew = pInducing->numInducing();
@@ -234,6 +294,12 @@ void CSvgp::setQ(const CMatrix& mean, const vector<CMatrix>& cov)
     throw ndlexceptions::Error("CSvgp::setQ: dimension mismatch");
   // m~ = L^{-1} m, S~ = L^{-1} S L^{-T}.
   CMatrix mw(mean);
+  if(pmean)
+  {
+    CMatrix muZ(pInducing->centres().getRows(), outputDim);
+    pmean->compute(muZ, pInducing->centres());
+    mw.axpy(muZ, -1.0);  // q(u) is centred on mu(Z)
+  }
   mw.trsm(cholKuu, 1.0, "L", "U", "T", "N");
   vector<CMatrix> Sw(outputDim);
   for(unsigned int j = 0; j < outputDim; j++)
@@ -260,6 +326,12 @@ CMatrix CSvgp::getQMean() const
 {
   CMatrix m(numInducing, outputDim);
   m.gemm(cholKuu, qMean, 1.0, 0.0, "t", "n");  // L m~
+  if(pmean)
+  {
+    CMatrix muZ(pInducing->centres().getRows(), outputDim);
+    pmean->compute(muZ, pInducing->centres());
+    m.axpy(muZ, 1.0);
+  }
   return m;
 }
 
@@ -439,6 +511,7 @@ void CSvgp::fillMarginalsFromX(const CMatrix& XB, CMatrix& muOut,
   muOut.resize(B, outputDim);
   varOut.resize(B, outputDim);
   muOut.gemm(wsAB, qMean, 1.0, 0.0, "t", "n");
+  addMeanAt(XB, muOut);
   for(unsigned int j = 0; j < outputDim; j++)
   {
     wsSAB.resize(M, B);
@@ -489,6 +562,16 @@ void CSvgp::fillMarginals(const vector<unsigned int>& batch,
 
   // mu = A_B^T m~   (B x d)
   muOut.gemm(*pA, qMean, 1.0, 0.0, "t", "n");
+  if(pmean)
+  {
+    if(isFullOrderedBatch(batch))
+      addMeanAt(*pX, muOut);
+    else
+    {
+      gatherXB(batch, wsXB);
+      addMeanAt(wsXB, muOut);
+    }
+  }
 
   for(unsigned int j = 0; j < outputDim; j++)
   {
@@ -659,7 +742,7 @@ void CSvgp::naturalGradientStep(double gamma, const vector<unsigned int>& batch)
     for(unsigned int k = 0; k < B; k++)
     {
       const unsigned int i = batch[k];
-      const double mu = wsMu.getVal(k, j);
+      const double mu = centredMu(k, j);
       gMu = wsGMu.getVal(k, j); gVar = wsGVar.getVal(k, j);
       wsCoeffs.setVal(c * (gMu - 2.0 * gVar * mu), k);
       const double alpha = -2.0 * c * gVar;
@@ -747,6 +830,12 @@ void CSvgp::latentMeanVar(CMatrix& mu, CMatrix& varSigma, const CMatrix& Xs) con
   mu.resize(Ns, outputDim);
   varSigma.resize(Ns, outputDim);
   mu.gemm(As, qMean, 1.0, 0.0, "t", "n");
+  if(pmean)
+  {
+    CMatrix muS(Xs.getRows(), outputDim);
+    pmean->compute(muS, Xs);
+    mu.axpy(muS, 1.0);
+  }
   CMatrix a(M, 1), Sa(M, 1);
   for(unsigned int i = 0; i < Ns; i++)
   {
@@ -784,7 +873,8 @@ double CSvgp::elboGrad(CMatrix& gKern, CMatrix& gZ, double& gBeta) const
 // CIP-0030 Phase 0b: gradients at explicit inputs XB (B x q).
 double CSvgp::elboGradAt(CMatrix& gKern, CMatrix& gZ, double& gBeta,
                          CMatrix* gXOrNull, const CMatrix& XB,
-                         const vector<unsigned int>& yRows, double c) const
+                         const vector<unsigned int>& yRows, double c,
+                         CMatrix* gMeanOrNull) const
 {
   if(yRows.empty() || XB.getRows() != yRows.size())
     throw ndlexceptions::Error("CSvgp::elboGradAt: XB rows must match yRows");
@@ -894,6 +984,7 @@ double CSvgp::elboGradAt(CMatrix& gKern, CMatrix& gZ, double& gBeta,
         gXOrNull->addVal(gLambda.getVal(k) * dgX.getVal(k, d), k, d);
   }
 
+  meanGradsAt(gMeanOrNull, gXOrNull, XB, c);
   gBeta *= betaTransform->gradfact(beta);
   return dataTermAt(XB, yRows, c) + klPlusPrior();
 }
@@ -903,7 +994,7 @@ double CSvgp::elboGradAt(CMatrix& gKern, CMatrix& gZ, double& gBeta,
 // keeps the cached full-A path for bit-stable point-inducing fixtures.
 double CSvgp::elboGrad(CMatrix& gKern, CMatrix& gZ, double& gBeta,
                        const vector<unsigned int>& batch,
-                       CMatrix* gXOrNull) const
+                       CMatrix* gXOrNull, CMatrix* gMeanOrNull) const
 {
   if(batch.empty())
     throw ndlexceptions::Error("CSvgp: empty batch");
@@ -911,14 +1002,14 @@ double CSvgp::elboGrad(CMatrix& gKern, CMatrix& gZ, double& gBeta,
   if(gXOrNull != 0)
   {
     gatherXB(batch, wsXB);
-    return elboGradAt(gKern, gZ, gBeta, gXOrNull, wsXB, batch, c);
+    return elboGradAt(gKern, gZ, gBeta, gXOrNull, wsXB, batch, c, gMeanOrNull);
   }
   // CIP-003F A1: small minibatches cost O(B), not O(N): route through the
   // explicit-input path (no full-data matrices, no M x N adjoint).
   if(!legacyPaths && batch.size() * 4 < nData)
   {
     gatherXB(batch, wsXB);
-    return elboGradAt(gKern, gZ, gBeta, 0, wsXB, batch, c);
+    return elboGradAt(gKern, gZ, gBeta, 0, wsXB, batch, c, gMeanOrNull);
   }
 
   const unsigned int M = numInducing;
@@ -944,6 +1035,11 @@ double CSvgp::elboGrad(CMatrix& gKern, CMatrix& gZ, double& gBeta,
   CMatrix mj(M, 1);
   double gMu = 0.0, gVar = 0.0;
   expectedLogLikBatch(batch, wsMu, wsVar, 1.0, wsGMu, wsGVar);
+  if(pmean)
+  {
+    gatherXB(batch, wsXB);
+    meanGradsAt(gMeanOrNull, 0, wsXB, c);
+  }
   for(unsigned int j = 0; j < outputDim; j++)
   {
     mj.copyColCol(0, qMean, j);
@@ -1036,7 +1132,7 @@ void CSvgp::naturalGradientStepAt(double gamma, const CMatrix& XB,
     for(unsigned int k = 0; k < B; k++)
     {
       const unsigned int i = yRows[k];
-      const double mu = wsMu.getVal(k, j);
+      const double mu = centredMu(k, j);
       gMu = wsGMu.getVal(k, j); gVar = wsGVar.getVal(k, j);
       wsCoeffs.setVal(c * (gMu - 2.0 * gVar * mu), k);
       const double alpha = -2.0 * c * gVar;
@@ -1110,7 +1206,8 @@ void CSvgp::naturalGradientStepAt(double gamma, const CMatrix& XB,
 
 unsigned int CSvgp::getOptNumParams() const
 {
-  return pkern->getNumParams() + pInducing->getNumParams() + 1;
+  return pkern->getNumParams() + pInducing->getNumParams() + 1 +
+         (pmean ? pmean->getNumParams() : 0);
 }
 
 void CSvgp::getOptParams(CMatrix& param) const
@@ -1123,6 +1220,9 @@ void CSvgp::getOptParams(CMatrix& param) const
   pInducing->getParams(param, counter);
   counter += pInducing->getNumParams();
   param.setVal(betaTransform->xtoa(beta), counter++);
+  if(pmean)
+    for(unsigned int i = 0; i < pmean->getNumParams(); i++)
+      param.setVal(pmean->getParam(i), counter++);
 }
 
 void CSvgp::setOptParams(const CMatrix& param)
@@ -1134,6 +1234,9 @@ void CSvgp::setOptParams(const CMatrix& param)
   pInducing->setParams(param, counter);
   counter += pInducing->getNumParams();
   beta = betaTransform->atox(param.getVal(counter++));
+  if(pmean)
+    for(unsigned int i = 0; i < pmean->getNumParams(); i++)
+      pmean->setParam(param.getVal(counter++), i);
   updateKernelMatrices();
 }
 
@@ -1305,7 +1408,8 @@ double CSvgp::objectiveGradBatch(const vector<unsigned int>& batch, CMatrix& g)
   CMatrix gKern(1, pkern->getNumParams());
   CMatrix gZ;
   double gBeta = 0.0;
-  const double L = elboGrad(gKern, gZ, gBeta, batch);
+  CMatrix gMean;
+  const double L = elboGrad(gKern, gZ, gBeta, batch, 0, pmean ? &gMean : 0);
   const unsigned int nStoch = getStochasticNumParams();
   g.resize(1, nStoch);
   unsigned int counter = 0;
@@ -1314,6 +1418,9 @@ double CSvgp::objectiveGradBatch(const vector<unsigned int>& batch, CMatrix& g)
   packInducingGrad(g, counter, gZ);
   counter += pInducing->getNumParams();
   g.setVal(gBeta, counter++);
+  if(pmean)
+    for(unsigned int i = 0; i < pmean->getNumParams(); i++)
+      g.setVal(gMean.getVal(i), counter++);
   if(qParamMode == QModeCholesky)
   {
     CMatrix gQ(1, getQParamNum());
@@ -1643,6 +1750,7 @@ void CSvgp::packQGradsFromMS(CMatrix& gQ, const CMatrix& gM,
 void CSvgp::marginalsAt(const CMatrix& XB, CMatrix& mean, CMatrix& var) const
 {
   DIMENSIONMATCH(XB.getCols() == getInputDim());
+  requireNoMean("marginalsAt");
   fillMarginalsFromX(XB, mean, var);
 }
 
@@ -1651,6 +1759,7 @@ void CSvgp::marginalsGradAt(const CMatrix& XB, const CMatrix& gMean,
                             CMatrix& gInducing, CMatrix& gQ,
                             CMatrix* gXOrNull) const
 {
+  requireNoMean("marginalsGradAt");
   const unsigned int M = numInducing;
   const unsigned int B = XB.getRows();
   const unsigned int q = getInputDim();

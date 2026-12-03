@@ -28,7 +28,8 @@ public:
                  int verbosity = 0,
                  unsigned int arccos_order = 0,
                  py::object likelihood = py::str("gaussian"),
-                 const std::string& inference = "exact");
+                 const std::string& inference = "exact",
+                 py::object mean_function = py::none());
 
   void set_by_path(const std::string& path, double val);
   double get_by_path(const std::string& path) const;
@@ -80,11 +81,13 @@ public:
                      py::array_t<double, py::array::c_style | py::array::forcecast> Y,
                      py::object kernel = py::str("rbf"),
                      const std::string& inference = "ep",
-                     int verbosity = 0);
+                     int verbosity = 0,
+                     py::object mean_function = py::none());
 
   void set_by_path(const std::string& path, double val);
   double get_by_path(const std::string& path) const;
   std::vector<std::string> param_paths() const;
+  CGp& gp() { return *model; }
 
   void optimize(unsigned int iters = 100,
                 bool messages = false,
@@ -147,7 +150,8 @@ public:
       bool learn_window_widths = false,
       const std::string& sparse_linalg = "lq",
       bool odd_parity = false,
-      double alpha = 0.5);
+      double alpha = 0.5,
+      py::object mean_function = py::none());
 
   double pep_alpha() const { return model ? model->getPepAlpha() : 0.5; }
   void set_pep_alpha(double a) { if(model) model->setPepAlpha(a); }

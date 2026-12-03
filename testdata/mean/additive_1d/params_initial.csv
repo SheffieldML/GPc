@@ -1,0 +1,6 @@
+name,value,gradient
+GP_regression.mapping.linmap.A,0.81676528197075604,-3.3357157286136641
+GP_regression.mapping.constmap.C,1.4261822098598649,-3.9977265271495499
+GP_regression.rbf.variance,1.3,1.9670784571353144
+GP_regression.rbf.lengthscale,0.80000000000000004,10.624580815851381
+GP_regression.Gaussian_noise.variance,0.050000000000000003,-222.24123519488455

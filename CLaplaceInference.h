@@ -24,7 +24,11 @@ class CLaplaceInference
 
   // Mode + approximate log marginal on prior Gram K (N×N), labels Y (N×1).
   // Returns GPy log_marginal (no kernel prior).
-  double run(const CMatrix& K, const CMatrix& Y);
+  // CIP-0042 Phase 4: optional prior mean m0 (N x 1), f ~ N(m0, K); the mode is
+  // f = m0 + K a and lastAlpha() is a = K^{-1}(f_hat - m0).
+  double run(const CMatrix& K, const CMatrix& Y, const CMatrix* m0OrNull = 0);
+  // dL/dm0 (N x 1) including the mode's response to the prior mean.
+  void fillDLDm(CMatrix& dLdm) const;
 
   // CIP-003E Phase 5: one block of noise->blockSize() latents per datum (Y is
   // N x blockSize, one shared prior Gram K for every latent). The negative Hessian
@@ -33,7 +37,9 @@ class CLaplaceInference
   // (SPD): O((N*blockSize)^3), the straightforward version of Rasmussen & Williams
   // 3.3. Requires an attached noise with CapPointDerivs. fillDLDK then returns
   // dL/dK summed over the latents; lastFhat is N x blockSize.
-  double runBlock(const CMatrix& K, const CMatrix& Y);
+  // Optional prior means m0 (N x blockSize): f ~ N(m0, K) per latent (CIP-0042); after
+  // runBlock fillDLDm returns dL/dm0 as N x blockSize.
+  double runBlock(const CMatrix& K, const CMatrix& Y, const CMatrix* m0OrNull = 0);
   // Latent predictive marginals for a block fit: mu, varDiag are N_* x blockSize.
   void predictiveMeanVarBlock(const CMatrix& KtrainTest,
                               const CMatrix& kss,
@@ -88,6 +94,7 @@ class CLaplaceInference
   mutable CMatrix KiF;
   mutable CMatrix KWiICache; // (K + W^{-1})^{-1}; GPy woodbury_inv
   mutable CMatrix dLdKCache;
+  mutable CMatrix dLdmCache;
   mutable bool haveGradCache;
 
   // Block-mode state (runBlock).

@@ -171,9 +171,24 @@ void testNegative()
   }
   {
     CJson d = CJson::parse(kAnalytic);
-    d.set("mean", CJson::parse("{\"type\": \"mean.linear\"}"));
-    expect(throwsWith([&] { CInterchange::fromJson(d); }, "only mean.constant"),
+    d.set("mean", CJson::parse("{\"type\": \"mean.nonesuch\", \"input_dim\": 1}"));
+    expect(throwsWith([&] { CInterchange::fromJson(d); }, "not a supported mean function"),
            "negative: unsupported mean type");
+  }
+  {
+    // CIP-0042: a function-form constant mean equals the legacy bias form, and a
+    // linear mean with zero weights equals no mean; an incomplete node is refused.
+    CJson legacy = CJson::parse(kAnalytic), fn = CJson::parse(kAnalytic), zero = CJson::parse(kAnalytic);
+    legacy.set("mean", CJson::parse("{\"type\": \"mean.constant\", \"value\": 0.4}"));
+    fn.set("mean", CJson::parse("{\"type\": \"mean.constant\", \"input_dim\": 1, \"output_dim\": 1, \"value\": 0.4}"));
+    zero.set("mean", CJson::parse("{\"type\": \"mean.linear\", \"input_dim\": 1, \"output_dim\": 1, \"weights\": [[0.0]]}"));
+    expectNear(CInterchange::fromJson(fn)->logLikelihood(), CInterchange::fromJson(legacy)->logLikelihood(),
+               1e-12, "mean function: constant mean equals the legacy bias form");
+    expectNear(CInterchange::fromJson(zero)->logLikelihood(), CInterchange::fromJson(CJson::parse(kAnalytic))->logLikelihood(),
+               1e-12, "mean function: zero linear mean equals no mean");
+    CJson bad = CJson::parse(kAnalytic);
+    bad.set("mean", CJson::parse("{\"type\": \"mean.linear\", \"input_dim\": 1, \"output_dim\": 1}"));
+    expect(throwsWith([&] { CInterchange::fromJson(bad); }, "weights"), "negative: linear mean without weights");
   }
   {
     CJson d = CJson::parse(kAnalytic);

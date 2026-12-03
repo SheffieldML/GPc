@@ -6,6 +6,8 @@
 #include "CEpInference.h"
 #include "CLaplaceInference.h"
 #include "CModelDescription.h"
+#include "CMean.h"
+#include <memory>
 #include <vector>
 
 using namespace std;
@@ -93,6 +95,20 @@ public:
   void ensureKUpToDate() const { updateK(); }
   void ensureADUpToDate() const { updateAD(); }
   void ensureAlphaUpToDate() const { updateAlpha(); }
+
+  // CIP-0042: parametric prior mean function mu(x) on the latent function, applied
+  // after bias/scale: m = (y - bias)/scale - mu(X), E[f*] = scale*(k*' alpha + mu(X*)) + bias.
+  // The model clones the mean. Phase 1: dense FTC regression with Gaussian noise only;
+  // every other path refuses (typed error) rather than ignoring the mean.
+  void setMean(const CMean& mean);
+  void clearMean();
+  bool hasMean() const { return pmean.get() != 0; }
+  const CMean* getMean() const { return pmean.get(); }
+  bool isMeanParamFixed(unsigned int i) const { return i<meanParamFixed.size() && meanParamFixed[i]; }
+  CMean* getMean() { return pmean.get(); }
+  // Throws NotImplementedError if the current configuration cannot honour a mean function.
+  void checkMeanSupported(const string& what) const;
+  void checkMeanSupportedFor(bool ep, bool laplace, const string& what) const;
 
   // CIP-001B: SparseLinalgLQ (LQ of [I,A]) is the default.
   // CIP-0012 StableFactor remains available (--sparse-linalg stable).
@@ -237,9 +253,15 @@ public:
     return outputScaleLearnt;
   }
   void setOutputScaleLearnt(const bool val) {
+    if(val && hasMean() && isSparseApproximation())
+      throw ndlexceptions::NotImplementedError("Learnt output scales with a mean function and a sparse approximation (CIP-0042).");
     outputScaleLearnt=val;
     if(outputScaleLearnt)
+    {
       scaleParamFixed.assign(getOutputDim(), false);
+      // Match initStoreage(): g_scaleBias is only allocated when scales are learnt.
+      g_scaleBias.resize(1, getOutputDim());
+    }
     else
       scaleParamFixed.clear();
   }
@@ -359,6 +381,8 @@ public:
   double getPepAlpha() const { return pepAlpha; }
 
   void setApproximationType(unsigned int val) {
+    if(hasMean() && val!=FTC && isOutputScaleLearnt())
+      throw ndlexceptions::NotImplementedError("Mean function with a sparse approximation and learnt output scales (CIP-0042).");
     approximationType=val;
     if(approximationType == FTC)
       setSparseApproximation(false);
@@ -528,6 +552,8 @@ public:
   }
   void setOptimiseX(const bool val) 
   {
+    if(val && hasMean())
+      throw ndlexceptions::NotImplementedError("Optimising inputs with a mean function (CIP-0042).");
     bool change = false;
     if(val!=optimiseX)
       change = true;
@@ -561,7 +587,10 @@ public:
   bool optimiseX;
   bool backConstrained;
 
-  mutable CMatrix m;  // scaled and biased Y
+  mutable CMatrix m;  // scaled and biased Y (less the mean function, if any)
+  std::shared_ptr<CMean> pmean; // CIP-0042 prior mean (null: zero mean). Shared by copies, as pkern/pnoise are.
+  mutable CMatrix meanX;        // mu(X), N x D, valid when pmean and MupToDate
+  vector<bool> meanParamFixed;
   mutable CMatrix Alpha; // SVM style 'alphas'.
   
 
@@ -682,6 +711,8 @@ public:
   void _testComputeKx(CMatrix& kX, const CMatrix& Xin) const; /// compute the kernel for some test points.
   
   void _posteriorMean(CMatrix& mu, const CMatrix& kX) const; /// compute the posterior mean given the kernel evaluated at test points.
+  void _meanGradientWeights(CMatrix& G) const;
+  void _addMeanToPosterior(CMatrix& mu, const CMatrix& Xin) const; // CIP-0042: mu += scale * mean(Xin)
   // CIP-0031: includeObservationNoise adds 1/β (sparse) or likelihood.variance (FTC Gram path).
   void _posteriorVar(CMatrix& varSigma, CMatrix& kX, const CMatrix& Xin,
                      bool includeObservationNoise) const;

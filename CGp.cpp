@@ -168,6 +168,8 @@ void CGp::setEpInference(bool on)
     // needs it to supply cavity moments. (Before this, a single output was
     // treated as probit whatever the noise object was.)
     pnoise->requireCapability(CNoise::CapCavityMoments, "CGp::setEpInference");
+    if(hasMean())
+      checkMeanSupportedFor(true, false, "setEpInference");
     // EP/Laplace follow GPy: Phi(y f) on f. The legacy probit (step on f+eps,
     // softener as White in K) is for IVM/ADF; switch it over, as the old
     // probit-only EP path always behaved this way.
@@ -181,6 +183,8 @@ void CGp::setEpInference(bool on)
     laplaceInference = false;
     laplaceUpToDate = false;
   }
+  else if(hasMean())
+    checkMeanSupportedFor(false, laplaceInference, "setEpInference(false)");
   epInference = on;
   epUpToDate = false;
   setKupToDate(false);
@@ -197,12 +201,16 @@ void CGp::setLaplaceInference(bool on)
     // sharing the kernel; a coupled block of b latents per datum is solved by
     // CLaplaceInference::runBlock (block W), one problem per group of b outputs.
     pnoise->requireCapability(CNoise::CapPointDerivs, "CGp::setLaplaceInference");
+    if(hasMean())
+      checkMeanSupportedFor(false, true, "setLaplaceInference");
     if(getOutputDim() % pnoise->blockSize() != 0)
       throw ndlexceptions::Error(
           "CGp::setLaplaceInference: outputDim must be a multiple of the likelihood block size.");
     epInference = false;
     epUpToDate = false;
   }
+  else if(hasMean())
+    checkMeanSupportedFor(epInference, false, "setLaplaceInference(false)");
   laplaceInference = on;
   laplaceUpToDate = false;
   setKupToDate(false);
@@ -213,11 +221,18 @@ double CGp::epLogLikelihood() const
   const unsigned int n = getNumData();
   CMatrix Kep(n, n);
   pkern->compute(Kep, *pX);
+  CMatrix m0;
+  if(pmean)
+  {
+    m0.resize(n, getOutputDim());
+    pmean->compute(m0, *pX);  // prior mean of f; EP works on f directly (no scale/bias)
+  }
+  const CMatrix* pm0 = pmean ? &m0 : 0;
   if(epUsesBlockEngine())
     epLogMarginalCache = epEngine.runBlock(std::vector<CMatrix>(1, Kep), *py, *pnoise,
-                                           epSites, epMu, epVarDiag);
+                                           epSites, epMu, epVarDiag, pm0);
   else
-    epLogMarginalCache = epEngine.run(Kep, *py, epSites, epMu, epVarDiag);
+    epLogMarginalCache = epEngine.run(Kep, *py, epSites, epMu, epVarDiag, pm0);
   epUpToDate = true;
   return epLogMarginalCache + pkern->priorLogProb();
 }
@@ -238,6 +253,12 @@ void CGp::epLatentMeanVar(CMatrix& mu, CMatrix& varDiag, const CMatrix& Xin) con
   if(!epUsesBlockEngine())
   {
     epEngine.predictiveMeanVar(Kx, kss, mu, varDiag);
+    if(pmean)
+    {
+      CMatrix mx(nt, getOutputDim());
+      pmean->compute(mx, Xin);
+      mu.axpy(mx, 1.0);
+    }
     return;
   }
   const unsigned int D = getOutputDim();
@@ -252,6 +273,12 @@ void CGp::epLatentMeanVar(CMatrix& mu, CMatrix& varDiag, const CMatrix& Xin) con
       mu.setVal(mk.getVal(i), i, k);
       varDiag.setVal(vk.getVal(i), i, k);
     }
+  }
+  if(pmean)
+  {
+    CMatrix mx(nt, D);
+    pmean->compute(mx, Xin);
+    mu.axpy(mx, 1.0);
   }
 }
 
@@ -286,6 +313,12 @@ void CGp::laplaceLatentMeanVar(CMatrix& mu, CMatrix& varDiag, const CMatrix& Xin
           varDiag.setVal(vk.getVal(i, a), i, g * bsz + a);
         }
     }
+    if(pmean)
+    {
+      CMatrix mx(nt, D);
+      pmean->compute(mx, Xin);
+      mu.axpy(mx, 1.0);
+    }
     return;
   }
   for(unsigned int k = 0; k < D; k++)
@@ -296,6 +329,12 @@ void CGp::laplaceLatentMeanVar(CMatrix& mu, CMatrix& varDiag, const CMatrix& Xin
       mu.setVal(mk.getVal(i), i, k);
       varDiag.setVal(vk.getVal(i), i, k);
     }
+  }
+  if(pmean)
+  {
+    CMatrix mx(nt, D);
+    pmean->compute(mx, Xin);
+    mu.axpy(mx, 1.0);
   }
 }
 
@@ -310,6 +349,12 @@ double CGp::laplaceLogLikelihood() const
   const unsigned int bsz = pnoise->blockSize();
   laplaceLogMarginalCache = 0.0;
   laplaceFhat.resize(n, D);
+  CMatrix muAll;
+  if(pmean && bsz > 1)
+  {
+    muAll.resize(n, D);
+    pmean->compute(muAll, *pX);
+  }
   if(bsz > 1)
   {
     const unsigned int groups = D / bsz;
@@ -321,7 +366,16 @@ double CGp::laplaceLogLikelihood() const
         for(unsigned int a = 0; a < bsz; a++)
           yg.setVal(py->getVal(i, g * bsz + a), i, a);
       laplaceCols[g].setNoise(pnoise);
-      laplaceLogMarginalCache += laplaceCols[g].runBlock(Klap, yg);
+      if(pmean)
+      {
+        CMatrix mg(n, bsz);
+        for(unsigned int i = 0; i < n; i++)
+          for(unsigned int a = 0; a < bsz; a++)
+            mg.setVal(muAll.getVal(i, g * bsz + a), i, a);
+        laplaceLogMarginalCache += laplaceCols[g].runBlock(Klap, yg, &mg);
+      }
+      else
+        laplaceLogMarginalCache += laplaceCols[g].runBlock(Klap, yg);
       for(unsigned int i = 0; i < n; i++)
         for(unsigned int a = 0; a < bsz; a++)
           laplaceFhat.setVal(laplaceCols[g].lastFhat().getVal(i, a), i, g * bsz + a);
@@ -331,12 +385,24 @@ double CGp::laplaceLogLikelihood() const
   }
   laplaceCols.assign(D, laplaceEngine);
   CMatrix yk(n, 1);
+  CMatrix mu0;
+  if(pmean)
+  {
+    mu0.resize(n, D);
+    pmean->compute(mu0, *pX);
+  }
+  CMatrix mk0(n, 1);
   for(unsigned int k = 0; k < D; k++)
   {
     for(unsigned int i = 0; i < n; i++)
       yk.setVal(py->getVal(i, k), i, 0);
     laplaceCols[k].setNoise(pnoise);
-    laplaceLogMarginalCache += laplaceCols[k].run(Klap, yk);
+    if(pmean)
+    {
+      for(unsigned int i = 0; i < n; i++)
+        mk0.setVal(mu0.getVal(i, k), i, 0);
+    }
+    laplaceLogMarginalCache += laplaceCols[k].run(Klap, yk, pmean ? &mk0 : 0);
     for(unsigned int i = 0; i < n; i++)
       laplaceFhat.setVal(laplaceCols[k].lastFhat().getVal(i, 0), i, k);
   }
@@ -566,8 +632,151 @@ void CGp::updateM() const
       m.addCol(i, -bias.getVal(i));
       m.scaleCol(i, 1/scale.getVal(i));
     }
+    if(pmean)
+    {
+      // CIP-0042: the mean acts on the latent function, after bias/scale.
+      if(meanX.getRows()!=getNumData() || meanX.getCols()!=getOutputDim())
+        meanX.resize(getNumData(), getOutputDim());
+      pmean->compute(meanX, *pX);
+      m.axpy(meanX, -1.0);
+    }
     setMupToDate(true);
   }
+}
+
+// dL/dmu (N x D) for the Gaussian regression approximations. mu enters only through
+// the centred target m, and every approximation has the marginal N(m | 0, Q + Lambda)
+// (DTCVAR's trace term does not involve m), so dL/dmu = (Q + Lambda)^{-1} m. With
+// Woodbury and the Alpha of updateAlpha() this is
+//   FTC:        Alpha = K^{-1} m
+//   DTC/DTCVAR: beta (m - K_fu Alpha)
+//   FITC:       beta D^{-1} (m - K_fu Alpha)            (D diagonal)
+//   PITC:       beta D_b^{-1} (m_b - K_bu Alpha)        (D block diagonal)
+// with D scaled relative to 1/beta, as in updateAD().
+void CGp::_meanGradientWeights(CMatrix& G) const
+{
+  if(epInference || laplaceInference)
+  {
+    // dL/dmu with the sites fixed (EP, as GPy's dL_dm = alpha) or including the
+    // mode's response (Laplace). One column per output.
+    if(epInference && !epUpToDate)
+      (void)epLogLikelihood();
+    if(laplaceInference && !laplaceUpToDate)
+      (void)laplaceLogLikelihood();
+    const unsigned int n = getNumData();
+    const unsigned int D = getOutputDim();
+    G.resize(n, D);
+    if(laplaceInference && pnoise->blockSize() > 1)
+    {
+      const unsigned int bsz = pnoise->blockSize();
+      for(unsigned int grp = 0; grp < D / bsz; grp++)
+      {
+        CMatrix blk;
+        laplaceCols[grp].fillDLDm(blk);
+        for(unsigned int a = 0; a < bsz; a++)
+          for(unsigned int i = 0; i < n; i++)
+            G.setVal(blk.getVal(i, a), i, grp * bsz + a);
+      }
+      return;
+    }
+    for(unsigned int k = 0; k < D; k++)
+    {
+      CMatrix col(n, 1);
+      if(epInference)
+        col.deepCopy(epUsesBlockEngine() ? epEngine.lastAlphaBlock(k) : epEngine.lastAlpha());
+      else
+        laplaceCols[k].fillDLDm(col);
+      for(unsigned int i = 0; i < n; i++)
+        G.setVal(col.getVal(i, 0), i, k);
+    }
+    return;
+  }
+  updateAlpha();
+  if(!isSparseApproximation())
+  {
+    G.deepCopy(Alpha);
+    return;
+  }
+  const double betaVal = getBetaVal();
+  G.deepCopy(m);
+  G.gemm(K_uf, Alpha, -1.0, 1.0, "t", "n");
+  switch(getApproximationType())
+  {
+  case DTC:
+  case DTCVAR:
+    G.scale(betaVal);
+    break;
+  case FITC:
+    for(unsigned int i = 0; i < getNumData(); i++)
+      G.scaleRow(i, betaVal / diagD.getVal(i));
+    break;
+  case PITC:
+    for(unsigned int b = 0; b < getNumBlocks(); b++)
+    {
+      unsigned int start = 0, endInc = 0;
+      getBlockRange(b, start, endInc);
+      const unsigned int bs = endInc - start + 1;
+      CMatrix rb(bs, getOutputDim());
+      G.getMatrix(rb, start, endInc, 0, getOutputDim() - 1);
+      CMatrix gb(bs, getOutputDim());
+      gb.symm(blockDinv[b], rb, betaVal, 0.0, "l", "l");
+      G.setMatrix(start, 0, gb);
+    }
+    break;
+  default:
+    throw ndlexceptions::Error("_meanGradientWeights: unknown approximation type");
+  }
+}
+
+void CGp::checkMeanSupported(const string& what) const
+{
+  checkMeanSupportedFor(epInference, laplaceInference, what);
+}
+
+void CGp::checkMeanSupportedFor(bool ep, bool laplace, const string& what) const
+{
+  // Every path that reads the centred target must honour the mean (CIP-0042);
+  // the ones that do not yet refuse here rather than silently ignore it.
+  const string why = " (CIP-0042 supports Gaussian regression: FTC, DTC, DTCVAR, FITC and PITC; EP; scalar Laplace)";
+  if(isSparseApproximation() && isOutputScaleLearnt())
+    throw ndlexceptions::NotImplementedError("Mean function with a sparse approximation and learnt output scales: the sparse scale gradient is not implemented ("+what+")");
+  if(isOptimiseX())
+    throw ndlexceptions::NotImplementedError("Mean function with optimised inputs (GP-LVM): "+what+why);
+  if(ep || laplace)
+    return; // the prior mean enters the EP / Laplace engines directly; any likelihood is allowed
+  if(!isSpherical())
+    throw ndlexceptions::NotImplementedError("Mean function with non-spherical noise: "+what+why);
+  if(pnoise!=0 && !isGaussianNoise())
+    throw ndlexceptions::NotImplementedError("Mean function with non-Gaussian noise (call setEpInference or setLaplaceInference first): "+what+why);
+}
+
+void CGp::setMean(const CMean& mean)
+{
+  DIMENSIONMATCH(mean.getInputDim()==getInputDim());
+  DIMENSIONMATCH(mean.getOutputDim()==getOutputDim());
+  checkMeanSupported("setMean");
+  pmean.reset(mean.clone());
+  meanParamFixed.assign(pmean->getNumParams(), false);
+  meanX.resize(getNumData(), getOutputDim());
+  invalidateCache();
+}
+
+void CGp::clearMean()
+{
+  pmean.reset();
+  meanParamFixed.clear();
+  invalidateCache();
+}
+
+void CGp::_addMeanToPosterior(CMatrix& mu, const CMatrix& Xin) const
+{
+  if(!pmean)
+    return;
+  DIMENSIONMATCH(mu.getRows()==Xin.getRows());
+  CMatrix mx(Xin.getRows(), getOutputDim());
+  pmean->compute(mx, Xin);
+  for(unsigned int j=0; j<getOutputDim(); j++)
+    mu.axpyColCol(j, mx, j, scale.getVal(j));
 }
 void CGp::initVals() 
 {
@@ -909,6 +1118,14 @@ void CGp::resolveFixPath(const string& path, int& kind, unsigned int& index) con
     kind=2;
     return;
   }
+  if(path.compare(0, 14, "mean_function.")==0)
+  {
+    if(!pmean)
+      throw ndlexceptions::Error("mean_function path '"+path+"' but the model has no mean function.");
+    kind=4;
+    index=pmean->paramIndex(path.substr(14));
+    return;
+  }
   kind=0;
   index=pkern->paramIndex(p);
 }
@@ -942,6 +1159,13 @@ vector<string> CGp::paramPaths() const
   {
     for(unsigned int j=0; j<getOutputDim(); j++)
       paths.push_back(string("scale.")+ndlstrutil::itoa(j));
+  }
+  if(pmean)
+  {
+    vector<string> mpaths;
+    pmean->paramNames(mpaths);
+    for(size_t i=0; i<mpaths.size(); i++)
+      paths.push_back(string("mean_function.")+mpaths[i]);
   }
   return paths;
 }
@@ -988,6 +1212,13 @@ double CGp::getByPath(const string& path) const
     if(index>=getOutputDim())
       throw ndlexceptions::Error("scale index out of range in path '"+path+"'.");
     return getScaleVal(index);
+  }
+  if(path.compare(0, 14, "mean_function.")==0)
+  {
+    int kind=0;
+    unsigned int index=0;
+    resolveFixPath(path, kind, index);
+    return pmean->getParam(index);
   }
   return pkern->getByPath(p);
 }
@@ -1042,6 +1273,15 @@ void CGp::setByPath(const string& path, double val)
     setScaleVal(val, index);
     return;
   }
+  if(path.compare(0, 14, "mean_function.")==0)
+  {
+    int kind=0;
+    unsigned int index=0;
+    resolveFixPath(path, kind, index);
+    pmean->setParam(val, index);
+    invalidateCache();
+    return;
+  }
   pkern->setByPath(p, val);
   setKupToDate(false);
   maybeWarnDualObservationNoise();
@@ -1086,6 +1326,8 @@ void CGp::clearFixes()
   likelihoodVarianceFixed=false;
   for(size_t i=0; i<scaleParamFixed.size(); i++)
     scaleParamFixed[i]=false;
+  for(size_t i=0; i<meanParamFixed.size(); i++)
+    meanParamFixed[i]=false;
 }
 
 void CGp::addPriorByPath(const string& path, CDist* dist)
@@ -1282,6 +1524,8 @@ void CGp::fix(const string& path)
     fixBeta(true);
   else if(kind==3)
     fixLikelihoodVariance(true);
+  else if(kind==4)
+    meanParamFixed[index]=true;
   else
   {
     if(scaleParamFixed.size()!=getOutputDim())
@@ -1301,6 +1545,8 @@ void CGp::unfix(const string& path)
     fixBeta(false);
   else if(kind==3)
     fixLikelihoodVariance(false);
+  else if(kind==4)
+    meanParamFixed[index]=false;
   else
   {
     if(scaleParamFixed.size()!=getOutputDim())
@@ -1320,6 +1566,8 @@ bool CGp::isFixed(const string& path) const
     return betaFixed;
   if(kind==3)
     return likelihoodVarianceFixed;
+  if(kind==4)
+    return isMeanParamFixed(index);
   if(index>=scaleParamFixed.size())
     return false;
   return scaleParamFixed[index];
@@ -1520,6 +1768,13 @@ unsigned int CGp::getOptNumParams() const
         tot++;
     }
   }
+  // CIP-0042: mean function parameters come last, so existing indices are unchanged.
+  if(pmean)
+  {
+    for(unsigned int i=0; i<pmean->getNumParams(); i++)
+      if(!isMeanParamFixed(i))
+        tot++;
+  }
   return tot;
 }
 
@@ -1597,6 +1852,16 @@ void CGp::getOptParams(CMatrix& param) const
   {
     param.setVal(betaTransform->xtoa(getLikelihoodVariance()), counter);
     counter++;
+  }
+  if(pmean)
+  {
+    for(unsigned int i=0; i<pmean->getNumParams(); i++)
+    {
+      if(isMeanParamFixed(i))
+        continue;
+      param.setVal(pmean->getParam(i), counter);
+      counter++;
+    }
   }
 }
 
@@ -1684,7 +1949,18 @@ void CGp::setOptParams(const CMatrix& param)
       betaTransform->atox(param.getVal(counter)));
     counter++;
   }
-  
+  if(pmean)
+  {
+    for(unsigned int i=0; i<pmean->getNumParams(); i++)
+    {
+      if(isMeanParamFixed(i))
+        continue;
+      pmean->setParam(param.getVal(counter), i);
+      counter++;
+    }
+    // The scale block above refreshed m with the old mean; discard it.
+    setMupToDate(false);
+  }
 }
 
 // CIP-0046: raw counterpart of getOptParams/setOptParams (see CGp.h). Mirrors the layout
@@ -2064,6 +2340,7 @@ void CGp::posteriorMean(CMatrix& mu, const CMatrix& Xin) const
   CMatrix kX(alRows, Xin.getRows());
   _testComputeKx(kX, Xin);
   _posteriorMean(mu, kX);
+  _addMeanToPosterior(mu, Xin);
 }
 void CGp::_posteriorMeanVar(CMatrix& mu, CMatrix& varSigma, const CMatrix& Xin,
                             bool includeObservationNoise) const
@@ -2085,6 +2362,7 @@ void CGp::_posteriorMeanVar(CMatrix& mu, CMatrix& varSigma, const CMatrix& Xin,
   CMatrix kX(alRows, Xin.getRows());
   _testComputeKx(kX, Xin);
   _posteriorMean(mu, kX);
+  _addMeanToPosterior(mu, Xin);
   _posteriorVar(varSigma, kX, Xin, includeObservationNoise); // destroys kX
 }
 
@@ -2753,6 +3031,8 @@ double CGp::sparsePpaElboGpTerms() const
       "sparsePpaElboGpTerms: DTC/DTCVAR only (FITC/PITC use interim monitor)");
   if(!isSpherical())
     throw ndlexceptions::NotImplementedError("sparsePpaElboGpTerms: non-spherical not implemented");
+  if(hasMean())
+    throw ndlexceptions::NotImplementedError("sparsePpaElboGpTerms: mean function not supported (CIP-0042)");
 
   ensureMUpToDate();
   ensureKUpToDate();
@@ -2933,6 +3213,26 @@ double CGp::logLikelihoodGradient(CMatrix& g) const
     gVar += noisePriorGradVariance();
     g.setVal(gVar*betaTransform->gradfact(getLikelihoodVariance()), 0, counter);
     counter++;
+  }
+  if(pmean)
+  {
+    // mu enters m with a minus sign, so dL/dmu = -dL/dm (GPy's dL_dm for the dense case).
+    // Identity (and any zero-parameter) means allocate nothing: CMatrix forbids 0 columns under CHECKS=full.
+    const unsigned int nMean = pmean->getNumParams();
+    if(nMean > 0)
+    {
+      CMatrix dLdMu;
+      _meanGradientWeights(dLdMu);
+      CMatrix gm(1, nMean);
+      pmean->gradParams(gm, dLdMu, *pX);
+      for(unsigned int i=0; i<nMean; i++)
+      {
+        if(isMeanParamFixed(i))
+          continue;
+        g.setVal(gm.getVal(i), 0, counter);
+        counter++;
+      }
+    }
   }
   //setADupToDate(false);
   return logLikelihood();
@@ -3185,7 +3485,11 @@ void CGp::updateG() const
     {
       // recomputing this again is inefficient (already done in the likelihood).
       invKm.symvColCol(0, invK, m, j, 1.0, 0.0, "u");      
-      g_scaleBias.setVal(1/scale.getVal(j)*(invKm.dotColCol(0, m, j)-1), j);
+      // dm/dscale = -(m + mu)/scale, so the data term is (m + mu)' K^{-1} m (mu = 0 without a mean).
+      double dataTerm = invKm.dotColCol(0, m, j);
+      if(pmean)
+        dataTerm += invKm.dotColCol(0, meanX, j);
+      g_scaleBias.setVal(1/scale.getVal(j)*(dataTerm-1), j);
     }
   }
 }
@@ -4105,6 +4409,10 @@ bool CGp::equals(const CGp& model, const double tol) const
     return false;
   if(!pkern->equals(*model.pkern, tol))
     return false;
+  if(hasMean()!=model.hasMean())
+    return false;
+  if(hasMean() && !pmean->equals(*model.pmean, tol))
+    return false;
   if(!m.equals(model.m, tol))
     return false;
   if(isSparseApproximation())
@@ -4317,6 +4625,24 @@ void CGp::readParamsFromStream(istream& in)
   string ttype = getTypeStream(in);
   if(ttype != getType())
     throw ndlexceptions::StreamFormatError("type", "Error mismatch between saved type, " + ttype + ", and Class type, " + getType() + ".");
+  // CIP-0042 optional leading mean-function block.
+  pmean.reset();
+  meanParamFixed.clear();
+  std::shared_ptr<CMean> readMean;
+  {
+    streampos pos = in.tellg();
+    string line;
+    vector<string> tokens;
+    if(ndlstrutil::getline(in, line))
+      ndlstrutil::tokenise(tokens, line, "=");
+    if(tokens.size()==2 && tokens[0]=="meanFunction" && (tokens[1]=="1" || tokens[1]=="true"))
+      readMean.reset(readMeanFromStream(in));
+    else
+    {
+      in.clear();
+      in.seekg(pos);
+    }
+  }
   setNumData(readIntFromStream(in, "numData"));
   setOutputDim(readIntFromStream(in, "outputDim"));
   setInputDim(readIntFromStream(in, "inputDim"));
@@ -4583,6 +4909,8 @@ void CGp::readParamsFromStream(istream& in)
     // A stored Laplace model means the converged answer, as in CInterchange.
     setLaplaceSolver(200, 1e-13, 0.0);
   }
+  if(readMean)
+    setMean(*readMean);
   setMupToDate(false);
   // Don't update M as you need py to be set for that.
   //updateM();
@@ -4593,6 +4921,13 @@ void CGp::writeParamsToStream(ostream& out) const
 {
   writeToStream(out, "baseType", getBaseType());
   writeToStream(out, "type", getType());
+  // CIP-0042: a leading required block, so a reader without mean-function support fails
+  // on the key mismatch instead of silently dropping the mean. Absent => zero mean.
+  if(pmean)
+  {
+    writeToStream(out, "meanFunction", true);
+    pmean->toStream(out);
+  }
   writeToStream(out, "numData", getNumData());
   writeToStream(out, "outputDim", getOutputDim());
   writeToStream(out, "inputDim", getInputDim());

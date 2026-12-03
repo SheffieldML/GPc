@@ -98,6 +98,7 @@ def plot_1d(
     ax: Any = None,
     label: str = "mean",
     noiseless: bool = False,
+    show_mean_function: bool = True,
 ) -> Tuple[Any, np.ndarray, np.ndarray]:
     r"""Plot 1-D data and mean ± 2σ from ``predict`` or ``predict_noiseless``.
 
@@ -114,6 +115,9 @@ def plot_1d(
     noiseless
         If False (default), call ``predict`` (\(y_*\), includes observation
         noise). If True, call ``predict_noiseless`` (\(f_*\); CIP-0031).
+    show_mean_function
+        If the model has a ``mean_function`` (CIP-0042), draw its contribution
+        \(\mu(x_*)\) as a dashed line.
     """
     try:
         import matplotlib.pyplot as plt
@@ -150,5 +154,12 @@ def plot_1d(
         alpha=0.25,
         label=band,
     )
+    if show_mean_function and hasattr(model, "mean_function_values"):
+        try:
+            mf = np.asarray(model.mean_function_values(Xtest)).reshape(-1)
+        except Exception:  # no mean function on this model
+            mf = None
+        if mf is not None:
+            ax.plot(Xtest.reshape(-1), mf, "--", color="gray", label="mean function")
     ax.legend(loc="best")
     return ax, mu, var

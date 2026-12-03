@@ -44,7 +44,7 @@ class CDeepGp : public CStochasticOptimisable, public CStreamInterface {
   double getChi() const { return chiScale; }
   CSvgp& layer(unsigned int ell);
   const CSvgp& layer(unsigned int ell) const;
-  const CMatrix& meanMap(unsigned int ell) const { return meanP[ell]; }
+  const CMatrix& meanMap(unsigned int ell) const { return meanMaps[ell].weights(); }
   // Replace the fixed mean map of layer ell (D_{ell} x D_{ell+1}) and refresh
   // the cached inputs of every later layer. Used by the interchange reader; the
   // constructor's PCA/identity maps are only defaults.
@@ -162,7 +162,13 @@ class CDeepGp : public CStochasticOptimisable, public CStreamInterface {
   std::vector<unsigned int> layerDims; // L+1 sizes: D_0..D_L
   std::vector<unsigned int> M;         // inducing per layer
   std::vector<std::unique_ptr<CSvgp> > layers;
-  std::vector<CMatrix> meanP;          // P_ℓ : D_{ℓ-1} x D_ℓ
+  // P_ℓ : D_{ℓ-1} x D_ℓ, a fixed (not optimised) CLinearMean skip map (CIP-0042 Phase 5).
+  std::vector<CLinearMean> meanMaps;
+  void pushMean(unsigned int ell, const CMatrix& H, CMatrix& out) const
+  {
+    out.resize(H.getRows(), meanMaps[ell].getOutputDim());
+    meanMaps[ell].compute(out, H);
+  }
   std::vector<CMatrix> Zstore;         // centres storage owned per layer
   std::vector<CMatrix> hiddenY;        // dummy targets for hidden CSvgp cores
   std::vector<CMatrix> layerX;         // per-layer inputs (X pushed through mean maps), D_{ℓ-1} cols

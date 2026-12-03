@@ -1,0 +1,12 @@
+name,value,gradient
+GP_regression.mapping.linmap.A[[0 0]],-1.5438040742677663,34.243159652408764
+GP_regression.mapping.linmap.A[[0 1]],0.21491572959040389,-1.2314873795242072
+GP_regression.mapping.linmap.A[[1 0]],-0.18875191611521905,6.0846131979282534
+GP_regression.mapping.linmap.A[[1 1]],-0.41330016056979657,-4.4967608378512951
+GP_regression.mapping.linmap.A[[2 0]],0.23493109884943678,1.7723390790091438
+GP_regression.mapping.linmap.A[[2 1]],2.5908943201199763,-57.702666473510931
+GP_regression.mapping.constmap.C[[0]],0.12259971355248722,2.2606422655821863
+GP_regression.mapping.constmap.C[[1]],0.79793307897733978,-0.39580628400661655
+GP_regression.rbf.variance,1.3,93.443559339597144
+GP_regression.rbf.lengthscale,0.80000000000000004,150.20993057887546
+GP_regression.Gaussian_noise.variance,0.050000000000000003,91.572410158953986

@@ -8,6 +8,7 @@
 #include <pybind11/stl.h>
 
 #include "CHmc.h"
+#include "CInlaHyperparameters.h"
 #include "CMean.h"
 #include "matrix_numpy.h"
 #include "ndlexceptions.h"
@@ -1790,6 +1791,83 @@ py::dict hmcSampleGp(CGp& gp,
   return out;
 }
 
+CInlaHyperparameters::Design parseInlaDesign(const std::string& name)
+{
+  if(name == "auto" || name == "AUTO")
+    return CInlaHyperparameters::AUTO;
+  if(name == "grid" || name == "GRID")
+    return CInlaHyperparameters::GRID;
+  if(name == "ccd" || name == "CCD")
+    return CInlaHyperparameters::CCD;
+  if(name == "importance" || name == "IMPORTANCE")
+    return CInlaHyperparameters::IMPORTANCE;
+  throw ndlexceptions::Error(
+      "inla design must be 'auto', 'grid', 'ccd' or 'importance' (got '" + name + "')");
+}
+
+const char* inlaDesignName(CInlaHyperparameters::Design d)
+{
+  switch(d)
+  {
+  case CInlaHyperparameters::GRID: return "grid";
+  case CInlaHyperparameters::CCD: return "ccd";
+  case CInlaHyperparameters::IMPORTANCE: return "importance";
+  default: return "auto";
+  }
+}
+
+// CIP-0044 Phase 5: INLA-style hyperparameter integration over a Laplace CGp.
+py::dict inlaFitGp(CGp& gp,
+                   py::array_t<double, py::array::c_style | py::array::forcecast> Xtest,
+                   const std::string& design,
+                   bool optimise,
+                   unsigned int n_samples,
+                   unsigned long seed,
+                   bool skew,
+                   double grid_step,
+                   double grid_cutoff)
+{
+  if(!gp.isLaplaceInference())
+    throw ndlexceptions::Error(
+        "inla requires Laplace inference (GPClassification(..., inference='laplace') "
+        "or GPRegression with a non-Gaussian likelihood and inference='laplace').");
+  const bool hadJac = gp.getIncludeJacobian();
+  gp.setIncludeJacobian(true);
+  try
+  {
+    CInlaHyperparameters::Options opts;
+    opts.design = parseInlaDesign(design);
+    opts.nSamples = n_samples;
+    opts.seed = seed;
+    opts.skew = skew;
+    opts.gridStep = grid_step;
+    opts.gridCutoff = grid_cutoff;
+    CInlaHyperparameters inla(gp, opts);
+    inla.fit(optimise);
+    CMatrix Xt = matrixFromNumpy(Xtest);
+    CMatrix mu, var;
+    inla.predictLatent(mu, var, Xt);
+    py::dict out;
+    out["mean"] = matrixToNumpy(mu);
+    out["variance"] = matrixToNumpy(var);
+    out["design"] = inlaDesignName(inla.designUsed());
+    out["num_points"] = inla.numDesignPoints();
+    out["num_hyperparameters"] = inla.numHyperparameters();
+    out["effective_sample_size"] = inla.effectiveSampleSize();
+    out["num_dropped"] = inla.numDroppedPoints();
+    out["weights"] = inla.weights();
+    out["log_posterior"] = inla.logPosterior();
+    out["mode"] = inla.mode();
+    gp.setIncludeJacobian(hadJac);
+    return out;
+  }
+  catch(...)
+  {
+    gp.setIncludeJacobian(hadJac);
+    throw;
+  }
+}
+
 template <class PyModel>
 void defineMeanValues(py::class_<PyModel>& cls)
 {
@@ -1909,7 +1987,27 @@ void defineSampling(py::class_<PyModel>& cls)
            "(every sampled parameter needs a prior; see set_prior) unless\n"
            "allow_improper=True. include_jacobian=False reproduces GPy, which samples\n"
            "the transformed space without the change-of-variables term. Parameters\n"
-           "named in fix are held fixed for the run; the model is restored afterwards.");
+           "named in fix are held fixed for the run; the model is restored afterwards.")
+      .def("inla",
+           [](PyModel& self,
+              py::array_t<double, py::array::c_style | py::array::forcecast> Xtest,
+              const std::string& design, bool optimise, unsigned int n_samples,
+              unsigned long seed, bool skew, double grid_step, double grid_cutoff) {
+             return inlaFitGp(self.gp(), Xtest, design, optimise, n_samples, seed, skew,
+                              grid_step, grid_cutoff);
+           },
+           py::arg("Xtest"),
+           py::arg("design") = "auto",
+           py::arg("optimise") = true,
+           py::arg("n_samples") = 500,
+           py::arg("seed") = 0,
+           py::arg("skew") = true,
+           py::arg("grid_step") = 1.5,
+           py::arg("grid_cutoff") = 9.0,
+           "INLA-style integration over hyperparameters for a Laplace GP (CIP-0044).\n\n"
+           "Requires Laplace inference and priors on every free hyperparameter (see set_prior).\n"
+           "Returns a dict with latent predictive mean/variance at Xtest plus design diagnostics.\n"
+           "design: 'auto', 'grid', 'ccd' or 'importance'. The model is restored to the mode.");
 }
 }  // namespace
 
@@ -2823,6 +2921,7 @@ void bind_gp(py::module_& m)
       .def_property_readonly("inference", &PyGPClassification::inference)
       .def_property_readonly("approx", &PyGPClassification::approx);
   defineMeanValues(clsCls);
+  defineSampling(clsCls);  // set_prior / HMC / INLA (CIP-003B / CIP-0044)
 
   auto clsSparse = py::class_<PySparseGPRegression>(
       m,

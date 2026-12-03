@@ -1,7 +1,7 @@
-"""Posterior sampling of GP hyperparameters (CIP-003B / REQ-001C).
+"""Posterior sampling and INLA-style hyperparameter integration (CIP-003B / CIP-0044).
 
-Thin façade over the C++ ``CHmc`` sampler. Sampling runs in C++; NumPy arrays
-cross the boundary once, after the chain finishes::
+Thin façade over the C++ ``CHmc`` sampler and ``CInlaHyperparameters`` driver.
+Sampling and INLA run in C++; NumPy arrays cross the boundary once::
 
     import gpc
     m = gpc.models.GPRegression(X, Y, kernel=gpc.kern.RBF(1))
@@ -10,10 +10,17 @@ cross the boundary once, after the chain finishes::
     res = gpc.inference.hmc(m, num_samples=2000, burn_in=300)
     res.to_csv("samples.csv")
 
+    clf = gpc.models.GPClassification(X, Y, inference="laplace")
+    gpc.inference.set_prior(clf, "rbf.lengthscale", "gamma", 2.0, 1.0)
+    gpc.inference.set_prior(clf, "rbf.variance", "gamma", 2.0, 1.0)
+    inla = gpc.inference.inla(clf, Xtest)
+    mu, var = inla.mean, inla.variance
+
 Priors sit on the natural (constrained) value of a parameter, as in GPy. Unlike
-GPy, the target includes the change-of-variables Jacobian by default
+GPy, the HMC target includes the change-of-variables Jacobian by default
 (``include_jacobian=False`` reproduces GPy) and an improper target (a sampled
-parameter with no prior) is refused rather than sampled.
+parameter with no prior) is refused rather than sampled. INLA always includes
+the Jacobian.
 """
 
 from __future__ import annotations
@@ -149,4 +156,72 @@ def hmc(
         log_posterior=np.asarray(raw["log_posterior"]).reshape(-1),
         accept_rate=float(raw["accept_rate"]),
         step_size=float(raw["step_size"]),
+    )
+
+
+@dataclass
+class InlaResult:
+    """Output of :func:`inla`.
+
+    ``mean`` and ``variance`` are the mixture latent predictive moments at the
+    requested test inputs. ``mode`` is the optimiser-space MAP of the sampling
+    target; ``weights`` sum to one over the design.
+    """
+
+    mean: np.ndarray
+    variance: np.ndarray
+    design: str
+    num_points: int
+    num_hyperparameters: int
+    effective_sample_size: float
+    num_dropped: int
+    weights: np.ndarray
+    log_posterior: np.ndarray
+    mode: np.ndarray
+
+
+def inla(
+    model: Any,
+    Xtest: np.ndarray,
+    design: str = "auto",
+    optimise: bool = True,
+    n_samples: int = 500,
+    seed: int = 0,
+    skew: bool = True,
+    grid_step: float = 1.5,
+    grid_cutoff: float = 9.0,
+) -> InlaResult:
+    """Integrate over hyperparameters of a Laplace GP (CIP-0044).
+
+    The model must use Laplace inference. Attach priors with :func:`set_prior`
+    first; every free hyperparameter needs a prior or a bounded transform.
+    Returns latent predictive moments at ``Xtest`` mixed over the design.
+    """
+    if not hasattr(model, "inla"):
+        raise TypeError(
+            f"{type(model).__name__} does not support INLA. Use "
+            "GPClassification(..., inference='laplace') or GPRegression with a "
+            "non-Gaussian likelihood and inference='laplace'."
+        )
+    raw = model.inla(
+        np.asarray(Xtest, dtype=float),
+        design=design,
+        optimise=optimise,
+        n_samples=n_samples,
+        seed=seed,
+        skew=skew,
+        grid_step=grid_step,
+        grid_cutoff=grid_cutoff,
+    )
+    return InlaResult(
+        mean=np.asarray(raw["mean"]),
+        variance=np.asarray(raw["variance"]),
+        design=str(raw["design"]),
+        num_points=int(raw["num_points"]),
+        num_hyperparameters=int(raw["num_hyperparameters"]),
+        effective_sample_size=float(raw["effective_sample_size"]),
+        num_dropped=int(raw["num_dropped"]),
+        weights=np.asarray(raw["weights"], dtype=float),
+        log_posterior=np.asarray(raw["log_posterior"], dtype=float),
+        mode=np.asarray(raw["mode"], dtype=float),
     )

@@ -47,6 +47,8 @@ int main(int argc, char* argv[])
 	  command.importJson();
 	else if(argument=="sample") // HMC samples of the hyperparameter posterior (CIP-003B).
 	  command.sample();
+	else if(argument=="inla") // INLA-style hyperparameter integration (CIP-0044).
+	  command.inla();
 	//else if(argument=="test") // test with a model.
 	//	  command.test();	  
 	//else if(argument=="log-likelihood") // compute model log likelihood.
@@ -996,6 +998,158 @@ void CClgp::sample()
   exitNormal();
 }
 
+// CIP-0044: INLA-style hyperparameter integration for a Laplace CGp.
+void CClgp::inla()
+{
+  incrementArgument();
+  setMode("inla");
+  string designName="auto";
+  int nSamples=500;
+  bool optimise=true;
+  vector<string> priorSpecs;
+  vector<string> fixPaths;
+  string modelFileName="gp_model";
+  string predFileName="gp_inla.csv";
+  string testFileName="";
+
+  while(isFlags()) {
+    if(isCurrentArgumentFlag()) {
+      if(isCurrentArg("-?", "--?") || isCurrentArg("-h", "--help")) {
+	helpInfo();
+	exitNormal();
+      }
+      else if(isCurrentArg("-d", "--design")) {
+	incrementArgument();
+	designName=getCurrentArgument();
+      }
+      else if(isCurrentArg("-n", "--num-samples")) {
+	incrementArgument();
+	nSamples=getIntFromCurrentArgument();
+      }
+      else if(isCurrentArg("-p", "--prior")) {
+	incrementArgument();
+	priorSpecs.push_back(getCurrentArgument());
+      }
+      else if(isCurrentArg("-F", "--fix")) {
+	incrementArgument();
+	fixPaths.push_back(getCurrentArgument());
+      }
+      else if(isCurrentArg("-t", "--test")) {
+	incrementArgument();
+	testFileName=getCurrentArgument();
+      }
+      else if(isCurrentArg("--no-optimise", "--no-optimise")) {
+	optimise=false;
+      }
+      else {
+	unrecognisedFlag();
+      }
+      incrementArgument();
+    }
+    else {
+      setFlags(false);
+    }
+  }
+  if(getCurrentArgumentNo()>=argc)
+    exitError("There are not enough input parameters.");
+  if(nSamples<2)
+    exitError("inla: need num-samples>=2 for the importance design.");
+
+  string trainDataFileName=getCurrentArgument();
+  if((getCurrentArgumentNo()+1)<argc)
+    modelFileName=argv[getCurrentArgumentNo()+1];
+  if((getCurrentArgumentNo()+2)<argc)
+    predFileName=argv[getCurrentArgumentNo()+2];
+
+  CMatrix X;
+  CMatrix y;
+  readData(X, y, trainDataFileName);
+  CGp* pmodel=readGpFromFile(modelFileName, getVerbosity());
+  pmodel->setTargetVals(y);
+  pmodel->updateM();
+  pmodel->pX = &X;
+  if(pmodel->getInputDim()!=X.getCols())
+    throw ndlexceptions::Error(trainDataFileName + ": input data is not of correct dimension");
+  if(!pmodel->isLaplaceInference())
+    exitError("inla: the model must use Laplace inference (CIP-0044).");
+
+  for(size_t i=0; i<priorSpecs.size(); i++)
+  {
+    const size_t eq=priorSpecs[i].find('=');
+    if(eq==string::npos || eq==0 || eq+1>=priorSpecs[i].size())
+      exitError("--prior expects path=gamma:a,b or path=gaussian:precision, got: "+priorSpecs[i]);
+    pmodel->addPriorByPath(priorSpecs[i].substr(0, eq), priorFromSpec(priorSpecs[i].substr(eq+1)));
+  }
+  for(size_t i=0; i<fixPaths.size(); i++)
+    pmodel->fix(fixPaths[i]);
+  pmodel->setIncludeJacobian(true);
+
+  CInlaHyperparameters::Options opts;
+  if(designName=="auto" || designName=="AUTO")
+    opts.design=CInlaHyperparameters::AUTO;
+  else if(designName=="grid" || designName=="GRID")
+    opts.design=CInlaHyperparameters::GRID;
+  else if(designName=="ccd" || designName=="CCD")
+    opts.design=CInlaHyperparameters::CCD;
+  else if(designName=="importance" || designName=="IMPORTANCE")
+    opts.design=CInlaHyperparameters::IMPORTANCE;
+  else
+    exitError("inla: --design must be auto, grid, ccd or importance.");
+  opts.nSamples=(unsigned int)nSamples;
+  opts.seed=(unsigned long)getSeed();
+
+  CMatrix Xtest;
+  if(testFileName.empty())
+    Xtest=X;
+  else
+  {
+    CMatrix yDummy;
+    readData(Xtest, yDummy, testFileName);
+  }
+
+  CInlaHyperparameters inla(*pmodel, opts);
+  inla.fit(optimise);
+  CMatrix mu, var;
+  inla.predictLatent(mu, var, Xtest);
+
+  const bool toStdout=(predFileName=="-");
+  ostream& info=toStdout ? cerr : cout;
+  if(getVerbosity()>0)
+    info << "INLA: design points " << inla.numDesignPoints()
+	 << ", ESS " << inla.effectiveSampleSize()
+	 << ", dropped " << inla.numDroppedPoints() << endl;
+
+  ostream* pout = toStdout ? &cout : 0;
+  ofstream outFile;
+  if(!toStdout)
+  {
+    outFile.open(predFileName.c_str());
+    if(!outFile)
+      throw ndlexceptions::FileWriteError(predFileName);
+    pout=&outFile;
+  }
+  ostream& out=*pout;
+  out.precision(17);
+  for(unsigned int j=0; j<Xtest.getCols(); j++)
+  {
+    if(j) out << ",";
+    out << "x" << j;
+  }
+  out << ",mean,variance" << endl;
+  for(unsigned int i=0; i<Xtest.getRows(); i++)
+  {
+    for(unsigned int j=0; j<Xtest.getCols(); j++)
+    {
+      if(j) out << ",";
+      out << Xtest.getVal(i, j);
+    }
+    out << "," << mu.getVal(i, 0) << "," << var.getVal(i, 0) << endl;
+  }
+  if(!toStdout && getVerbosity()>0)
+    info << "Predictions written to " << predFileName << endl;
+  exitNormal();
+}
+
 void CClgp::display()
 {
   incrementArgument();
@@ -1396,6 +1550,7 @@ void CClgp::helpInfo()
     cout << "Commands:" << endl;
     helpArgument("learn", "For learning the GP model.");
     helpArgument("sample", "For drawing HMC samples of the hyperparameter posterior of a learned GP (exact or sparse with inducing points held fixed; CIP-003B).");
+    helpArgument("inla", "For INLA-style integration over hyperparameters of a Laplace GP and writing latent predictive moments (CIP-0044).");
     helpArgument("display", "For displaying the parameters of a learned GP model.");
     helpArgument("gnuplot", "For plotting the results in gnuplot.");
     helpArgument("export", "gp export example_file model_file out.json: write a learned .model (plus its training data) as an interchange document (CIP-0016). Refuses models the format cannot carry exactly (White kernels unless the model carries the allow-white flag, learnt output scales, unsupported kernels) and verifies the log likelihood.");
@@ -1467,6 +1622,23 @@ void CClgp::helpInfo()
     helpArgument("-J, --no-jacobian", "Omit the log-Jacobian of the constraining transforms (GPy-style: samples the transformed-space density). Default includes it, so priors mean what they say on the constrained value.");
     helpArgument("-I, --allow-improper", "Run even if some parameter has neither a prior nor a bounded transform.");
     helpArgument("-U, --unconstrained", "Write the optimiser's unconstrained values rather than constrained ones.");
+  }
+  else if(command=="inla") {
+    helpHeader();
+    helpUsage("gp [options] inla example_file [model_file] [pred_file]");
+    helpDescriptor("INLA-style integration over the hyperparameters of a learned Laplace GP (CIP-0044). Mixes latent predictive moments over a grid, CCD or importance design around the MAP of the sampling target. The model must already use Laplace inference. Priors on kernel parameters stored in the model are used; additional priors come from --prior.");
+    cout << "Arguments:" << endl;
+    helpArgument("example_file", "Training data (dense CSV/TSV or SVM-light), as for learn. Also used as the default prediction grid when --test is omitted.");
+    helpArgument("model_file", "Learned Laplace model. Default gp_model.");
+    helpArgument("pred_file", "Output CSV (x..., mean, variance), or - for standard output. Default gp_inla.csv.");
+    cout << "Command Options:" << endl;
+    helpArgument("-?, -h, --help", "This help.");
+    helpArgument("-d, --design auto|grid|ccd|importance", "Hyperparameter design. Default auto (grid for d<=3, else importance).");
+    helpArgument("-n, --num-samples int", "Importance design draws (antithetic pairs). Default 500.");
+    helpArgument("-p, --prior path=spec", "Attach a prior, e.g. rbf.lengthscale=gamma:2,1. Repeatable.");
+    helpArgument("-F, --fix path", "Hold a parameter fixed. Repeatable.");
+    helpArgument("-t, --test file", "Predict at rows of this CSV/TSV (all columns are inputs). Default: training inputs from example_file.");
+    helpArgument("--no-optimise", "Skip the MAP step and use the stored hyperparameters as the mode.");
   }
   else if(command=="display") {
     helpHeader();

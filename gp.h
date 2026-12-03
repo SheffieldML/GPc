@@ -10,6 +10,7 @@
 #include "CGp.h"
 #include "CClctrl.h"
 #include "CHmc.h"
+#include "CInlaHyperparameters.h"
 
 int main(int argc, char* argv[]);
 
@@ -19,6 +20,7 @@ class CClgp : public CClctrl {
   void learn();
   void relearn();
   void sample();
+  void inla();  // CIP-0044: INLA-style hyperparameter integration (Laplace CGp).
   void display();
   void gnuplot();
   // CIP-0016 A2: interchange format (JSON) commands.

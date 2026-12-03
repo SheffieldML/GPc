@@ -1,7 +1,7 @@
 ---
 id: "2026-11-21_cip001D-python-fix-by-path"
 title: "CIP-001D follow-on: wrap fix/unfix by path on the Python façade"
-status: "Ready"
+status: "Completed"
 priority: "High"
 created: "2026-11-21"
 last_updated: "2026-12-03"
@@ -48,6 +48,7 @@ Do **not** clone paramz `constrain_*` beyond what CIP-0014 already provides in C
 
 - CIP: 001D, 0014
 - Checklist: [`python/docs/subset_checklist.md`](../../python/docs/subset_checklist.md)
+- PR: #199
 
 ## Progress Updates
 
@@ -57,4 +58,4 @@ Task created Ready after Python-compat gap review (finish 001D wrapping; not a n
 
 ### 2026-12-03
 
-Raised to High after CIP-0049 closeout: still the gap for GPy-style `fix`/`unfix` on the Python façade (`constrain_*` exists; `fix`/`unfix` do not). C++ `CGp::fix` / `unfix` already present.
+Raised to High after CIP-0049 closeout. Wrapped `fix` / `unfix` / `is_fixed` on `PyModel` and `gpc.models`; tests in `test_fix_unfix.py`. Marked Completed.

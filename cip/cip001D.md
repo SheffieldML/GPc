@@ -211,7 +211,7 @@ Exact directory names can move under `bindings/python/` if that keeps the repo r
    - GPLVM / Bayesian GPLVM / MRD — native [CIP-0017](./cip0017.md) / [CIP-0018](./cip0018.md); Python still follow-on.
    - SVI Bayesian GPLVM — [CIP-0030](./cip0030.md); backlog `2026-11-20_cip0030-phase4b-python-facade`.
    - SVGP — [CIP-002A](./cip002A.md); Phase 5 backlog `2026-11-19_cip002A-phase5-surfaces` (Python hook remaining).
-   - Path `fix` / sparse `likelihood.variance` teaching — ready backlog under 001D / 0027.
+   - Path `fix` / `unfix` / `is_fixed` on the Python façade — done (wrap of CIP-0014); sparse `likelihood.variance` teaching remains backlog under 0027.
    - CIP-0016 load/save helpers on the Python object.
    - Poisson / hetero / HMC / mean functions / full paramz graph — REQ-000E **non-goals**.
 

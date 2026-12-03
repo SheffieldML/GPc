@@ -1092,6 +1092,30 @@ def _model_unconstrain(self, path: str) -> None:
     target.unconstrain(path)
 
 
+def _model_fix(self, path: str) -> None:
+    """Fix parameter at ``path``: omit from the optimiser, keep its value (CIP-0014 / CIP-001D)."""
+    target = getattr(self, "_impl", None) or getattr(self, "_gp", None)
+    if target is None or not hasattr(target, "fix"):
+        raise TypeError(f"{type(self).__name__} does not support fix")
+    target.fix(str(path))
+
+
+def _model_unfix(self, path: str) -> None:
+    """Unfix parameter at ``path`` so it is optimised again (CIP-0014 / CIP-001D)."""
+    target = getattr(self, "_impl", None) or getattr(self, "_gp", None)
+    if target is None or not hasattr(target, "unfix"):
+        raise TypeError(f"{type(self).__name__} does not support unfix")
+    target.unfix(str(path))
+
+
+def _model_is_fixed(self, path: str) -> bool:
+    """Return whether parameter at ``path`` is fixed (CIP-0014 / CIP-001D)."""
+    target = getattr(self, "_impl", None) or getattr(self, "_gp", None)
+    if target is None or not hasattr(target, "is_fixed"):
+        raise TypeError(f"{type(self).__name__} does not support is_fixed")
+    return bool(target.is_fixed(str(path)))
+
+
 def _make_tie(base_fn):
     def _model_tie(self, *paths: Any) -> None:
         """Tie parameters by path: ``model.tie(path_a, path_b, ...)`` or ``model.tie([path_a, path_b])`` (CIP-0050)."""
@@ -1154,6 +1178,12 @@ for _cls in (
         _cls.constrain_positive = _model_constrain_positive  # type: ignore[attr-defined]
     if not hasattr(_cls, "unconstrain"):
         _cls.unconstrain = _model_unconstrain  # type: ignore[attr-defined]
+    if not hasattr(_cls, "fix"):
+        _cls.fix = _model_fix  # type: ignore[attr-defined]
+    if not hasattr(_cls, "unfix"):
+        _cls.unfix = _model_unfix  # type: ignore[attr-defined]
+    if not hasattr(_cls, "is_fixed"):
+        _cls.is_fixed = _model_is_fixed  # type: ignore[attr-defined]
 
 
 class BayesianGPLVMMiniBatch:

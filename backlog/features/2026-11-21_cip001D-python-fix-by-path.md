@@ -32,11 +32,11 @@ Do **not** clone paramz `constrain_*` beyond what CIP-0014 already provides in C
 
 ## Acceptance Criteria
 
-- [ ] `m.fix("rbf.variance")` (or path-equivalent) drops the parameter from the next `optimize` vector; value retained
-- [ ] `m.unfix(...)` restores it
-- [ ] Pytest covers FTC and at least one sparse path; negative path throws loudly
-- [ ] `python/docs/subset_checklist.md` and side-by-side note that fix is wrapped
-- [ ] Docstrings / `help()` mention `fix` / `unfix` ([CIP-002F](../../cip/cip002F.md) style)
+- [x] `m.fix("rbf.variance")` (or path-equivalent) drops the parameter from the next `optimize` vector; value retained
+- [x] `m.unfix(...)` restores it
+- [x] Pytest covers FTC and at least one sparse path; negative path throws loudly
+- [x] `python/docs/subset_checklist.md` and side-by-side note that fix is wrapped
+- [x] Docstrings / `help()` mention `fix` / `unfix` ([CIP-002F](../../cip/cip002F.md) style)
 
 ## Implementation Notes
 

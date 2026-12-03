@@ -1694,6 +1694,26 @@ void defineSampling(py::class_<PyModel>& cls)
            },
            py::arg("path"),
            "Remove any parameter transform constraint at path (CIP-004D).")
+      .def("fix",
+           [](PyModel& self, const std::string& path) {
+             self.gp().fix(path);
+           },
+           py::arg("path"),
+           "Fix the parameter at path: drop it from the optimiser vector, keep its value "
+           "(CIP-0014 / CIP-001D). Accepts paths such as 'rbf.variance', 'kern.rbf.variance', "
+           "or 'likelihood.variance'.")
+      .def("unfix",
+           [](PyModel& self, const std::string& path) {
+             self.gp().unfix(path);
+           },
+           py::arg("path"),
+           "Unfix the parameter at path so it is optimised again (CIP-0014 / CIP-001D).")
+      .def("is_fixed",
+           [](PyModel& self, const std::string& path) {
+             return self.gp().isFixed(path);
+           },
+           py::arg("path"),
+           "Return True if the parameter at path is fixed (CIP-0014 / CIP-001D).")
       .def("tie",
            [](PyModel& self, const std::vector<std::string>& paths) {
              self.gp().tie(paths);

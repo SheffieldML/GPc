@@ -2,8 +2,8 @@
 author: "Neil Lawrence"
 created: "2026-11-26"
 id: "003E"
-last_updated: "2026-11-27"
-status: "Accepted"
+last_updated: "2026-12-03"
+status: "Closed"
 compressed: false
 related_requirements: ["0002"]
 related_cips: ["002A", "003A", "0035", "0036"]
@@ -25,9 +25,9 @@ title: "Multi-class likelihoods (robust-max, softmax) for SVGP and deep GP"
 
 - [x] Proposed - Initial idea documented
 - [x] Accepted - Approved, ready to start work
-- [ ] In Progress - Actively being implemented
-- [ ] Implemented - Code changes complete
-- [ ] Closed - Verified and merged
+- [x] In Progress - Actively being implemented
+- [x] Implemented - Code changes complete (Phases 1–7; 2026-11-27)
+- [x] Closed - Verified and merged (2026-12-03; status catch-up — all phase backlog Completed on main via #159–#161)
 - [ ] Rejected - Will not be implemented
 - [ ] Deferred - Postponed
 
@@ -153,7 +153,7 @@ Existing likelihoods and models are unaffected: `isRowCoupled()` defaults to fal
 - [x] SVGP and deep-GP dispatch — Phase 3 (`expectedLogLikBatch`; `testSvgpBlock`; coupled-block FD in `testDeepGp`)
 - [x] `CRobustMaxNoise` and verification — Phase 4 (`testRobustMax`; fixture `testdata/robustmax`). P(argmax) by composite Gauss–Legendre with breakpoints at the Φ transitions (fixed Gauss–Hermite is inaccurate for small variances); ε is a fixed hyperparameter; capabilities are expected log-lik, cavity moments, predictive (no Laplace). The fixture is an independent stdlib Simpson reference, not GPflow output (GPflow was unavailable). Finding: EP on non-log-concave robust-max clamps site precisions at the floor when labels conflict with the prior, and the EP gradient is then not stationary; the EP gradient check uses clean labels. Robust-max marginal likelihood is flat in kernel amplitude, so the check perturbs the lengthscale.
 - [x] `CSoftmaxNoise`, Laplace block W — Phase 5 (`testSoftmax`, `testCGpSoftmaxLaplace` in `testEp`). Sampled quantities use a fixed set of S antithetic standard-normal draws per object (portable xorshift + Box–Muller, seed in the `.model`), so every estimate is a deterministic function of (mu, var) and its gradients are exact derivatives of the estimate. `cavityMomentsBlock` is the exact gradient of the sampled `logZBlock`. `CLaplaceInference::runBlock` solves the stacked (N·b) system with A = K⁻¹ + W (dense, O((N·b)³); the structured Rasmussen & Williams 3.4 form is a later optimisation); at blockSize 1 it equals the scalar solver. `dNegHessian` for blockSize b is a (b·b)×b matrix, entry (a·b+c, d) = dW_ac/df_d. `CGp::setLaplaceInference` now accepts coupled blocks (one runBlock per group of b outputs). Coverage added afterwards: softmax EP dL/dK vs FD (needs eta = 1; eta < 1 is fractional EP and its gradient differs), ADF `getNuG` on coupled blocks, and SVGP end to end with softmax and robust-max (gradients vs FD to 1e-8, full batch and minibatch). Finding: CVI on a non-log-concave likelihood (robust-max) can produce an indefinite precision target, so `CSvgp::naturalGradientStep(At)` now halves the step until q stays proper (unchanged for log-concave likelihoods). Robust-max CVI still ascends only overall (single-step ELBO drop up to 8e3 in the test), so gradient-based optimisation is the recommended route for it.
-- [ ] Loaders, Python, factory/CLI
+- [x] Loaders, Python, factory/CLI — Phase 6 (`oneHotLabels`, `gpc.likelihoods.RobustMax`/`Softmax`, `DeepGP(..., likelihood=...)`, `deepgp` CLI; `gp`/`ivm` CLIs left out of scope)
 - [x] K-class example and MNIST comparison
 
 ## References
@@ -210,3 +210,7 @@ Findings:
 - On the K=4 spirals problem, softmax has the best NLL, and robust-max NLL depends on the fixed ε.
 
 Caveats: single seed; reduced scale, not full MNIST; no MLP or convolutional baselines; accuracy differences of this size are not distinguished from optimisation noise without repeats; robust-max ε is fixed, not learned.
+
+### 2026-12-03: Closed
+
+All seven phase backlog tasks were already Completed and merged (`#159`–`#161` and earlier phase PRs). The CIP document still showed Accepted with Phase 6 unchecked; this closeout ticks Phase 6, marks Implemented/Closed, and records the intentional non-goals (`gp`/`ivm` multi-class CLI; CVI unsupported for robust-max).

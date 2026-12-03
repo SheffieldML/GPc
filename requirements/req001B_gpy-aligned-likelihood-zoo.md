@@ -1,10 +1,10 @@
 ---
 id: "001B"
 title: "GPy-aligned observation likelihoods are available in C++ and via the gpc façade"
-status: "Implemented"
+status: "Validated"
 priority: "High"
 created: "2026-11-22"
-last_updated: "2026-11-22"
+last_updated: "2026-12-03"
 related_tenets: ["ecosystem-interoperability", "compose-through-interfaces", "assert-and-verify", "flexibility-with-performance"]
 stakeholders: ["GPy users", "modellers", "maintainers", "teachers"]
 tags: ["likelihood", "noise", "gpy", "python", "facade", "skew", "student-t", "poisson", "parity"]
@@ -51,3 +51,6 @@ CIP-003A Accepted → In Progress on worktree `GPc-cip003A` / `cip003A-likelihoo
 
 ### 2026-11-22 (Phase 5)
 CIP-003A Implemented: GH VE, generalised Laplace on `CGp`, `gpc.likelihoods` + Laplace `GPRegression`, docs. Requirement → Implemented (awaiting Close).
+
+### 2026-12-03
+Validated with CIP-003A Closed (Phases 0–5 on main via #149).

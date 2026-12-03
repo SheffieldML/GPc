@@ -2,8 +2,8 @@
 author: "Neil Lawrence"
 created: "2026-11-22"
 id: "003A"
-last_updated: "2026-11-22"  # Phase 5 done → Implemented
-status: "Implemented"
+last_updated: "2026-12-03"
+status: "Closed"
 compressed: false
 related_requirements: ["001B", "0014", "0019", "000E", "0002", "0017"]
 related_cips: ["0027", "0033", "0034", "0036", "001D", "002A", "0035", "0015"]
@@ -35,7 +35,7 @@ title: "GPy-aligned likelihood zoo in CNoise and gpc.likelihoods"
 - [x] Accepted - Approved, ready to start work
 - [x] In Progress - Actively being implemented
 - [x] Implemented - Work complete, awaiting verification
-- [ ] Closed - Verified and complete
+- [x] Closed - Verified and complete (2026-12-03; status catch-up — #149)
 - [ ] Rejected - Will not be implemented
 - [ ] Deferred - Postponed
 
@@ -208,6 +208,10 @@ Phases 1–3 may land as one PR series if review prefers; Phase 4 must not prece
 - [x] Phase 3 Exponential / Gamma (`CExponentialNoise`, `CGammaNoise`)
 - [x] Phase 4 `gpc.likelihoods` + DeepGP string wiring + `noise_log_density`
 - [x] Phase 5 GH VE checks, generalised `CLaplaceInference`, `GPRegression(likelihood=, inference='laplace')`, docs
+
+### 2026-12-03: Closed
+
+Phases 0–5 merged (`#149`).
 
 ## References
 

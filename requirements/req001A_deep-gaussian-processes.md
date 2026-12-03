@@ -1,10 +1,10 @@
 ---
 id: "001A"
 title: "Deep Gaussian processes can be trained on minibatches with any inducing family per layer"
-status: "In Progress"
+status: "Validated"
 priority: "Medium"
 created: "2026-11-21"
-last_updated: "2026-11-21"
+last_updated: "2026-12-03"
 related_tenets: ["assert-and-verify", "compose-through-interfaces", "flexibility-with-performance", "lapack-owns-linear-algebra"]
 stakeholders: ["maintainers", "modellers", "GPy users", "teachers"]
 tags: ["deep-gp", "dsvi", "svi", "inducing", "weight-space", "minibatch"]
@@ -22,13 +22,13 @@ Users can fit a deep GP — a stack of GP layers with mean functions — by doub
 
 ## Acceptance Criteria
 
-- [ ] A deep GP with \(L\ge1\) layers optimises an unbiased minibatch estimate of the DSVI ELBO, with reparameterised per-point sampling between layers and a seeded sampler
-- [ ] Each layer can use inducing points or weight-space features; a one-layer deep GP equals `CSvgp`'s ELBO, and a two-layer model with an RBF/points final layer matches the exact expectation from psi statistics within Monte Carlo error
-- [ ] Gradients for every layer's kernel, inducing and variational parameters and the likelihood pass finite-difference checks at fixed random numbers
-- [ ] Depth defaults (identity mean functions, per-layer variance scaled with depth) keep the prior end-to-end Jacobian spread bounded in depth, checked by a diagnostic utility
-- [ ] Gaussian and probit/ordered output likelihoods are supported
-- [ ] Predictions return mixture predictive densities with latent and predictive moments
-- [ ] Non-goals are explicit: deep GP-LVM, natural gradients for hidden layers, learned mean functions, sampling-based (SGHMC) posteriors, GPU backends, changes to existing model defaults
+- [x] A deep GP with \(L\ge1\) layers optimises an unbiased minibatch estimate of the DSVI ELBO, with reparameterised per-point sampling between layers and a seeded sampler
+- [x] Each layer can use inducing points or weight-space features; a one-layer deep GP equals `CSvgp`'s ELBO, and a two-layer model with an RBF/points final layer matches the exact expectation from psi statistics within Monte Carlo error
+- [x] Gradients for every layer's kernel, inducing and variational parameters and the likelihood pass finite-difference checks at fixed random numbers
+- [x] Depth defaults (identity mean functions, per-layer variance scaled with depth) keep the prior end-to-end Jacobian spread bounded in depth, checked by a diagnostic utility
+- [x] Gaussian and probit/ordered output likelihoods are supported
+- [x] Predictions return mixture predictive densities with latent and predictive moments
+- [x] Non-goals are explicit: deep GP-LVM, natural gradients for hidden layers, learned mean functions, sampling-based (SGHMC) posteriors, GPU backends, changes to existing model defaults
 
 ## Notes (Optional)
 
@@ -46,3 +46,6 @@ Requirement drafted as Proposed alongside CIP-0035.
 
 ### 2026-11-21 (accept)
 CIP-0035 Accepted → In Progress; Phase 0c ridge layout split to CIP-0037; implementation worktree `GPc-cip0035`.
+
+### 2026-12-03
+Validated with CIP-0035 Closed (Phases 0a–4 + façade on main via #139/#141/#142). Paper-experiment gaps remain under [CIP-003C](../cip/cip003C.md); per-layer façade under [CIP-0041](../cip/cip0041.md) (Closed).

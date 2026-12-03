@@ -1,10 +1,10 @@
 ---
 id: "001F"
 title: "Users can model dynamical outputs driven by latent forces, with first- and second-order ODE covariance functions (SIM and LFM)"
-status: "Proposed"
+status: "Validated"
 priority: "Medium"
 created: "2026-11-29"
-last_updated: "2026-11-29"
+last_updated: "2026-12-03"
 related_tenets: ["assert-and-verify", "compose-through-interfaces", "ecosystem-interoperability", "flexibility-with-performance"]
 stakeholders: ["maintainers", "modellers", "GPy users", "GPmat users"]
 tags: ["latent-force", "ode", "lfm", "sim", "multioutput", "covariance", "gpy", "gpmat"]
@@ -22,14 +22,14 @@ Users can model several observed outputs that are the responses of linear ODE sy
 
 ## Acceptance Criteria
 
-- [ ] First-order (SIM) and second-order (LFM) latent force covariance functions are available as kernels that compose with the existing multi-output index: observed outputs are indexed \(0,\dots,D-1\) and latent forces \(D,\dots,D+Q-1\)
-- [ ] Each kernel reproduces the model definition's covariance matrices \(K_{ff}\), \(K_{fu}\) and \(K_{uu}\) on shared fixtures within `ndlutil::MATCHTOL`, including the delay term for first-order outputs; where GPy's `EQ_ODE2` is correct (underdamped and overdamped regimes), it agrees too
-- [ ] The second-order kernel covers the underdamped, critically damped and overdamped regimes, and is continuous across the boundary \(C_d^2 = 4B_d\)
-- [ ] Every hyperparameter gradient (decay, sensitivity, delay, damping, stiffness, force scale, and latent-force lengthscale) passes a finite-difference check (`checkGradients`)
-- [ ] Parameters can be fixed and constrained, reachable by GPy-style paths (REQ-0008), and survive a `.model` stream round-trip; models written before this change load unchanged
-- [ ] The lengthscale convention for the latent forces is stated once and tested against both GPy's \(\ell\) and GPmat's inverse width \(\gamma\)
-- [ ] Invalid parameter values (non-positive decay, damping or stiffness where the model requires it) are rejected with a typed error, not silently clamped
-- [ ] Non-goals are explicit: higher-order ODEs (beyond second order); non-Gaussian or nonlinear dynamical systems; the GPy `LFM1` placeholder (deprecated and not a faithful model); time-varying coefficients; GPU backends
+- [x] First-order (SIM) and second-order (LFM) latent force covariance functions are available as kernels that compose with the existing multi-output index: observed outputs are indexed \(0,\dots,D-1\) and latent forces \(D,\dots,D+Q-1\)
+- [x] Each kernel reproduces the model definition's covariance matrices \(K_{ff}\), \(K_{fu}\) and \(K_{uu}\) on shared fixtures within `ndlutil::MATCHTOL`, including the delay term for first-order outputs; where GPy's `EQ_ODE2` is correct (underdamped and overdamped regimes), it agrees too
+- [x] The second-order kernel covers the underdamped, critically damped and overdamped regimes, and is continuous across the boundary \(C_d^2 = 4B_d\)
+- [x] Every hyperparameter gradient (decay, sensitivity, delay, damping, stiffness, force scale, and latent-force lengthscale) passes a finite-difference check (`checkGradients`)
+- [x] Parameters can be fixed and constrained, reachable by GPy-style paths (REQ-0008), and survive a `.model` stream round-trip; models written before this change load unchanged
+- [x] The lengthscale convention for the latent forces is stated once and tested against both GPy's \(\ell\) and GPmat's inverse width \(\gamma\)
+- [x] Invalid parameter values (non-positive decay, damping or stiffness where the model requires it) are rejected with a typed error, not silently clamped
+- [x] Non-goals are explicit: higher-order ODEs (beyond second order); non-Gaussian or nonlinear dynamical systems; the GPy `LFM1` placeholder (deprecated and not a faithful model); time-varying coefficients; GPU backends
 
 ## Notes (Optional)
 
@@ -48,3 +48,6 @@ Requirement drafted with status Proposed, alongside [CIP-0048](../cip/cip0048.md
 
 ### 2026-11-29
 Phase 0 of CIP-0048 found that GPy's `EQ_ODE1` covariance is wrong for many entries (a sign error in its `lnDifErf` helper) and that GPy's `EQ_ODE2` is NaN at critical damping, and that GPy's `EQ_ODE1` has no delay term. The acceptance criteria now use the model definition as the reference. Acceptance criteria are unchanged in intent.
+
+### 2026-12-03
+Validated with CIP-0048 Closed (Phases 0–4 on main via #173). GPmat fixture comparison remains deferred.

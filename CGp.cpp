@@ -3217,16 +3217,21 @@ double CGp::logLikelihoodGradient(CMatrix& g) const
   if(pmean)
   {
     // mu enters m with a minus sign, so dL/dmu = -dL/dm (GPy's dL_dm for the dense case).
-    CMatrix dLdMu;
-    _meanGradientWeights(dLdMu);
-    CMatrix gm(1, pmean->getNumParams());
-    pmean->gradParams(gm, dLdMu, *pX);
-    for(unsigned int i=0; i<pmean->getNumParams(); i++)
+    // Identity (and any zero-parameter) means allocate nothing: CMatrix forbids 0 columns under CHECKS=full.
+    const unsigned int nMean = pmean->getNumParams();
+    if(nMean > 0)
     {
-      if(isMeanParamFixed(i))
-        continue;
-      g.setVal(gm.getVal(i), 0, counter);
-      counter++;
+      CMatrix dLdMu;
+      _meanGradientWeights(dLdMu);
+      CMatrix gm(1, nMean);
+      pmean->gradParams(gm, dLdMu, *pX);
+      for(unsigned int i=0; i<nMean; i++)
+      {
+        if(isMeanParamFixed(i))
+          continue;
+        g.setVal(gm.getVal(i), 0, counter);
+        counter++;
+      }
     }
   }
   //setADupToDate(false);

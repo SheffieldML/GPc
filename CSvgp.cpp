@@ -88,9 +88,13 @@ void CSvgp::meanGradsAt(CMatrix* gMean, CMatrix* gX, const CMatrix& XB, double c
   dLdMu.scale(c);
   if(gMean)
   {
-    gMean->resize(1, pmean->getNumParams());
-    gMean->zeros();
-    pmean->gradParams(*gMean, dLdMu, XB);
+    const unsigned int nMean = pmean->getNumParams();
+    if(nMean > 0)
+    {
+      gMean->resize(1, nMean);
+      gMean->zeros();
+      pmean->gradParams(*gMean, dLdMu, XB);
+    }
   }
   if(gX)
   {

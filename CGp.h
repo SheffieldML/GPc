@@ -257,7 +257,11 @@ public:
       throw ndlexceptions::NotImplementedError("Learnt output scales with a mean function and a sparse approximation (CIP-0042).");
     outputScaleLearnt=val;
     if(outputScaleLearnt)
+    {
       scaleParamFixed.assign(getOutputDim(), false);
+      // Match initStoreage(): g_scaleBias is only allocated when scales are learnt.
+      g_scaleBias.resize(1, getOutputDim());
+    }
     else
       scaleParamFixed.clear();
   }

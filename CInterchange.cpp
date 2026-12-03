@@ -2,9 +2,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <map>
 #include <set>
 #include <sstream>
 
+#include "CBayesGplvm.h"
 #include "CDeepGp.h"
 #include "ndlexceptions.h"
 
@@ -179,7 +182,7 @@ bool buildLeafCore(const CJson& node, unsigned int inDim, const string& where,
     out = std::move(k);
     return true;
   }
-  if(type == "kern.white" || type == "kern.bias")
+  if(type == "kern.white" || type == "kern.bias" || type == "kern.linear")
   {
     const double variance = positiveAt(need(node, "variance", where), where + ".variance");
     unique_ptr<CKern> k;
@@ -188,8 +191,10 @@ bool buildLeafCore(const CJson& node, unsigned int inDim, const string& where,
       k.reset(new CWhiteKern(inDim));
       isWhite = true;
     }
-    else
+    else if(type == "kern.bias")
       k.reset(new CBiasKern(inDim));
+    else
+      k.reset(new CLinKern(inDim));
     k->setByPath("variance", variance);
     out = std::move(k);
     return true;
@@ -285,29 +290,193 @@ void buildKernelTree(const CJson& node, unsigned int inDim, const string& where,
 
 CInterchange::~CInterchange() {}
 
+// CIP-0009 / gp-scuderia kernel_form: rewrite mean.linear_basis into bias and
+// linear kernels (plus optional mean.constant) when the basis and prior are
+// exactly that form. Anything else fails loudly — no nearby substitute.
+CJson rewriteLinearBasis(const CJson& doc, unsigned int inputDim)
+{
+  if(!doc.has("mean"))
+    return doc;
+  const CJson& mn = doc.at("mean");
+  if(!mn.isObject() || !mn.has("type") || mn.at("type").asString() != "mean.linear_basis")
+    return doc;
+  const CJson& basis = need(mn, "basis", "mean");
+  if(need(basis, "type", "mean.basis").asString() != "basis.polynomial")
+    fail("mean.basis.type", "only basis.polynomial is supported for mean.linear_basis");
+  const CJson& powers = need(basis, "powers", "mean.basis");
+  if(!powers.isArray() || powers.size() == 0)
+    fail("mean.basis.powers", "must be a non-empty array");
+  const CJson& beta = need(mn, "beta", "mean");
+  const string mode = need(beta, "mode", "mean.beta").asString();
+
+  auto powerRow = [&](size_t j) {
+    const CJson& row = powers.at(j);
+    if(!row.isArray() || row.size() != inputDim)
+      fail("mean.basis.powers[" + to_string(j) + "]",
+           "must be an array of length input_dim");
+    vector<int> p(inputDim);
+    for(unsigned int d = 0; d < inputDim; ++d)
+    {
+      const double v = numberAt(row.at(d), "mean.basis.powers");
+      if(v != std::floor(v))
+        fail("mean.basis.powers", "entries must be integers");
+      p[d] = static_cast<int>(v);
+    }
+    return p;
+  };
+
+  CJson out = doc;
+  out.erase("mean");
+  vector<int> intercept(inputDim, 0);
+  if(mode == "fixed")
+  {
+    if(powers.size() != 1 || powerRow(0) != intercept)
+      fail("mean.beta", "fixed beta is realised only for an intercept-only basis (a constant mean)");
+    const CJson& value = need(beta, "value", "mean.beta");
+    if(!value.isArray() || value.size() != 1)
+      fail("mean.beta.value", "must be a single-entry array for an intercept-only basis");
+    CJson mean = CJson::makeObject();
+    mean.set("type", CJson::makeString("mean.constant"));
+    mean.set("value", CJson::makeNumber(numberAt(value.at(0), "mean.beta.value[0]")));
+    out.set("mean", mean);
+    return out;
+  }
+  if(mode != "gaussian_prior")
+    fail("mean.beta.mode", "'" + mode + "' needs the coefficients estimated, which GPc cannot do");
+
+  const CJson& m0j = need(beta, "prior_mean", "mean.beta");
+  const CJson& S0j = need(beta, "prior_cov", "mean.beta");
+  if(!m0j.isArray() || m0j.size() != powers.size())
+    fail("mean.beta.prior_mean", "must have one entry per basis column");
+  if(!S0j.isArray() || S0j.size() != powers.size())
+    fail("mean.beta.prior_cov", "must be a square matrix matching the basis");
+  vector<double> m0(powers.size());
+  vector<vector<double>> S0(powers.size(), vector<double>(powers.size()));
+  for(size_t i = 0; i < powers.size(); ++i)
+  {
+    m0[i] = numberAt(m0j.at(i), "mean.beta.prior_mean");
+    const CJson& row = S0j.at(i);
+    if(!row.isArray() || row.size() != powers.size())
+      fail("mean.beta.prior_cov", "must be a square matrix matching the basis");
+    for(size_t j = 0; j < powers.size(); ++j)
+    {
+      S0[i][j] = numberAt(row.at(j), "mean.beta.prior_cov");
+      if(i != j && S0[i][j] != 0.0)
+        fail("mean.beta.prior_cov", "must be diagonal (no correlated coefficients)");
+    }
+  }
+
+  int icol = -1;
+  map<unsigned int, size_t> lin;
+  for(size_t j = 0; j < powers.size(); ++j)
+  {
+    const vector<int> row = powerRow(j);
+    int sum = 0, maxv = 0, which = -1;
+    for(unsigned int d = 0; d < inputDim; ++d)
+    {
+      sum += row[d];
+      if(row[d] > maxv)
+        maxv = row[d];
+      if(row[d] == 1)
+        which = static_cast<int>(d);
+    }
+    if(row == intercept)
+      icol = static_cast<int>(j);
+    else if(sum == 1 && maxv == 1 && which >= 0)
+      lin[static_cast<unsigned int>(which)] = j;
+    else
+      fail("mean.basis.powers[" + to_string(j) + "]",
+           "is not an intercept or a linear term, which bias and linear kernels cannot express");
+  }
+
+  CJson parts = CJson::makeArray();
+  if(icol >= 0)
+  {
+    CJson bias = CJson::makeObject();
+    bias.set("type", CJson::makeString("kern.bias"));
+    bias.set("variance", CJson::makeNumber(S0[static_cast<size_t>(icol)][static_cast<size_t>(icol)]));
+    parts.push(bias);
+  }
+  if(!lin.empty())
+  {
+    for(unsigned int d = 0; d < inputDim; ++d)
+      if(lin.find(d) == lin.end())
+        fail("mean.basis", "linear columns must cover every input (kern.linear spans all inputs)");
+    set<double> vs;
+    for(const auto& kv : lin)
+      vs.insert(S0[kv.second][kv.second]);
+    if(vs.size() != 1)
+      fail("mean.beta.prior_cov", "linear columns need one prior variance (kern.linear has one variance)");
+    for(const auto& kv : lin)
+      if(m0[kv.second] != 0.0)
+        fail("mean.beta.prior_mean", "must be zero on linear columns (the mean can only be constant)");
+    CJson linNode = CJson::makeObject();
+    linNode.set("type", CJson::makeString("kern.linear"));
+    linNode.set("variance", CJson::makeNumber(*vs.begin()));
+    parts.push(linNode);
+  }
+  if(icol >= 0 && m0[static_cast<size_t>(icol)] != 0.0)
+  {
+    CJson mean = CJson::makeObject();
+    mean.set("type", CJson::makeString("mean.constant"));
+    mean.set("value", CJson::makeNumber(m0[static_cast<size_t>(icol)]));
+    out.set("mean", mean);
+  }
+
+  const CJson& k = need(doc, "kernel", "document");
+  CJson baseParts = CJson::makeArray();
+  if(need(k, "type", "kernel").asString() == "kern.add")
+  {
+    const CJson& kp = need(k, "parts", "kernel");
+    if(!kp.isArray())
+      fail("kernel.parts", "must be an array");
+    for(size_t i = 0; i < kp.size(); ++i)
+      baseParts.push(kp.at(i));
+  }
+  else
+    baseParts.push(k);
+  for(size_t i = 0; i < parts.size(); ++i)
+    baseParts.push(parts.at(i));
+  CJson add = CJson::makeObject();
+  add.set("type", CJson::makeString("kern.add"));
+  add.set("parts", baseParts);
+  out.set("kernel", add);
+  return out;
+}
+
 unique_ptr<CInterchange> CInterchange::fromFile(const string& path)
 {
   return fromJson(CJson::parseFile(path));
 }
 
-unique_ptr<CInterchange> CInterchange::fromJson(const CJson& doc)
+unique_ptr<CInterchange> CInterchange::fromJson(const CJson& docIn)
 {
-  if(!doc.isObject())
+  if(!docIn.isObject())
     fail("document", "expected a JSON object");
-  const string version = need(doc, "schema_version", "document").asString();
+  const string version = need(docIn, "schema_version", "document").asString();
   if(version != schemaVersion())
     fail("schema_version", "'" + version + "' is not supported (reader handles '"
          + schemaVersion() + "')");
 
-  const string type = need(doc, "type", "document").asString();
+  const string type = need(docIn, "type", "document").asString();
+  if(type == "models.gplvm")
+    fail("type", "models.gplvm (point-estimate GP-LVM) is not supported yet; use models.bayesian_gplvm via CInterchangeLatent");
+  if(type == "models.bayesian_gplvm")
+    fail("type", "models.bayesian_gplvm belongs to CInterchangeLatent, not CInterchange");
   const bool sparse = (type == "models.sparse_gp_regression");
   const bool generic = (type == "models.gp");
   if(!sparse && !generic && type != "models.gp_regression")
     fail("type", "unknown model type '" + type + "'");
+  if(docIn.has("latent"))
+    fail("latent", "is only valid on models.bayesian_gplvm / models.gplvm");
 
-  const unsigned int inputDim = countAt(need(doc, "input_dim", "document"), "input_dim");
-  if(doc.has("output_dim") && countAt(doc.at("output_dim"), "output_dim") != 1)
+  const unsigned int inputDim = countAt(need(docIn, "input_dim", "document"), "input_dim");
+  if(docIn.has("output_dim") && countAt(docIn.at("output_dim"), "output_dim") != 1)
     fail("output_dim", "only single-output models are supported");
+
+  // Gaussian models may carry mean.linear_basis; rewrite before the rest of the
+  // reader sees the document (CIP-0009 kernel form).
+  CJson doc = (!generic) ? rewriteLinearBasis(docIn, inputDim) : docIn;
 
   unique_ptr<CInterchange> m(new CInterchange());
   m->doc = doc;
@@ -753,6 +922,12 @@ CJson exportLeaf(const CKern* k, unsigned int inDim, const string& where, bool w
     node.set("variance", CJson::makeNumber(k->getByPath("variance")));
     return node;
   }
+  if(type == "lin")
+  {
+    node.set("type", CJson::makeString("kern.linear"));
+    node.set("variance", CJson::makeNumber(k->getByPath("variance")));
+    return node;
+  }
   fail(where, "kernel type '" + type + "' has no wire-format mapping yet");
 }
 
@@ -1165,4 +1340,165 @@ std::vector<double> CInterchangeDeep::kernelParams(unsigned int ell) const
 void CInterchangeDeep::setFrozenEps(const CMatrix& eps)
 {
   pdeep->setFrozenEps(eps);
+}
+
+// ---------------------------------------------------------------------------
+// Bayesian GP-LVM reader (gp-scuderia CIP-0006 / GPc CIP-0016).
+
+CInterchangeLatent::CInterchangeLatent() {}
+
+CInterchangeLatent::~CInterchangeLatent() {}
+
+unique_ptr<CInterchangeLatent> CInterchangeLatent::fromFile(const string& path)
+{
+  return fromJson(CJson::parseFile(path));
+}
+
+unique_ptr<CInterchangeLatent> CInterchangeLatent::fromJson(const CJson& docIn)
+{
+  if(!docIn.isObject())
+    fail("document", "expected a JSON object");
+  const string version = need(docIn, "schema_version", "document").asString();
+  if(version != CInterchange::schemaVersion())
+    fail("schema_version", "'" + version + "' is not supported (reader handles '"
+         + CInterchange::schemaVersion() + "')");
+
+  const string type = need(docIn, "type", "document").asString();
+  if(type == "models.gplvm")
+    fail("type", "models.gplvm (point-estimate GP-LVM) is not supported yet");
+  if(type != "models.bayesian_gplvm")
+    fail("type", "expected models.bayesian_gplvm");
+
+  if(docIn.has("input_dim"))
+    fail("input_dim", "is not valid on models.bayesian_gplvm (use latent.dim)");
+  if(docIn.has("inference"))
+    fail("inference", "is not valid on models.bayesian_gplvm");
+  if(docIn.has("mean") || docIn.has("normalizer"))
+    fail("document", "mean and normalizer are not defined for models.bayesian_gplvm in schema 0.1");
+
+  const CJson& data = need(docIn, "data", "document");
+  if(data.has("X"))
+    fail("data.X", "must be absent on models.bayesian_gplvm (inputs are latent)");
+  const CMatrix Y = matrixAt(need(data, "Y", "data"), "data.Y");
+  if(Y.getCols() < 1)
+    fail("data.Y", "must have at least one output column");
+
+  const CJson& lat = need(docIn, "latent", "document");
+  const unsigned int q = countAt(need(lat, "dim", "latent"), "latent.dim");
+  const CMatrix mu = matrixAt(need(lat, "mean", "latent"), "latent.mean");
+  const CMatrix S = matrixAt(need(lat, "variance", "latent"), "latent.variance");
+  if(mu.getRows() != Y.getRows())
+    fail("latent.mean", "has " + to_string(mu.getRows()) + " rows but data.Y has "
+         + to_string(Y.getRows()));
+  if(mu.getCols() != q)
+    fail("latent.mean", "has " + to_string(mu.getCols()) + " columns but latent.dim is "
+         + to_string(q));
+  if(S.getRows() != mu.getRows() || S.getCols() != mu.getCols())
+    fail("latent.variance", "must have the same shape as latent.mean");
+  for(unsigned int i = 0; i < S.getRows(); ++i)
+    for(unsigned int j = 0; j < S.getCols(); ++j)
+      if(!(S.getVal(i, j) > 0.0))
+        fail("latent.variance", "must be strictly positive (entry [" + to_string(i) + ","
+             + to_string(j) + "])");
+
+  const CJson& prior = need(lat, "prior", "latent");
+  if(need(prior, "type", "latent.prior").asString() != "standard_normal")
+    fail("latent.prior.type", "only standard_normal is supported");
+
+  if(!docIn.has("approximation") || docIn.at("approximation").asString() != "dtcvar")
+    fail("approximation", "models.bayesian_gplvm requires approximation: dtcvar");
+  if(docIn.has("sparse_linalg"))
+    fail("sparse_linalg", "is not used by models.bayesian_gplvm");
+
+  const CMatrix Z = matrixAt(need(docIn, "inducing_inputs", "document"), "inducing_inputs");
+  if(Z.getCols() != q)
+    fail("inducing_inputs", "has " + to_string(Z.getCols()) + " columns but latent.dim is "
+         + to_string(q));
+  if(Z.getRows() < 1)
+    fail("inducing_inputs", "must have at least one inducing point");
+
+  const CJson& lik = need(docIn, "likelihood", "document");
+  if(need(lik, "type", "likelihood").asString() != "likelihoods.gaussian")
+    fail("likelihood.type", "models.bayesian_gplvm requires likelihoods.gaussian");
+  if(need(lik, "variance", "likelihood").isArray())
+    fail("likelihood.variance", "must be a single positive number");
+  const double sigma2 = positiveAt(need(lik, "variance", "likelihood"), "likelihood.variance");
+
+  unique_ptr<CInterchangeLatent> m(new CInterchangeLatent());
+  m->doc = docIn;
+  m->kern.reset(new CCmpndKern(q));
+  bool hasWhite = false;
+  buildKernelTree(need(docIn, "kernel", "document"), q, "kernel", *m->kern, m->leaves, hasWhite);
+  if(hasWhite)
+    fail("kernel", "kern.white is not supported on models.bayesian_gplvm");
+
+  m->pmodel.reset(new CBayesGplvm(m->kern.get(), Y, q, Z.getRows(), 0));
+  m->pmodel->setOwnKern(false);
+  m->pmodel->setKuuJitter(1e-6);  // match gp-scuderia / GPy VarDTC goldens
+  m->pmodel->setLatents(mu, S, Z);
+  m->pmodel->setBeta(1.0 / sigma2);
+  return m;
+}
+
+double CInterchangeLatent::boundWithoutKl() const
+{
+  return pmodel->varDtcBound();
+}
+
+double CInterchangeLatent::kl() const
+{
+  return pmodel->klDivergence();
+}
+
+void CInterchangeLatent::psi(CMatrix& psi0, CMatrix& psi1Out, CMatrix& psi2Out) const
+{
+  pmodel->fillPsi0(psi0);
+  psi1Out.deepCopy(pmodel->getPsi1());
+  psi2Out.deepCopy(pmodel->getPsi2());
+}
+
+CJson CInterchangeLatent::toJson() const
+{
+  CJson out = doc;
+  out.erase("x-reference");
+  size_t leafIndex = 0;
+  // Reuse the GP writer's leaf walk: temporarily build a CInterchange-style write
+  // by updating variance / lengthscale from the owned leaves.
+  CJson& kernNode = out.at("kernel");
+  function<void(CJson&)> writeLeaves = [&](CJson& node) {
+    const string t = node.at("type").asString();
+    if(t == "kern.add" || t == "kern.prod")
+    {
+      CJson& parts = node.at("parts");
+      for(size_t i = 0; i < parts.size(); ++i)
+        writeLeaves(parts.at(i));
+      return;
+    }
+    const CKern* k = leaves.at(leafIndex++);
+    node.set("variance", CJson::makeNumber(k->getByPath("variance")));
+    if(t == "kern.rbf" || t == "kern.matern32" || t == "kern.matern52")
+    {
+      if(node.has("lengthscale") && node.at("lengthscale").isArray())
+      {
+        const double base = k->getByPath("lengthscale");
+        CJson ls = CJson::makeArray();
+        for(size_t j = 0; j < node.at("lengthscale").size(); ++j)
+        {
+          const double s = k->getByPath("inputScale_" + to_string(j));
+          ls.push(CJson::makeNumber(base / std::sqrt(s)));
+        }
+        node.set("lengthscale", ls);
+      }
+      else if(node.has("lengthscale"))
+        node.set("lengthscale", CJson::makeNumber(k->getByPath("lengthscale")));
+    }
+  };
+  writeLeaves(kernNode);
+
+  out.at("likelihood").set("variance", CJson::makeNumber(1.0 / pmodel->getBeta()));
+  out.set("inducing_inputs", matrixToJson(pmodel->getZ()));
+  CJson& lat = out.at("latent");
+  lat.set("mean", matrixToJson(pmodel->getMu()));
+  lat.set("variance", matrixToJson(pmodel->getS()));
+  return out;
 }

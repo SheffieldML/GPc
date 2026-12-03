@@ -61,6 +61,40 @@ private:
 };
 
 
+// Bayesian GP-LVM (models.bayesian_gplvm) built by CInterchangeLatent.
+class PyInterchangeLatentModel
+{
+public:
+  explicit PyInterchangeLatentModel(const std::string& json)
+      : impl(CInterchangeLatent::fromJson(CJson::parse(json)))
+  {
+  }
+
+  std::string to_json() const { return impl->toJson().dump(); }
+
+  py::dict bound() const
+  {
+    py::dict out;
+    out["bound_without_kl"] = impl->boundWithoutKl();
+    out["kl"] = impl->kl();
+    return out;
+  }
+
+  py::dict psi() const
+  {
+    CMatrix psi0, psi1, psi2;
+    impl->psi(psi0, psi1, psi2);
+    py::dict out;
+    out["psi0"] = matrixToNumpy(psi0);
+    out["psi1"] = matrixToNumpy(psi1);
+    out["psi2"] = matrixToNumpy(psi2);
+    return out;
+  }
+
+private:
+  std::unique_ptr<CInterchangeLatent> impl;
+};
+
 // A CIP-0008 deep GP built from a models.deep_gp document. Exposes the same
 // objective/predict surface as the GP model so the Python reference is shared.
 class PyInterchangeDeepModel
@@ -114,6 +148,13 @@ void bind_interchange(py::module_& m)
       .def("set_by_path", &PyInterchangeModel::set_by_path)
       .def("get_by_path", &PyInterchangeModel::get_by_path)
       .def("param_paths", &PyInterchangeModel::param_paths);
+
+  py::class_<PyInterchangeLatentModel>(m, "InterchangeLatentModel",
+      "Bayesian GP-LVM built from an interchange JSON document by CInterchangeLatent.")
+      .def(py::init<const std::string&>(), py::arg("json"))
+      .def("to_json", &PyInterchangeLatentModel::to_json)
+      .def("bound", &PyInterchangeLatentModel::bound)
+      .def("psi", &PyInterchangeLatentModel::psi);
 
   py::class_<PyInterchangeDeepModel>(m, "InterchangeDeepModel",
       "Deep GP (CIP-0008 models.deep_gp) built from an interchange JSON document by CInterchangeDeep.")

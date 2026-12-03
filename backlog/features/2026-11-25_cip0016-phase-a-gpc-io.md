@@ -1,10 +1,10 @@
 ---
 id: "2026-11-25_cip0016-phase-a-gpc-io"
 title: "CIP-0016: Phase A: GPc read/write of the shared format"
-status: "In Progress"
+status: "Completed"
 priority: "High"
 created: "2026-11-25"
-last_updated: "2026-11-25"
+last_updated: "2026-12-03"
 category: "features"
 related_cips: ["0016"]
 owner: "Neil Lawrence"
@@ -54,3 +54,6 @@ A2 complete: CLI commands in `gp.cpp`, export in `CInterchange`. Fixed `.model` 
 
 ### 2026-11-26
 A3 complete: `gpc.interchange` delegates to `CInterchange` through `_gpc.InterchangeModel`; conformance covers the CLI.
+
+### 2026-12-03
+Marked Completed (Phase A merged earlier via #155).

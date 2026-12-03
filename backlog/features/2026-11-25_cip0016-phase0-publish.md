@@ -1,10 +1,10 @@
 ---
 id: "2026-11-25_cip0016-phase0-publish"
 title: "CIP-0016: Phase 0: publish gp-scuderia"
-status: "Ready"
+status: "Completed"
 priority: "High"
 created: "2026-11-25"
-last_updated: "2026-11-25"
+last_updated: "2026-12-03"
 category: "features"
 related_cips: ["0016"]
 owner: "Neil Lawrence"
@@ -23,7 +23,8 @@ Fix `gh` authentication (`gh auth login -h github.com`), create `SheffieldML/gp-
 
 ## Acceptance Criteria
 
-- [ ] See Description; verified against goldens in `gp-scuderia`
+- [x] `SheffieldML/gp-scuderia` exists and is the shared schema/registry/golden home
+- [x] Schema 0.1, type registry and YAML/JSON goldens are in active use by GPc and other adapters
 
 ## Related
 
@@ -34,3 +35,6 @@ Fix `gh` authentication (`gh auth login -h github.com`), create `SheffieldML/gp-
 
 ### 2026-11-25
 Task created with Ready status on acceptance of CIP-0016.
+
+### 2026-12-03
+Marked Completed: the repo is published and far beyond the original scaffold (multi-framework CI, VI/INLA/latent/deep tiers). Remaining publish polish lives in gp-scuderia's own backlog, not as a GPc blocker.

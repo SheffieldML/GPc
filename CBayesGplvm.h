@@ -43,6 +43,18 @@ public:
   // Copy shared latents into this view (MRD).
   void setLatents(const CMatrix& muIn, const CMatrix& SIn, const CMatrix& ZIn);
 
+  // K_uu diagonal jitter used before the Cholesky of Kmm. Default 1e-8 matches
+  // GPy's historical minibatch VarDTC; the interchange path sets 1e-6 to match
+  // the sparse-regression / GP-LVM goldens (gp-scuderia CIP-0006).
+  void setKuuJitter(double val) { kuuJitter = val; setKupToDate(false); }
+  double getKuuJitter() const { return kuuJitter; }
+
+  // Psi statistics after updateCaches(). psi0 is per datum (n); psi1 is n x m;
+  // psi2 is m x m summed over n. fillPsi0 calls the kernel once per row.
+  void fillPsi0(CMatrix& out) const;
+  const CMatrix& getPsi1() const { updateCaches(); return Psi1; }
+  const CMatrix& getPsi2() const { updateCaches(); return Psi2; }
+
   // CIP-0031: latent = p(f_*); predictive adds 1/β.
   void latentMeanVar(CMatrix& means, CMatrix& vars, const CMatrix& Xstar) const;
   void predictiveMeanVar(CMatrix& means, CMatrix& vars, const CMatrix& Xstar) const;
@@ -107,6 +119,7 @@ private:
 
   CTransform* betaTransform;
   CTransform* sTransform;
+  double kuuJitter;
 
   // Working caches (mutable).
   mutable bool KupToDate;
@@ -129,7 +142,7 @@ private:
   mutable CMatrix dL_dpsi2; // M x M
   mutable double dL_dbeta;
 
-  static const double JITTER;
+  static const double JITTER;  // default kuuJitter at construction
 };
 
 #endif

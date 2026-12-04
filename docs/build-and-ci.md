@@ -91,7 +91,7 @@ Full MATLAB/`mex` is not assumed in CI. Numeric `.mat` fixtures under `matfiles/
 
 ## GitHub Actions
 
-[CIP-002E](../cip/cip002E.md) tiers when workflows run. Hard merge gates stay Compile + Reference; Coverage and Wheels are not every-PR by default. Proposed [CIP-0039](../cip/cip0039.md) would restore path-triggered Coverage and move selected `CHECKS=full` tests onto the hard gate.
+[CIP-002E](../cip/cip002E.md) tiers when workflows run. Hard merge gates stay Compile + Reference; Wheels stay path-triggered. [CIP-0039](../cip/cip0039.md) (**Accepted**) restores path-triggered Coverage on PRs and moves Ubuntu `testSparsePpa` / `testSvgp` under `CHECKS=full` onto Reference (delivery PR).
 
 | Tier | Workflows | When |
 | --- | --- | --- |

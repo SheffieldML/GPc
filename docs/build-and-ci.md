@@ -2,8 +2,9 @@
 
 Maintainer notes for how GPc builds and how verification is gated. Short commands live in the [README](../README.md); this page holds the durable decisions behind them.
 
-**Design**: [CIP-0001](../cip/cip0001.md) · [CIP-0002](../cip/cip0002.md) · [CIP-0004](../cip/cip0004.md) · [CIP-0006](../cip/cip0006.md) · [CIP-0010](../cip/cip0010.md) · [CIP-0011](../cip/cip0011.md) · [CIP-0013](../cip/cip0013.md) · [CIP-0020](../cip/cip0020.md) · [CIP-0025](../cip/cip0025.md) · [CIP-002B](../cip/cip002B.md) · [CIP-002C](../cip/cip002C.md) · [CIP-002D](../cip/cip002D.md)
-**Requirements**: [REQ-0001](../requirements/req0001_contemporary-build.md) · [REQ-0002](../requirements/req0002_runnable-verification.md) · [REQ-0004](../requirements/req0004_modern-cpp-toolchain.md) · [REQ-0007](../requirements/req0007_competitive-default-build.md)
+**Design**: [CIP-0001](../cip/cip0001.md) · [CIP-0002](../cip/cip0002.md) · [CIP-0004](../cip/cip0004.md) · [CIP-0006](../cip/cip0006.md) · [CIP-0010](../cip/cip0010.md) · [CIP-0011](../cip/cip0011.md) · [CIP-0013](../cip/cip0013.md) · [CIP-0020](../cip/cip0020.md) · [CIP-0025](../cip/cip0025.md) · [CIP-002B](../cip/cip002B.md) · [CIP-002C](../cip/cip002C.md) · [CIP-002D](../cip/cip002D.md) · [CIP-002E](../cip/cip002E.md)  
+**Requirements**: [REQ-0001](../requirements/req0001_contemporary-build.md) · [REQ-0002](../requirements/req0002_runnable-verification.md) · [REQ-0004](../requirements/req0004_modern-cpp-toolchain.md) · [REQ-0007](../requirements/req0007_competitive-default-build.md)  
+**Compression**: [compression-checklist-000A-0052.md](./compression-checklist-000A-0052.md)
 
 ## Platforms and make fragments
 
@@ -90,14 +91,23 @@ Full MATLAB/`mex` is not assumed in CI. Numeric `.mat` fixtures under `matfiles/
 
 ## GitHub Actions
 
+[CIP-002E](../cip/cip002E.md) tiers when workflows run. Hard merge gates stay Compile + Reference; Coverage and Wheels are not every-PR by default. Proposed [CIP-0039](../cip/cip0039.md) would restore path-triggered Coverage and move selected `CHECKS=full` tests onto the hard gate.
+
+| Tier | Workflows | When |
+| --- | --- | --- |
+| **1 — Hard** | Compile; Reference tests | Every PR / push to `main`, with `paths-ignore` for pure governance (`docs/**`, `cip/**`, `backlog/**`, …) |
+| **2 — Path** | Numerical stability; Bench timing; Wheels | Source / packaging globs + `workflow_dispatch` |
+| **3 — Main / dispatch** | Coverage | `push` to `main` + `workflow_dispatch` (`CGp.cpp` ≥ 95% line gate) |
+| **4 — Release / dispatch** | Publish wheels | Unchanged |
+
 | Workflow | Role |
 | --- | --- |
-| **Compile** | Ubuntu + macOS hard gate (make): build `gp` / `ivm` / `gplvm` / `bgplvm` / `ppa`, help smoke. Soft: Windows MSVC CMake ([CIP-002B](../cip/cip002B.md)) |
+| **Compile** | Ubuntu + macOS hard gate (make): build `gp` / `ivm` / `gplvm` / `bgplvm` / `ppa` / `svgp` / `deepgp`, help smoke. Soft: Windows MSVC CMake ([CIP-002B](../cip/cip002B.md)) |
 | **Reference tests** | Ubuntu + macOS hard gate: matio suite |
-| **Coverage** | Ubuntu only: `COVERAGE=1`, lcov, Codecov upload, **`CGp.cpp` ≥ 95% line gate** |
-| **Wheels** | Soft: cibuildwheel manylinux + macos-15; auditwheel/delocate; pytest + native-dep check ([CIP-002C](../cip/cip002C.md)) |
-| **Publish wheels** | Manual / Release: build wheels; optional TestPyPI or PyPI (OIDC Trusted Publisher); Release attaches `.whl` assets ([CIP-002C](../cip/cip002C.md) Phase C) |
-| **Bench timing** | Soft: `RELEASE=1` fixed cases (E1/E2/E5); artifact + warn-only self-baseline vs main ([CIP-002D](../cip/cip002D.md) QW8) |
+| **Coverage** | Ubuntu only (tier 3): `COVERAGE=1`, lcov, Codecov upload, **`CGp.cpp` ≥ 95% line gate** |
+| **Wheels** | Soft (tier 2): cibuildwheel manylinux + macos-15; auditwheel/delocate; pytest + native-dep check ([CIP-002C](../cip/cip002C.md)) |
+| **Publish wheels** | Tier 4: build wheels; optional TestPyPI or PyPI (OIDC Trusted Publisher); Release attaches `.whl` assets |
+| **Bench timing** | Soft (tier 2): `RELEASE=1` fixed cases; artifact + warn-only self-baseline vs main ([CIP-002D](../cip/cip002D.md) QW8) |
 
 Coverage stays on Ubuntu (gcov/lcov path). `codecov.yml` ignores `test*.cpp` (and local fixture helpers) so patch coverage tracks library code. `testGp` exercises `CGp` approximation arms (FTC–PITC) under matio; `testCGp` fills prediction / throw / inducing gaps; `testSparsePpa` hits `CGp::sparsePpaElboGpTerms` (CIP-0026); `testSvgp` hits `CSvgp` / `CAdam` / `expectedLogLikelihood` / `gaussHermite` (CIP-002A). Configure repository secret `CODECOV_TOKEN` for authenticated uploads.
 

@@ -2,9 +2,9 @@
 
 Decisions that keep the matio reference suite trustworthy against MATLAB-era fixtures.
 
-**Design**: [CIP-0003](../cip/cip0003.md) · [CIP-0005](../cip/cip0005.md) · [CIP-0008](../cip/cip0008.md) · [CIP-0009](../cip/cip0009.md) · [CIP-000A](../cip/cip000A.md) · [CIP-000E](../cip/cip000E.md) · [CIP-000F](../cip/cip000F.md) · [CIP-0012](../cip/cip0012.md) · [CIP-0019](../cip/cip0019.md) · [CIP-001A](../cip/cip001A.md)  
-**Requirement**: [REQ-0002](../requirements/req0002_runnable-verification.md) · [REQ-0004](../requirements/req0004_modern-cpp-toolchain.md)  
-**Compression**: CIP-0019 marked compressed with [CIP-0027 / 0033 / 0034 batch](./compression-checklist-0027-0034.md) (content already lived here).
+**Design**: [CIP-0003](../cip/cip0003.md) · [CIP-0005](../cip/cip0005.md) · [CIP-0008](../cip/cip0008.md) · [CIP-0009](../cip/cip0009.md) · [CIP-000A](../cip/cip000A.md) · [CIP-000C](../cip/cip000C.md) · [CIP-000E](../cip/cip000E.md) · [CIP-000F](../cip/cip000F.md) · [CIP-0012](../cip/cip0012.md) · [CIP-001B](../cip/cip001B.md) · [CIP-0019](../cip/cip0019.md) · [CIP-001A](../cip/cip001A.md) · [CIP-0025](../cip/cip0025.md) · [CIP-0026](../cip/cip0026.md) · [CIP-002A](../cip/cip002A.md)  
+**Requirement**: [REQ-0002](../requirements/req0002_runnable-verification.md) · [REQ-0004](../requirements/req0004_modern-cpp-toolchain.md) · [REQ-0015](../requirements/req0015_stochastic-variational-sparse-gp.md)  
+**Compression**: [compression-checklist-0027-0034.md](./compression-checklist-0027-0034.md) · [compression-checklist-000A-0052.md](./compression-checklist-000A-0052.md)
 
 ## Adversarial numerical stability ([CIP-0019](../cip/cip0019.md) / [CIP-001A](../cip/cip001A.md))
 
@@ -87,9 +87,21 @@ Fixed window width: `--window-width` (default: median nearest-neighbour spacing 
 
 **Ridge \(K_{uu}\) conditioning.** \(K_{uu}\) is kernel-free (flat in `weightVariance`); ill-conditioning comes from window overlap. Width vs offset spacing drives \(\kappa\sim\exp(c(s/h)^2)\); \(s=\sqrt2\) is a singular special case; \(a=0\) offsets give zero \(K_{fu}\) for erf and duplicate windows at that \(s\). Symmetric \(\pm a\) offsets on one direction also collapse \(\operatorname{rank}K_{fu}\) (erf is odd). Guards: ridge `window_width` must lie in \([0.05,1]\) whitened units; `makeRidgeInit` ([CIP-0037](../cip/cip0037.md)) uses one-sided offsets on \([1,2.5]\) and grows \(M\) by directions first (\(n_{\mathrm{off}}=1\) while \(M\le4D'\)); learnable \(s\) / \(s_m\) use a sigmoid map into that interval. Hermite ridges (orthogonal by degree) are a proposed follow-on ([backlog](../backlog/features/2026-11-21_weightspace-hermite-ridges.md)).
 
+## Stationary ARD and imported kernels ([CIP-000C](../cip/cip000C.md))
+
+Matérn 3/2, Matérn 5/2, and rational quadratic expose finished ARD paths. `CExpKern`, StdPeriodic, Cosine, and Brownian share the same verification footing as the other stationaries (`testKern` / matio where applicable). Broader GPy catalogue wrap and cheap additions: [CIP-0038](../cip/cip0038.md) / [CIP-004A](../cip/cip004A.md); multi-output Coregionalize: [coregionalize.md](./coregionalize.md) ([CIP-000D](../cip/cip000D.md)).
+
+## Sparse PPA ([CIP-0026](../cip/cip0026.md))
+
+Sparse Probabilistic Point Assimilation drives EM mean updates through `CGp` sparse approximations (DTC first; DTCVAR bound). Gate: `testSparsePpa`. Dense PPA remains [CIP-0023](../cip/cip0023.md).
+
+## SVGP ([CIP-002A](../cip/cip002A.md))
+
+`CSvgp` is uncollapsed whitened \(q(\mathbf u)\) with CVI natural gradients and Adam on hyperparameters / \(Z\) / \(\beta\). Full-batch Gaussian \(\gamma=1\) matches `CGp` DTCVAR to round-off (`testSvgp`). Surfaces: `./svgp`, `.model` stream (`baseType=svgp`), thin `gpc.models.CSvgp`. Tutorial: [tutorials/svgp.md](./tutorials/svgp.md). Latent vs predictive predict split: [CIP-0031](../cip/cip0031.md).
+
 ## Deep GP stacks ([CIP-0035](../cip/cip0035.md))
 
-`CDeepGp` stacks `CSvgp` layers with identity / PCA mean maps and hidden variance \(\chi/(L-1)\). Default inducing is points; weight-space ridges are optional. `--residual off` / `setDropResidual(true)` drops the Nyström leftover \(k-\mathbf a^\top\mathbf a\) (finite-network bound, not the same model as residual-on). Prior Jacobian spread with \(\chi=1/L\) on every layer stays \(O(1)\) in depth (`jacobianSpread`; V7 in `testDeepGp`). CLI: `./deepgp`; tutorial: [tutorials/deepgp.md](./tutorials/deepgp.md).
+`CDeepGp` stacks `CSvgp` layers with identity / PCA mean maps and hidden variance \(\chi/(L-1)\). Default inducing is points; weight-space ridges are optional. `--residual off` / `setDropResidual(true)` drops the Nyström leftover \(k-\mathbf a^\top\mathbf a\) (finite-network bound, not the same model as residual-on). Prior Jacobian spread with \(\chi=1/L\) on every layer stays \(O(1)\) in depth (`jacobianSpread`; V7 in `testDeepGp`). CLI: `./deepgp`; training-speed and per-layer façade: [deepgp.md](./deepgp.md); tutorial: [tutorials/deepgp.md](./tutorials/deepgp.md).
 
 Stability cells: `wn_ls_sweep_*` (point vs white-noise RBF); `greens_var_sweep_*` / `greens_ls_sweep_*` (Brownian variance and Matérn lengthscale vs greens); `ws_ridge_wv_sweep_*` (ridge weight-space: \(\kappa\) flat in `weightVariance`, variance captured, DTCVAR finite under StableFactor/LQ).
 

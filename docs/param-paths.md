@@ -43,6 +43,18 @@ gp learn -k eq -P ExpQuad.lengthscale=2.0 -P ExpQuad.variance=1.0 examples/sinc.
 
 `-P` / `--set path=value` is repeatable and applied after the model is built. Prefer `-k eq` with `ExpQuad.*` paths when matching GPy ExpQuad parameterisation; `-k rbf` remains the historical MATLAB-style default.
 
+## Parameter tying ([CIP-0050](../cip/cip0050.md))
+
+Path-based ties live at the `COptimisable` boundary: pack one free coordinate per tie group, broadcast on `setOptParams`, and sum gradients into the canonical member. Prefer this over a `paramz`-style `tie_to` graph.
+
+```python
+m.tie("rbf.lengthscale", "rbf_1.lengthscale")
+m.untie("rbf_1.lengthscale")
+m.ties()  # list of path tuples
+```
+
+Invariants refuse fixed↔free mixes and incompatible transforms. HMC and Adam honour the reduced free vector. Streams may carry an optional tie section.
+
 ## Checks
 
 ```bash

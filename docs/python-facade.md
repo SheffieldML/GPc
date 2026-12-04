@@ -2,8 +2,9 @@
 
 Maintainer decisions for the NumPy-facing wrapper. Install and API recipes live in [`python/README.md`](../python/README.md); this page records why the surface looks the way it does.
 
-**Design**: [CIP-001D](../cip/cip001D.md) · [CIP-002F](../cip/cip002F.md) · [CIP-0020](../cip/cip0020.md) · [CIP-002C](../cip/cip002C.md) · [CIP-0033](../cip/cip0033.md) · [CIP-0034](../cip/cip0034.md)  
-**Requirements**: [REQ-000E](../requirements/req000E_gpy-facing-python-facade.md) · [REQ-0017](../requirements/req0017_python-facade-help-docstrings.md) · [REQ-0019](../requirements/req0019_nonconjugate-inference-ep-laplace.md)
+**Design**: [CIP-001D](../cip/cip001D.md) · [CIP-002F](../cip/cip002F.md) · [CIP-0020](../cip/cip0020.md) · [CIP-002C](../cip/cip002C.md) · [CIP-0033](../cip/cip0033.md) · [CIP-0034](../cip/cip0034.md) · [CIP-0036](../cip/cip0036.md) · [CIP-0038](../cip/cip0038.md) · [CIP-003A](../cip/cip003A.md) · [CIP-002A](../cip/cip002A.md) · [CIP-004C](../cip/cip004C.md)–[CIP-0052](../cip/cip0052.md)  
+**Requirements**: [REQ-000E](../requirements/req000E_gpy-facing-python-facade.md) · [REQ-0017](../requirements/req0017_python-facade-help-docstrings.md) · [REQ-0019](../requirements/req0019_nonconjugate-inference-ep-laplace.md) · [REQ-001B](../requirements/req001B_gpy-aligned-likelihood-zoo.md)  
+**Compression**: [compression-checklist-000A-0052.md](./compression-checklist-000A-0052.md)
 
 ## Role
 
@@ -18,7 +19,16 @@ Maintainer decisions for the NumPy-facing wrapper. Install and API recipes live 
 5. **Same modelling subset as native tutorials** first (FTC, sparse DTCVAR, MLP/arccos, GPy-form `kern` / compound `+`). Loud errors on shape/path mistakes.
 6. **Build:** day-to-day editable via `python/Makefile` against root `libgp`; wheels via scikit-build-core + thin CMake ([CIP-0020](../cip/cip0020.md) / [CIP-002C](../cip/cip002C.md)). Make remains the blessed native/CI path.
 
-Deferred from 001D close: richer CIP-001E optimiser/model display landed with [CIP-001E](../cip/cip001E.md). Broader GPy-tutorial notebooks still out of subset (coreg, IVM sparse classification, GPLVM/MRD, SVGP, SVI BGPLVM) — see [`python/docs/subset_checklist.md`](../python/docs/subset_checklist.md).
+Deferred from 001D close: richer CIP-001E optimiser/model display landed with [CIP-001E](../cip/cip001E.md). Remaining notebook / sparse-EP gaps stay in [`python/docs/subset_checklist.md`](../python/docs/subset_checklist.md).
+
+## Models and naming
+
+- **Collapsed sparse:** `SparseGPRegression` / CIP-004C alias `SVGP` (DTCVAR). Distinct from uncollapsed Hensman SVGP.
+- **Uncollapsed SVGP:** `gpc.models.CSvgp` — thin CIP-001D hook over `CSvgp` (string kernel, `beta`, Adam + `natgrad_gamma`). Not GPy `core.SVGP` API identity ([tutorials/svgp.md](./tutorials/svgp.md)).
+- **Deep GP:** `gpc.models.DeepGP` ([CIP-0035](../cip/cip0035.md) / [CIP-0041](../cip/cip0041.md)); see [deepgp.md](./deepgp.md).
+- **Aliases / restarts:** CIP-004C (`optimize_restarts`); warped / TP: CIP-0052; mixed noise: CIP-004F.
+- **Priors / bounds / ties:** CIP-004D (`constrain_bounded`, expanded `gpc.priors`); CIP-0050 path-based `tie` / `untie` / `ties` at the `COptimisable` boundary (not `paramz` `tie_to`).
+- **Kern catalogue:** CIP-0038 + CIP-004A (GPy 1.16rc remainder); ReLU CIP-0043; SIM/LFM CIP-0048; mean functions [mean-functions.md](./mean-functions.md).
 
 ## Classification ([CIP-0033](../cip/cip0033.md) / [CIP-0034](../cip/cip0034.md) / [CIP-0036](../cip/cip0036.md))
 
@@ -27,6 +37,12 @@ Deferred from 001D close: richer CIP-001E optimiser/model display landed with [C
 - Teaching: [`python/examples/basic_classification.ipynb`](../python/examples/basic_classification.ipynb); capability matrix in [CIP-0036](../cip/cip0036.md) / [gpy_side_by_side](../python/docs/gpy_side_by_side.md).
 - C++: `CGp::setEpInference` / `setLaplaceInference` / `laplaceLatentMeanVar`; tutorial [cgp_ep_classification](./tutorials/cgp_ep_classification.md). Large-\(N\) active-set remains IVM ([ivm_unitsquare](./tutorials/ivm_unitsquare.md)).
 - Likelihood site caches are not façade-visible; ADF state lives in inference workspaces ([CIP-0034](../cip/cip0034.md)).
+
+## Likelihood zoo ([CIP-003A](../cip/cip003A.md) / [CIP-003E](../cip/cip003E.md) / [CIP-004E](../cip/cip004E.md))
+
+- Scalar families in `gpc.likelihoods` / `CNoise` (Student-t, Poisson, Binomial, Exponential, Gamma, skews, …) with Laplace on dense `GPRegression` and GH VE on SVGP / DeepGP where supported.
+- Multi-class: robust-max and softmax for SVGP / DeepGP ([CIP-003E](../cip/cip003E.md)); CVI natgrad unsupported for robust-max.
+- Links / remaining GPy likelihood surfaces: CIP-004E. Tutorial: [tutorials/likelihood_zoo.md](./tutorials/likelihood_zoo.md).
 
 ## Help and docstrings ([CIP-002F](../cip/cip002F.md))
 

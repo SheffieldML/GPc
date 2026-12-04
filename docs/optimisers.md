@@ -33,6 +33,14 @@ Making SCG treat `-#` as function evaluations is easy mechanically (`funcEval` +
 
 If a hard **function-evaluation** cap is needed for SCG later, expose it explicitly (e.g. enable `setFuncEvalTerminate(true)` / `setMaxFuncEvals`) rather than overloading `-#`.
 
+## Stochastic Adam and SVGP ([CIP-002A](../cip/cip002A.md))
+
+Minibatch Adam (`CAdam`) maximises `CStochasticOptimisable` objectives. `CSvgp` interleaves CVI natural-gradient steps on whitened \(q(\mathbf u)\) (`setNatGradGamma`) with Adam on kernel / \(Z\) / \(\beta\). Same seed ⇒ identical trajectory. CLI: `./svgp`; tutorial: [tutorials/svgp.md](./tutorials/svgp.md).
+
+## HMC ([CIP-003B](../cip/cip003B.md))
+
+`CHmc` samples posteriors over any `COptimisable` free parameters (priors and transforms included). It reuses objective / gradient; tie groups ([CIP-0050](../cip/cip0050.md)) contribute one sampled coordinate each. Requirement: [REQ-001C](../requirements/req001C_posterior-samples-of-gp-hyperparameters.md).
+
 ## Progress observers (CIP-001E)
 
 Optimiser drivers emit typed `OptimiserEvent` values at **outer-iteration** and terminal boundaries via `notifyOptimiserEvent`. Callers can register `addOptimiserObserver(...)`.

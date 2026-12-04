@@ -1,0 +1,100 @@
+# CIP-0021 Phase 1: parallel non-blocking CMake Compile smoke + CTest.
+# Soft gate (continue-on-error) until soak exit criteria in cip/cip0021.md.
+# CIP-002E: same governance paths-ignore as tier-1 Compile / Reference.
+name: CMake CI (soft)
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - 'cip/**'
+      - 'backlog/**'
+      - 'tenets/**'
+      - 'coe/**'
+      - 'requirements/**'
+      - '*.md'
+      - '**/*.md'
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - 'cip/**'
+      - 'backlog/**'
+      - 'tenets/**'
+      - 'coe/**'
+      - 'requirements/**'
+      - '*.md'
+      - '**/*.md'
+  workflow_dispatch:
+
+jobs:
+  cmake-ubuntu-macos:
+    name: CMake ${{ matrix.os }} (soft)
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install toolchain (Ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          chmod +x scripts/ci_apt_install.sh
+          ./scripts/ci_apt_install.sh \
+            g++ \
+            gfortran \
+            libopenblas-dev \
+            libmatio-dev \
+            cmake \
+            ninja-build
+
+      - name: Install toolchain (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew update
+          brew install gcc openblas libmatio cmake ninja
+
+      - name: Configure CMake
+        run: |
+          set -euo pipefail
+          EXTRA=()
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            # Match make.osx / PreferHomebrewGcc: newest Homebrew g++/gfortran.
+            GCC_PREFIX="$(brew --prefix gcc)"
+            export CXX="$(/bin/ls "${GCC_PREFIX}/bin"/g++-[0-9]* | sort -V | tail -1)"
+            export FC="$(/bin/ls "${GCC_PREFIX}/bin"/gfortran-[0-9]* | sort -V | tail -1)"
+            EXTRA+=(-DCMAKE_PREFIX_PATH="$(brew --prefix openblas);$(brew --prefix libmatio)")
+            EXTRA+=(-DCMAKE_CXX_COMPILER="${CXX}" -DCMAKE_Fortran_COMPILER="${FC}")
+          fi
+          # RelWithDebInfo + GPC_CHECKS=2 mirrors makefile Reference (CHECKS=full).
+          cmake -G Ninja -B build \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DGPC_CHECKS=2 \
+            -DGPC_BUILD_TESTS=ON \
+            -DGPC_USE_MATIO=ON \
+            -DGPC_BUILD_PYTHON=OFF \
+            -DGPC_BUILD_GP_CLI=ON \
+            -DGPC_BUILD_EXTRA_CLIS=ON \
+            "${EXTRA[@]}"
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: CLI help smoke
+        run: |
+          set -euo pipefail
+          ./build/gp -h
+          ./build/ivm -h
+          ./build/gplvm -h
+          ./build/bgplvm -h
+          ./build/bgplvm learn -h
+          ./build/bgplvm gnuplot -h
+          ./build/ppa -h
+
+      - name: CTest (matio-enabled subset)
+        run: ctest --test-dir build --output-on-failure

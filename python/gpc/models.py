@@ -19,6 +19,7 @@ from ._gpc import GPRegression as _GPRegression
 from ._gpc import GpcError
 from ._gpc import MRD as _MRD
 from ._gpc import OptimiserEvent
+from ._gpc import CSvgp as _CSvgp
 from ._gpc import SparseGPRegression as _SparseGPRegression
 from .util import multioutput as mo
 
@@ -887,8 +888,56 @@ class DeepGP(_DeepGP):
         )
 
 
+class CSvgp(_CSvgp):
+    """Uncollapsed stochastic variational GP (CIP-002A ``CSvgp``).
+
+    Distinct from :class:`SVGP`, which is the CIP-004C GPy-name alias of
+    :class:`SparseGPRegression` (collapsed DTCVAR). Use this class for Adam +
+    CVI natural gradients on an explicit whitened ``q(u)``.
+    """
+
+    def __init__(
+        self,
+        X: np.ndarray,
+        Y: np.ndarray,
+        Z: np.ndarray,
+        kernel: Any = "rbf",
+        beta: float = 100.0,
+        inducing: str = "points",
+        verbosity: int = 0,
+        name: str = "CSvgp",
+        **kwargs: Any,
+    ) -> None:
+        if kwargs:
+            raise TypeError(f"CSvgp got unexpected keyword arguments: {sorted(kwargs)}")
+        self.name = str(name)
+        kern = kernel if isinstance(kernel, str) else "rbf"
+        if not isinstance(kernel, str):
+            raise TypeError("CSvgp Phase 5 façade takes kernel as a string (rbf|rbfard|matern32|mlp)")
+        super().__init__(
+            np.asarray(X, dtype=float),
+            np.asarray(Y, dtype=float),
+            np.asarray(Z, dtype=float),
+            float(beta),
+            kern,
+            inducing,
+            int(verbosity),
+        )
+
+    def __str__(self) -> str:  # noqa: D105
+        return (
+            f"Name : {self.name}\n"
+            f"ELBO : {self.elbo():.6g}\n"
+            f"N={self.n} M={self.num_inducing} q={self.input_dim} d={self.output_dim} "
+            f"beta={self.beta:.6g} kernel={self.kernel_type}"
+        )
+
+
 class SVGP(SparseGPRegression):
-    """GPy-aligned ``SVGP`` alias backed by GPc's sparse variational core (CIP-004C)."""
+    """GPy-aligned ``SVGP`` alias backed by GPc's sparse variational core (CIP-004C).
+
+    For the uncollapsed Hensman-style model see :class:`CSvgp` (CIP-002A).
+    """
 
     def __init__(
         self,
@@ -1639,6 +1688,7 @@ __all__ = [
     "BayesianGPLVMMiniBatch",
     "MRD",
     "DeepGP",
+    "CSvgp",
     "SVGP",
     "SparseGPClassification",
     "SparseGPClassificationUncertainInput",

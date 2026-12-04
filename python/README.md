@@ -68,7 +68,7 @@ GitHub Actions workflow [`.github/workflows/wheels.yml`](../.github/workflows/wh
 
 Windows wheels are Phase D (after CIP-002B).
 
-**Threading:** for wheel installs set `OPENBLAS_NUM_THREADS=1` (and avoid nesting with OpenMP; see [CIP-001F](../cip/cip001F.md) / [docs/build-and-ci.md](../docs/build-and-ci.md)) unless you have measured otherwise. CI wheel tests set this already.
+**Threading / concurrency:** one `gpc` model is **not free-threaded** — do not call `optimize` / `predict` on the same instance from multiple threads. The GIL stays held across `optimize`. Independent models with separate kernels may run on different threads; `ndlutil` RNG is per-thread ([CIP-001F](../cip/cip001F.md) / [REQ-0010](../requirements/req0010_documented-concurrency-contract.md)). For wheel installs set `OPENBLAS_NUM_THREADS=1` or `gpc.set_num_threads(1)` (and avoid nesting with OpenMP; see [docs/build-and-ci.md](../docs/build-and-ci.md) / [docs/numerics.md](../docs/numerics.md)) unless you have measured otherwise. CI wheel tests set this already.
 
 ### Publishing (maintainers)
 

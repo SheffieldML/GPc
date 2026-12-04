@@ -1,12 +1,16 @@
 #include "ndlutil.h"
 #include "CMatrix.h"
+#include <atomic>
 #include <iostream>
+#include <thread>
+#include <vector>
 
 int testFunctions();
 int testFunction(string funcName);
 int testGaussOverDiffCumGaussian();
 int testLnDiffCumGaussian();
 int testConsts();
+int testThreadLocalRng();
 
 int main()
 {
@@ -15,8 +19,62 @@ int main()
   int fail = 0;
   fail+= testFunctions();
   fail+= testConsts();
+  fail+= testThreadLocalRng();
   cout << "Total failures: " << fail << endl;
   return fail > 0 ? 1 : 0;
+}
+
+// CIP-001F / REQ-0010: per-thread Mersenne + Box-Muller.
+int testThreadLocalRng()
+{
+  int fail = 0;
+  ndlutil::init_genrand(42UL);
+  (void)ndlutil::randn();  // leave a Box-Muller spare
+  ndlutil::init_genrand(42UL);
+  const double a0 = ndlutil::randn();
+  const double a1 = ndlutil::randn();
+  const double a2 = ndlutil::rand();
+  ndlutil::init_genrand(42UL);
+  if(ndlutil::randn() != a0 || ndlutil::randn() != a1 || ndlutil::rand() != a2)
+  {
+    cout << "FAILURE: same-thread reseed must reproduce randn/rand after resetRandn." << endl;
+    fail++;
+  }
+  else
+    cout << "same-thread RNG reseed passes." << endl;
+
+  atomic<int> ok{1};
+  vector<double> first(2, 0.0);
+  vector<thread> workers;
+  for(int t = 0; t < 2; t++)
+  {
+    workers.emplace_back([t, &first, &ok]() {
+      ndlutil::init_genrand(100UL + static_cast<unsigned long>(t));
+      first[t] = ndlutil::randn();
+      for(int i = 0; i < 64; i++)
+      {
+        (void)ndlutil::randn();
+        (void)ndlutil::rand();
+      }
+      if(!(first[t] == first[t]))  // NaN check
+        ok.store(0);
+    });
+  }
+  for(auto& th : workers)
+    th.join();
+  if(!ok.load())
+  {
+    cout << "FAILURE: two-thread RNG drew non-finite values." << endl;
+    fail++;
+  }
+  else if(first[0] == first[1])
+  {
+    cout << "FAILURE: independent thread seeds should not share the first randn." << endl;
+    fail++;
+  }
+  else
+    cout << "two-thread RNG isolation smoke passes." << endl;
+  return fail;
 }
 
 int testConsts()

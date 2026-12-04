@@ -10,6 +10,10 @@ Maintainer decisions for the NumPy-facing wrapper. Install and API recipes live 
 
 `gpc` is an ease-of-use boundary for GPy users: NumPy in/out, familiar constructors (`GPRegression`, `gpc.kern.*`), path get/set, `optimize` / `predict`. SCG, kernels, and sparse algebra stay in C++. It is **not** a paramz clone and does not claim GPy API identity. Native CLI/demos remain the primary share format for tutorial parity ([CIP-0015](../cip/cip0015.md)); file interchange is [CIP-0016](../cip/cip0016.md) (orthogonal).
 
+## Concurrency ([CIP-001F](../cip/cip001F.md) / [REQ-0010](../requirements/req0010_documented-concurrency-contract.md))
+
+One wrapped model is **not free-threaded**. Do not share a live model across threads. The GIL stays held for the duration of `optimize` (and other C++ entry points) unless a later CIP proves release is safe under the C++ contract. Independent model instances with separate kernels are fine on different threads once BLAS nesting is pinned (`OPENBLAS_NUM_THREADS=1` / `gpc.set_num_threads(1)`). Full contract: [numerics.md](./numerics.md).
+
 ## Locked decisions ([CIP-001D](../cip/cip001D.md))
 
 1. **pybind11** extension `_gpc` plus thin pure-Python `gpc` package.

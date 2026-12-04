@@ -169,9 +169,13 @@ namespace ndlutil {
   {
     return genrand_real3();
   }
-  // Box-Muller spare value. File scope so that resetRandn() can discard it.
-  static bool randnStored = false;
-  static double randnStoreVal;
+
+  // CIP-001F / REQ-0010: per-thread RNG state (Mersenne + Box-Muller spare).
+  thread_local unsigned long mt[N];
+  thread_local int mti = static_cast<int>(N) + 1;
+  thread_local bool randnStored = false;
+  thread_local double randnStoreVal = 0.0;
+
   void resetRandn()
   {
     randnStored = false;

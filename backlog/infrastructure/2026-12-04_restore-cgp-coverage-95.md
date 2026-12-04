@@ -1,0 +1,45 @@
+---
+id: "2026-12-04_restore-cgp-coverage-95"
+title: "Restore CIP-0011 CGp.cpp ≥ 95% Coverage hard gate"
+status: "Proposed"
+priority: "High"
+created: "2026-12-04"
+last_updated: "2026-12-04"
+category: "infrastructure"
+related_cips: ["0011", "0039"]
+owner: "Neil Lawrence"
+dependencies: []
+tags:
+- backlog
+- coverage
+- ci
+- cgp
+---
+
+# Task: Restore CIP-0011 `CGp.cpp` ≥ 95% Coverage hard gate
+
+## Description
+
+[CIP-0039](../../cip/cip0039.md) re-enabled path-triggered Coverage on PRs and fixed a CIP-0045 gcov vanish flake that had been failing Coverage on `main` before the CIP-0011 rate step. With that unblocked, measured `CGp.cpp` line rate is **~87%** (2864 / 3279), below the CIP-0011 **95%** bar. Coverage’s Enforce step is temporarily `continue-on-error` so Codecov still uploads and CIP-0039 can land; this task restores the hard gate.
+
+## Acceptance Criteria
+
+- [ ] `CGP_COVERAGE_THRESHOLD=95 ./scripts/check_cgp_coverage.sh coverage.info` passes on Ubuntu Coverage build
+- [ ] `.github/workflows/coverage.yml` Enforce step removes `continue-on-error`
+- [ ] `docs/build-and-ci.md` Coverage row again states a hard ≥ 95% gate
+- [ ] Miss list / CIP-0011 Appendix A refreshed for remaining intentional misses
+
+## Implementation Notes
+
+- Do not lower the CIP-0011 threshold permanently; add focused `testCGp` / matio drivers (or trim unreachable stubs) until LF/LH clear 95%.
+- Reproduce with `make USE_MATIO=1 COVERAGE=1 CHECKS=full matio-tests …` then lcov + `check_cgp_coverage.sh` as in `docs/build-and-ci.md`.
+
+## Related
+
+- CIP: 0011, 0039
+- Workflow: `.github/workflows/coverage.yml`
+
+## Progress Updates
+
+### 2026-12-04
+Task created after CIP-0039 delivery exposed ~87% on Actions.

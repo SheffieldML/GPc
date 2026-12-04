@@ -91,21 +91,21 @@ Full MATLAB/`mex` is not assumed in CI. Numeric `.mat` fixtures under `matfiles/
 
 ## GitHub Actions
 
-[CIP-002E](../cip/cip002E.md) tiers when workflows run. Hard merge gates stay Compile + Reference; Wheels stay path-triggered. [CIP-0039](../cip/cip0039.md) (**Accepted**) restores path-triggered Coverage on PRs and moves Ubuntu `testSparsePpa` / `testSvgp` under `CHECKS=full` onto Reference (delivery PR).
+[CIP-002E](../cip/cip002E.md) tiers when workflows run (Coverage row amended by [CIP-0039](../cip/cip0039.md)). Hard merge gates stay Compile + Reference; Wheels stay path-triggered.
 
 | Tier | Workflows | When |
 | --- | --- | --- |
 | **1 — Hard** | Compile; Reference tests | Every PR / push to `main`, with `paths-ignore` for pure governance (`docs/**`, `cip/**`, `backlog/**`, …) |
-| **2 — Path** | Numerical stability; Bench timing; Wheels | Source / packaging globs + `workflow_dispatch` |
-| **3 — Main / dispatch** | Coverage | `push` to `main` + `workflow_dispatch` (`CGp.cpp` ≥ 95% line gate) |
+| **2 — Path** | Numerical stability; Bench timing; Coverage; Wheels | Source / packaging / coverage globs + `workflow_dispatch`; Coverage also always on `push` to `main` |
+| **3 — Main / dispatch** | *(Coverage shared with tier 2)* | Unrestricted `push` to `main` soak + `workflow_dispatch` |
 | **4 — Release / dispatch** | Publish wheels | Unchanged |
 
 | Workflow | Role |
 | --- | --- |
 | **Compile** | Ubuntu + macOS hard gate (make): build `gp` / `ivm` / `gplvm` / `bgplvm` / `ppa`, help smoke. Soft: Windows MSVC CMake ([CIP-002B](../cip/cip002B.md)) |
-| **Reference tests** | Ubuntu + macOS hard gate: matio suite (`CHECKS=full`) |
+| **Reference tests** | Ubuntu + macOS hard gate: matio suite (`CHECKS=full`); Ubuntu also runs `testSparsePpa` / `testSvgp` ([CIP-0039](../cip/cip0039.md)) |
 | **CMake CI** | Soft ([CIP-0021](../cip/cip0021.md) Phase 1): Ubuntu + macOS CMake RelWithDebInfo/`GPC_CHECKS=2`, CLI smoke + CTest subset (`continue-on-error`) |
-| **Coverage** | Ubuntu only (tier 3): `COVERAGE=1`, lcov, Codecov upload, **`CGp.cpp` ≥ 95% line gate** |
+| **Coverage** | Ubuntu only (tier 2 path + main/dispatch): `COVERAGE=1`, lcov, Codecov upload, **`CGp.cpp` ≥ 95% line gate** ([CIP-0039](../cip/cip0039.md)) |
 | **Wheels** | Soft (tier 2): cibuildwheel manylinux + macos-15; auditwheel/delocate; pytest + native-dep check ([CIP-002C](../cip/cip002C.md)) |
 | **Publish wheels** | Tier 4: build wheels; optional TestPyPI or PyPI (OIDC Trusted Publisher); Release attaches `.whl` assets |
 | **Bench timing** | Soft (tier 2): `RELEASE=1` fixed cases; artifact + warn-only self-baseline vs main ([CIP-002D](../cip/cip002D.md) QW8) |

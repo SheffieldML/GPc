@@ -6,7 +6,7 @@ last_updated: "2026-12-04"
 status: "Closed"
 compressed: true
 related_requirements: ["0002", "0001", "000E"]
-related_cips: ["0019", "001A", "002C", "002D", "002B"]
+related_cips: ["0019", "001A", "002C", "002D", "002B", "0039"]
 tags:
 - cip
 - ci
@@ -18,6 +18,8 @@ title: "Tier CI triggers — hard gates every PR; numerics/wheels path or specia
 ---
 
 # CIP-002E: Tier CI triggers — hard gates every PR; numerics/wheels path or special
+
+> **Amended by [CIP-0039](./cip0039.md)** (2026-12-04): Coverage moves to path-triggered PRs + main/dispatch; Ubuntu Reference gains `CHECKS=full` `testSparsePpa` / `testSvgp`. This Closed CIP stays the historical tier framework.
 
 > CIPs describe HOW to achieve requirements (WHAT). This CIP only changes **when** existing workflows run. It does not change test content, soft→hard soak criteria for [CIP-002C](./cip002C.md) wheels, or [CIP-0021](./cip0021.md) CMake cutover.
 

@@ -57,4 +57,4 @@ CIP-0008–000B landed after the CIP-0001–0007 stabilization pass:
 3. [CIP-000A](../cip/cip000A.md) — `unique_ptr` for compound/tensor kernel components — **Closed**
 4. [CIP-000B](../cip/cip000B.md) — dead paths and contradicting comments — **Closed** (policy above)
 
-Open CI follow-ons: [CIP-0021](../cip/cip0021.md) (In Progress — Phase 1 soak), [CIP-0039](../cip/cip0039.md) (Accepted — PR Coverage + Ubuntu `CHECKS=full` gates). Concurrency L2/L3 closed in [CIP-001F](../cip/cip001F.md).
+Open CI follow-ons: [CIP-0021](../cip/cip0021.md) (In Progress — Phase 1 soak), [CIP-0039](../cip/cip0039.md) (In Progress — PR Coverage + Ubuntu `CHECKS=full` gates). Concurrency L2/L3 closed in [CIP-001F](../cip/cip001F.md).

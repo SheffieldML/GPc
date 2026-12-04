@@ -145,9 +145,8 @@ namespace ndlutil {
   const unsigned long LOWER_MASK=0x7fffffffUL; /* least significant r bits */
   const unsigned long N=624;
   const unsigned long M=397;
-    
-  static unsigned long mt[N]; /* the array for the state vector  */
-  static int mti=N+1; /* mti==N+1 means mt[N] is not initialized */
+
+  // Mersenne / Box-Muller state is thread_local in ndlutil.cpp (CIP-001F / REQ-0010).
   void init_genrand(unsigned long s);
   void init_by_array(unsigned long init_key[], int key_length);
   unsigned long genrand_int32(void);

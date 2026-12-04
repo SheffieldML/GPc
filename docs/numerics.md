@@ -59,9 +59,18 @@ Optimiser budgets (`-#` / L-BFGS vs SCG vs GPy): see [optimisers.md](./optimiser
 
 - Mutators call `invalidateCache()` (or a specific `set*UpToDate(false)`).
 - Evaluators call `ensureMUpToDate` / `ensureKUpToDate` / `ensureADUpToDate` / `ensureAlphaUpToDate` before reading cached factors.
-- One model instance is single-threaded; do not share a live `CGp` / `CGplvm` across threads.
 
-Intra-evaluation parallelism (GEMM distances via multi-threaded BLAS; optional OpenMP over disjoint workspace rows) is [CIP-0025](../cip/cip0025.md) / [REQ-0013](../requirements/req0013_intra-eval-kernel-parallelism.md) — L4 relative to the L2/L3 contract in [CIP-001F](../cip/cip001F.md). See [docs/build-and-ci.md](./build-and-ci.md) for `GPC_OPENMP` and BLAS nesting. Same-instance concurrent APIs remain out of scope.
+## Concurrency contract ([CIP-001F](../cip/cip001F.md) / [REQ-0010](../requirements/req0010_documented-concurrency-contract.md))
+
+Process-level rules (L2/L3). Same-instance concurrent likelihood/gradient and mutexed model APIs are out of scope (L5 rejected).
+
+1. **One live model graph, one thread.** Do not call likelihood, gradient, predict, or mutate params/data on the same `CGp` / `CGplvm` / `CSvgp` / `CDeepGp` (or a kernel that holds mutable evaluation scratch shared by that model) from multiple threads.
+2. **Independent instances.** Separate models with **separate** kernel and noise objects may run on different threads under the RNG and BLAS rules below. Do not share a `CKern*` that owns mutable workspaces across models used concurrently.
+3. **RNG.** `ndlutil` Mersenne Twister and Box-Muller spare are `thread_local`. `init_genrand` seeds the calling thread and resets that thread’s Box-Muller spare (`resetRandn`). Concurrent `rand` / `randn` / `randperm*` across threads is safe; streams are independent, not a shared counter. Gate: `testNdlutil` two-thread smoke.
+4. **BLAS nesting.** If the application already uses multiple threads, set the BLAS to one thread (`OPENBLAS_NUM_THREADS=1`, `gpc.set_num_threads(1)`, or vendor equivalent). See [build-and-ci.md](./build-and-ci.md). Do not nest OpenBLAS under app threads without measurement.
+5. **Python (`gpc`).** One wrapped model is not free-threaded. The GIL stays held across `optimize` unless a later CIP proves release is safe. See [python-facade.md](./python-facade.md) and [`python/README.md`](../python/README.md).
+
+Intra-evaluation parallelism (GEMM distances via multi-threaded BLAS; optional OpenMP over disjoint workspace rows) is [CIP-0025](../cip/cip0025.md) / [REQ-0013](../requirements/req0013_intra-eval-kernel-parallelism.md) — L4 relative to this contract.
 
 ## Spherical PITC ([CIP-000F](../cip/cip000F.md))
 

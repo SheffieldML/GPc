@@ -4011,8 +4011,10 @@ int testCip0045OddWindows()
         const double fdT = (Lp - Lm) / (2.0 * h);
         if(plainDiag)
         {
+          // Tied path accumulates more cancellation than untied/dW; under COVERAGE=1
+          // (gcov) residuals reach ~1e-9 on Ubuntu. Keep well below the 1e-6 FD bar.
           cout << "  " << tag << " G=" << gtag << " |dL/ds| tied (should vanish) = " << fabs(gTiedAna) << endl;
-          fail += failTrue(fabs(gTiedAna) < 1e-10, "plain diagonal dK_uu/ds (tied) vanishes (K_mm identically 1)");
+          fail += failTrue(fabs(gTiedAna) < 1e-8, "plain diagonal dK_uu/ds (tied) vanishes (K_mm identically 1)");
         }
         else
         {

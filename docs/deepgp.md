@@ -1,6 +1,6 @@
 # Deep Gaussian processes: model, training step, and cost
 
-Reference for `CDeepGp` and the machinery under it. For command-line use see the [tutorial](tutorials/deepgp.md); for the design history see [CIP-0035](../cip/cip0035.md) (model), [CIP-003F](../cip/cip003F.md) (training speed) and [CIP-0041](../cip/cip0041.md) (per-layer façade, proposed). Requirement: [REQ-001A](../requirements/req001A_deep-gaussian-processes.md).
+Reference for `CDeepGp` and the machinery under it. For command-line use see the [tutorial](tutorials/deepgp.md); for the design history see [CIP-0035](../cip/cip0035.md) (model), [CIP-003F](../cip/cip003F.md) (training speed), [CIP-0041](../cip/cip0041.md) (per-layer façade), [CIP-003C](../cip/cip003C.md) / [CIP-003D](../cip/cip003D.md) / [CIP-0040](../cip/cip0040.md) / [CIP-0049](../cip/cip0049.md). Requirement: [REQ-001A](../requirements/req001A_deep-gaussian-processes.md). Compression: [compression-checklist-000A-0052.md](./compression-checklist-000A-0052.md).
 
 ## Model
 
@@ -88,5 +88,8 @@ Changes to a kernel, inducing family or the SVGP core owe an equivalence test an
 ## Limits
 
 - Hidden-layer kernels must be one of the supported `CKern` types with an `inducingGradX` override to reach the speeds above; others work through the slower default.
-- Mean maps \(P_\ell\) are fixed at construction.
-- Convolutional kernels (CIP-0040) and a per-layer Python façade (CIP-0041) are proposed, not implemented.
+- Mean maps \(P_\ell\) are fixed at construction (parametric `CMean` on deep stacks is a skip / identity path — [mean-functions.md](./mean-functions.md)).
+- First-layer convolutional kernels and inducing patches landed in [CIP-0040](../cip/cip0040.md); deep convolutional layers remain deferred.
+- Per-layer kernel / inducing strings and optional MLP scale init landed in [CIP-0041](../cip/cip0041.md).
+- Hermite ridges: `inducing='hermite'` ([CIP-003D](../cip/cip003D.md)). Weight-space split/merge under SVI: [CIP-0049](../cip/cip0049.md) (default off).
+- Multi-class final layers: robust-max / softmax ([CIP-003E](../cip/cip003E.md)); CVI natgrad is unsupported for robust-max.

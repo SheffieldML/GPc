@@ -2,8 +2,8 @@
 
 One design, two engines: a JAX-based GPy2 for GPU and research work, with GPc as the verified CPU reference and embeddable engine.
 
-**Status:** living note (compressed 2026-11-21 for CIP-0027 / 0033 / 0034). CIPs that change model structure, likelihoods, data handling, randomness or serialisation should cite this note and say how they conform or why they deviate.
-**Relates to:** [CIP-0027](../cip/cip0027.md) (noise in the likelihood) · [CIP-0033](../cip/cip0033.md) / [CIP-0034](../cip/cip0034.md) / [REQ-0019](../requirements/req0019_nonconjugate-inference-ep-laplace.md) (likelihood/inference split; EP/Laplace; site strip) · [CIP-002D](../cip/cip002D.md) Part B and [REQ-0016](../requirements/req0016_gpu-training-decision.md) (GPU route) · [CIP-002A](../cip/cip002A.md) (SVGP) · [CIP-0014](../cip/cip0014.md) (parameter paths) · [CIP-0009](../cip/cip0009.md) (caches) · [CIP-0030](../cip/cip0030.md) (uncollapsed Bayesian GP-LVM).
+**Status:** living note (compressed 2026-11-21 for CIP-0027 / 0033 / 0034; refreshed 2026-12-04 with [compression-checklist-000A-0052.md](./compression-checklist-000A-0052.md)). CIPs that change model structure, likelihoods, data handling, randomness or serialisation should cite this note and say how they conform or why they deviate.
+**Relates to:** [CIP-0027](../cip/cip0027.md) (noise in the likelihood) · [CIP-0033](../cip/cip0033.md) / [CIP-0034](../cip/cip0034.md) / [REQ-0019](../requirements/req0019_nonconjugate-inference-ep-laplace.md) (likelihood/inference split; EP/Laplace; site strip) · [CIP-002D](../cip/cip002D.md) Part B and [REQ-0016](../requirements/req0016_gpu-training-decision.md) (GPU route) · [CIP-002A](../cip/cip002A.md) (SVGP) · [CIP-0014](../cip/cip0014.md) / [CIP-0050](../cip/cip0050.md) (parameter paths / tying) · [CIP-0009](../cip/cip0009.md) (caches) · [CIP-0030](../cip/cip0030.md) (uncollapsed Bayesian GP-LVM) · [CIP-003A](../cip/cip003A.md) / [CIP-003E](../cip/cip003E.md) (likelihood zoo / multi-class).
 
 ## Why this note exists
 
@@ -45,16 +45,17 @@ The parameters of every part form **one parameter tree** with constraint transfo
 
 ## GPc today → change
 
-| Area | After CIP-0027 / 0033 / 0034 | Still open |
+| Area | After CIP-0027 / 0033 / 0034 / 003A / 002A / 0030 | Still open |
 |---|---|---|
 | Data | `CNoise::py` is a **non-owning** pointer; models own \(Y\). Scaled targets `CGp::m` etc. remain model-side | Fully unify on a single Dataset object / drop residual Y copies across GPLVM paths |
-| Likelihood | Gaussian observation noise on `likelihood.variance` ([CIP-0027](../cip/cip0027.md)); Bernoulli–probit `ep_moments` / Laplace Hessian oracles ([CIP-0033](../cip/cip0033.md)); site matrices **not** likelihood parameters | Broader likelihood zoo; remove pointer field `py` entirely from the type if desired |
-| Sites | ADF `mu`/`varSigma` live in `CNoiseSiteWorkspace` — owned fallback or attached by IVM / PPA / SparsePpa ([CIP-0034](../cip/cip0034.md)) | — |
+| Likelihood | Gaussian `likelihood.variance`; Bernoulli–probit EP/Laplace; zoo families ([CIP-003A](../cip/cip003A.md)); multi-class robust-max/softmax ([CIP-003E](../cip/cip003E.md)); sites **not** likelihood parameters | Remove pointer field `py` entirely if desired; sparse EP |
+| Sites | ADF `mu`/`varSigma` in `CNoiseSiteWorkspace` ([CIP-0034](../cip/cip0034.md)) | — |
 | Noise parameter | FTC Gaussian: `likelihood.variance`; sparse \(\beta\) derived. PPA augmentation \(\beta\) stays | — |
-| Classification | Dense FTC EP / Laplace on `CGp`; `gpc.GPClassification` | Sparse EP / EPDTC deferred |
-| Objective / RNG | Cache protocol; SVGP still has internal RNG paths | Rule 6 purity / injectable \(\boldsymbol\epsilon\) everywhere |
+| Classification | Dense FTC EP / Laplace; `gpc.GPClassification` | Sparse EP / EPDTC deferred |
+| Variational | `CSvgp` / `CDeepGp` / SVI BGPLVM; Adam + CVI natgrad | Rule 6 injectable \(\boldsymbol\epsilon\) everywhere; interchange for deep GP |
+| Objective / RNG | Cache protocol; seeded Adam on SVGP | Full purity tests across models |
 | Gradients | Hand-written adjoints kept | Cross-check fixtures vs GPy2 autodiff |
-| Serialisation | `CNoise` streams **parameters only** (not sites / Y) | Broader model file split (config + params vs data) |
+| Serialisation | `CNoise` streams **parameters only**; SVGP `.model` owns data+params | Broader config+params vs data split; CIP-0016 Phases C–E |
 
 ## What not to copy from GPy1
 
@@ -72,7 +73,9 @@ Kept from GPy1: noise belongs to the likelihood; GPy1 names survive as aliases.
 | **[CIP-0027](../cip/cip0027.md)** (**Closed**, compressed) | Likelihood-owned Gaussian noise; drop auto White/Bias for regression; IVM White softener exception documented. |
 | **[CIP-0033](../cip/cip0033.md)** / [REQ-0019](../requirements/req0019_nonconjugate-inference-ep-laplace.md) (**Closed** / **Validated**) | `ep_moments`; FTC EP + Laplace on `CGp`; `gpc.GPClassification`. |
 | **[CIP-0034](../cip/cip0034.md)** (**Closed**, compressed) | Site caches in `CNoiseSiteWorkspace`; IVM/PPA attach; closes 0027’s deferred strip. |
-| **CIP-0030** | Rule 6: seed per step and injectable \(\boldsymbol\epsilon\) for the sampled Bayesian GP-LVM bound. |
+| **[CIP-0030](../cip/cip0030.md)** (**Closed**) | Rule 6: seed per step and injectable \(\boldsymbol\epsilon\) for the sampled Bayesian GP-LVM bound. |
+| **[CIP-002A](../cip/cip002A.md)** / **[CIP-0035](../cip/cip0035.md)** (**Closed**) | Explicit whitened \(q(\mathbf u)\); deep stacks; Adam + CVI. |
+| **[CIP-003A](../cip/cip003A.md)** / **[CIP-003E](../cip/cip003E.md)** (**Closed**) | Likelihood zoo and multi-class block oracles. |
 | **CIP-002D Part B / REQ-0016** | Option B is GPy2. Rules 5 and 8 (purity tests, shared fixtures) are the contract between the two engines. |
 
 ## Reviewer checklist

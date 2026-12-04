@@ -2,9 +2,9 @@
 author: "Neil Lawrence"
 created: "2026-11-18"
 id: "001B"
-last_updated: "2026-11-21"
+last_updated: "2026-12-04"
 status: "Closed"
-compressed: false
+compressed: true
 related_requirements: ["0002"]
 related_cips: ["0012", "000E", "0013", "0019", "001A"]
 tags:

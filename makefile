@@ -239,7 +239,10 @@ tests: testDist testGp testIvm testKern testMatrix testMltools testNdlutil testN
 # testCholAdjoint is CIP-0012 (no .mat); must run under coverage so CCholAdjoint.cpp is hit.
 # testClctrl is CIP-0022 (CSV/SVML data I/O; no .mat).
 # testNoiseBatched / testNoiseInLikelihood / testCip0027Perf / testIvmSoftener are CIP-0027 (no .mat).
-matio-tests: testDist testKern testMatrix testMltools testIvm testNdlutil testNoise testNoiseBatched testNoiseInLikelihood testNoiseBlock testRobustMax testSoftmax testSkewNoise testLikelihoodZoo testLaplaceGrad testInlaHyperparameters testCip0027Perf testIvmSoftener testEp testEpBlock testTransform testGp testOptimisable testParamPaths testCGp testCholAdjoint testLQAdjoint testCoregionalize testSimKern testLfmKern testGpyPhase1Kern testGpyPhase2Kern testGpyPhase3Kern testGpyPhase4Kern testGpyPhase5Kern testGpyPhase6Kern testPsi testWnHankel testBayesGplvm testMrd testClctrl testDiagGradParams testInducingGradZ testRelu testConvKern testInducingPatches testConvWeightSpace testConvLocation testInducingHermite testNoisePrior testMean testMeanEp testSvgpMean testHmc testVariationalHmc testInterchange
+# CIP-0054: fold CIP-0039 / hub drivers into the shared matio gate (Coverage + Reference).
+# testSparsePpa (CIP-0026), testSvgp (CIP-002A), testPpa (CIP-0023), testSvgpBlock,
+# testSviBayesGplvm (CIP-0030), testDeepGp (CIP-0035).
+matio-tests: testDist testKern testMatrix testMltools testIvm testNdlutil testNoise testNoiseBatched testNoiseInLikelihood testNoiseBlock testRobustMax testSoftmax testSkewNoise testLikelihoodZoo testLaplaceGrad testInlaHyperparameters testCip0027Perf testIvmSoftener testEp testEpBlock testTransform testGp testOptimisable testParamPaths testCGp testCholAdjoint testLQAdjoint testCoregionalize testSimKern testLfmKern testGpyPhase1Kern testGpyPhase2Kern testGpyPhase3Kern testGpyPhase4Kern testGpyPhase5Kern testGpyPhase6Kern testPsi testWnHankel testBayesGplvm testMrd testClctrl testDiagGradParams testInducingGradZ testRelu testConvKern testInducingPatches testConvWeightSpace testConvLocation testInducingHermite testNoisePrior testMean testMeanEp testSvgpMean testHmc testVariationalHmc testInterchange testSparsePpa testSvgp testPpa testSvgpBlock testSviBayesGplvm testDeepGp
 
 # Run matio reference binaries (CIP-0004 coverage workflow uses this after a COVERAGE=1 build).
 run-matio-tests: matio-tests
@@ -299,18 +302,24 @@ run-matio-tests: matio-tests
 	./testWnHankel
 	./testBayesGplvm
 	./testMrd
+	./testSparsePpa
+	./testSvgp
+	./testPpa
+	./testSvgpBlock
+	./testSviBayesGplvm
+	./testDeepGp
 
 # CIP-0017: CLI smoke for ./bgplvm (also used under COVERAGE=1 for Codecov).
 run-bgplvm-smoke: bgplvm
 	chmod +x scripts/smoke_bgplvm.sh
 	./scripts/smoke_bgplvm.sh
 
-# CIP-0035: CLI smoke for ./deepgp.
+# CIP-0035: CLI smoke for ./deepgp (CIP-0054 Coverage parity).
 run-deepgp-smoke: deepgp
 	chmod +x scripts/smoke_deepgp.sh
 	./scripts/smoke_deepgp.sh
 
-# CIP-002A Phase 5: CLI smoke for ./svgp.
+# CIP-002A Phase 5: CLI smoke for ./svgp (CIP-0054 Coverage parity).
 run-svgp-smoke: svgp
 	chmod +x scripts/smoke_svgp.sh
 	./scripts/smoke_svgp.sh

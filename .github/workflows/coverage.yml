@@ -1,6 +1,6 @@
-# CIP-002E tier 2 (amended by CIP-0039): path-triggered on PRs; always on
-# push to main + workflow_dispatch. Measurement (gcov/lcov/Codecov/CGp gate);
-# CHECKS=full correctness for testSparsePpa / testSvgp is on Reference (Ubuntu).
+# CIP-002E tier 2 (amended by CIP-0039 / CIP-0054): path-triggered on PRs;
+# always on push to main + workflow_dispatch. Measurement (gcov/lcov/Codecov);
+# hub CHECKS=full correctness is on Reference via expanded matio-tests.
 name: Coverage
 
 on:
@@ -20,6 +20,8 @@ on:
       - 'CPpa.*'
       - 'CInducing.*'
       - 'CDeepGp.*'
+      - 'CBayesGplvm.*'
+      - 'CSviBayesGplvm.*'
       - 'CCholAdjoint.*'
       - 'CLQAdjoint.*'
       - 'CEpInference.*'
@@ -32,10 +34,13 @@ on:
       - 'CClctrl.*'
       - 'test*.cpp'
       - 'bgplvm.*'
+      - 'deepgp.*'
+      - 'svgp.*'
       - 'makefile'
       - 'make.linux'
       - 'make.osx'
       - 'scripts/check_cgp_coverage.sh'
+      - 'scripts/smoke_*.sh'
       - 'codecov.yml'
       - '.github/workflows/coverage.yml'
   workflow_dispatch:
@@ -62,22 +67,18 @@ jobs:
         run: |
           rm -f make.inc
           make clean || true
-          # testSparsePpa: CIP-0026 — exercises CGp::sparsePpaElboGpTerms (CIP-0011 gate).
-          # testSvgp: CIP-002A — CSvgp / CAdam / expectedLogLikelihood / gaussHermite.
+          # CIP-0054: hubs live in matio-tests; CLI objects for smoke coverage.
           # CIP-002D: exhaustive checks for correctness coverage.
-          make USE_MATIO=1 COVERAGE=1 CHECKS=full matio-tests bgplvm testSparsePpa testSvgp
+          make USE_MATIO=1 COVERAGE=1 CHECKS=full matio-tests bgplvm deepgp svgp
 
       - name: Run matio reference tests
         run: make USE_MATIO=1 COVERAGE=1 CHECKS=full run-matio-tests
 
-      - name: Run sparse PPA gate (coverage for sparsePpaElboGpTerms)
-        run: ./testSparsePpa
-
-      - name: Run SVGP gate (coverage for CSvgp / CAdam / GH probit)
-        run: ./testSvgp
-
-      - name: Smoke bgplvm CLI (coverage for bgplvm.cpp)
-        run: make run-bgplvm-smoke
+      - name: Smoke CLIs (coverage for bgplvm / deepgp / svgp mains)
+        run: |
+          make run-bgplvm-smoke
+          make run-deepgp-smoke
+          make run-svgp-smoke
 
       - name: Collect lcov report
         run: |
@@ -104,11 +105,12 @@ jobs:
             lcov --ignore-errors "${LCOV_IGNORE}" --list coverage.info
             exit 1
           fi
+          # Soft whole-project signal (CIP-0054): not a hard fail.
           lcov --ignore-errors "${LCOV_IGNORE}" --list coverage.info
+          lcov --ignore-errors "${LCOV_IGNORE}" --summary coverage.info || true
 
-      # CIP-0011 hard bar remains 95%. Soft until a follow-up restores the rate:
-      # after CIP-0039 unblocked Coverage past the CIP-0045 gcov vanish flake,
-      # measured CGp.cpp line rate is ~87% (main never reached this step).
+      # CIP-0011 hard bar remains 95%. Soft until backlog
+      # 2026-12-04_restore-cgp-coverage-95 restores the rate (~87% after CIP-0039).
       - name: Enforce CGp.cpp line-rate gate (CIP-0011)
         continue-on-error: true
         run: |

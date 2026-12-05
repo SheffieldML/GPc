@@ -103,7 +103,7 @@ Full MATLAB/`mex` is not assumed in CI. Numeric `.mat` fixtures under `matfiles/
 | Workflow | Role |
 | --- | --- |
 | **Compile** | Ubuntu + macOS hard gate (make): build `gp` / `ivm` / `gplvm` / `bgplvm` / `ppa`, help smoke. Soft: Windows MSVC CMake ([CIP-002B](../cip/cip002B.md)) |
-| **Reference tests** | Ubuntu + macOS hard gate: matio suite (`CHECKS=full`); Ubuntu also runs `testSparsePpa` / `testSvgp` ([CIP-0039](../cip/cip0039.md)) |
+| **Reference tests** | Ubuntu + macOS hard gate: matio suite (`CHECKS=full`), including hub drivers folded by [CIP-0054](../cip/cip0054.md) (`testSparsePpa` / `testSvgp` / `testDeepGp` / `testPpa` / `testSvgpBlock` / `testSviBayesGplvm`) |
 | **CMake CI** | Soft ([CIP-0021](../cip/cip0021.md) Phase 1): Ubuntu + macOS CMake RelWithDebInfo/`GPC_CHECKS=2`, CLI smoke + CTest subset (`continue-on-error`) |
 | **Coverage** | Ubuntu only (tier 2 path + main/dispatch): `COVERAGE=1`, lcov, Codecov upload; CIP-0011 **`CGp.cpp` ≥ 95%** currently soft (`continue-on-error`) after CIP-0039 — rate ~87% until a restore follow-up |
 | **Wheels** | Soft (tier 2): cibuildwheel manylinux + macos-15; auditwheel/delocate; pytest + native-dep check ([CIP-002C](../cip/cip002C.md)) |
@@ -114,12 +114,14 @@ Full MATLAB/`mex` is not assumed in CI. Numeric `.mat` fixtures under `matfiles/
 
 Present in makefile matio gate but **not** yet in [`cmake/GpcTests.cmake`](../cmake/GpcTests.cmake): e.g. `testMltools`, `testIvm`, `testNoiseBatched`, `testNoiseInLikelihood`, `testNoiseBlock`, `testRobustMax`, `testSoftmax`, `testSkewNoise`, `testLikelihoodZoo`, `testCip0027Perf`, `testIvmSoftener`, `testEp`, `testEpBlock`, `testSimKern`, `testLfmKern`, `testGpyPhase1–6Kern`, `testWnHankel`, `testClctrl`, `testRelu`, `testConv*`, `testInducingPatches`, `testMean*`, `testSvgpMean`, `testInterchange`, and other post-0020 additions. Expand before Phase 2 hard cutover.
 
-Coverage stays on Ubuntu (gcov/lcov path). `codecov.yml` ignores `test*.cpp` (and local fixture helpers) so patch coverage tracks library code. `testGp` exercises `CGp` approximation arms (FTC–PITC) under matio; `testCGp` fills prediction / throw / inducing gaps; `testSparsePpa` hits `CGp::sparsePpaElboGpTerms` (CIP-0026); `testSvgp` hits `CSvgp` / `CAdam` / `expectedLogLikelihood` / `gaussHermite` (CIP-002A). Configure repository secret `CODECOV_TOKEN` for authenticated uploads.
+Coverage stays on Ubuntu (gcov/lcov path). `codecov.yml` ignores `test*.cpp` (and local fixture helpers) so patch coverage tracks library code. `testGp` exercises `CGp` approximation arms (FTC–PITC) under matio; `testCGp` fills prediction / throw / inducing gaps; hub drivers in `matio-tests` hit `CSparsePpa` / `CSvgp` / `CDeepGp` / `CPpa` / SVI BGPLVM ([CIP-0054](../cip/cip0054.md)); Coverage also runs `run-bgplvm-smoke`, `run-deepgp-smoke`, and `run-svgp-smoke` for CLI objects. Whole-project `lcov --summary` is printed as a soft signal (not a hard fail). Configure repository secret `CODECOV_TOKEN` for authenticated uploads.
 
 ### Regenerating the `CGp.cpp` miss list
 
 ```bash
-make USE_MATIO=1 COVERAGE=1 matio-tests && make run-matio-tests
+make USE_MATIO=1 COVERAGE=1 matio-tests bgplvm deepgp svgp \
+  && make run-matio-tests \
+  && make run-bgplvm-smoke run-deepgp-smoke run-svgp-smoke
 # On macOS Homebrew GCC, pass matching gcov: lcov --gcov-tool gcov-16 …
 lcov --ignore-errors inconsistent,empty --capture --directory . -o coverage.info
 lcov --ignore-errors unused --remove coverage.info '/usr/*' '*/test*.cpp' \

@@ -1,5 +1,7 @@
 # CIP-002E tier 1: hard merge gate (matio reference suite).
 # paths-ignore: skip pure governance/docs PRs.
+# CIP-0054: sparse-PPA / SVGP / DeepGp / PPA / SVI hubs are inside matio-tests
+# (no Linux-only extra build step).
 name: Reference tests
 
 on:
@@ -69,17 +71,8 @@ jobs:
         run: |
           make clean || true
           # CIP-002D: exhaustive checks (not the cheap default GPC_CHECKS=1).
+          # CIP-0054: hubs (testSparsePpa / testSvgp / testDeepGp / …) are in matio-tests.
           make USE_MATIO=1 CHECKS=full matio-tests
-          # CIP-0039: Ubuntu-only CHECKS=full gates that Coverage alone used to own.
-          if [ "${{ runner.os }}" = "Linux" ]; then
-            make USE_MATIO=1 CHECKS=full testSparsePpa testSvgp
-          fi
 
       - name: Run matio reference tests
         run: make USE_MATIO=1 CHECKS=full run-matio-tests
-
-      - name: Run CHECKS=full sparse-PPA / SVGP gates (CIP-0039)
-        if: runner.os == 'Linux'
-        run: |
-          ./testSparsePpa
-          ./testSvgp

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CIP-002C Phase C: clean-venv checklist after ``pip install gpc``.
+"""CIP-002C Phase C: clean-venv checklist after ``pip install GPyc`` (import ``gpc``).
 
 Usage (after installing a wheel into a fresh venv)::
 

@@ -17,7 +17,7 @@ One wrapped model is **not free-threaded**. Do not share a live model across thr
 ## Locked decisions ([CIP-001D](../cip/cip001D.md))
 
 1. **pybind11** extension `_gpc` plus thin pure-Python `gpc` package.
-2. **Import name `gpc`**; distribution name on TestPyPI/PyPI is also `gpc` ([CIP-002C](../cip/cip002C.md)).
+2. **Import name `gpc`**; PyPI / TestPyPI distribution name is **`GPyc`** (`gpc` was unavailable on PyPI; [CIP-002C](../cip/cip002C.md) anticipated a distinct dist name).
 3. **Ergonomics ≈ GPy recipes**, not Parameterized/`__setattr__` magic. Paths use the CIP-0014 grammar; optional `m['rbf.lengthscale']` sugar delegates to it.
 4. **NumPy at the boundary only.** No Python callbacks inside objective, gradient, kernel compute, or sparse factorisation. Outer-iteration observers ([CIP-001E](../cip/cip001E.md)) are allowed; opt-out is free.
 5. **Same modelling subset as native tutorials** first (FTC, sparse DTCVAR, MLP/arccos, GPy-form `kern` / compound `+`). Loud errors on shape/path mistakes.

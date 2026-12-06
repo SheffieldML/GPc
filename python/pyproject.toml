@@ -9,9 +9,9 @@ requires = [
 build-backend = "scikit_build_core.build"
 
 [project]
-# CIP-002C Phase C: distribution name locked to `gpc` (matches import).
-# Checked 2026-11-19: pypi.org/pypi/gpc and sheffieldml-gpc both 404 (available).
-name = "gpc"
+# CIP-002C Phase C: distribution name `GPyc` on PyPI (import package remains `gpc`).
+# `gpc` was unavailable on PyPI; project registered as GPyc/gpyc (2026-12-05).
+name = "GPyc"
 version = "0.1.0a12"
 description = "Light Python façade over SheffieldML GPc (CIP-001D)"
 readme = "README.md"

@@ -6,14 +6,14 @@ Thin NumPy-facing wrapper around the C++ GPc core. Optimisation and kernels stay
 
 ### Users — pip wheel (CIP-002C)
 
-**Distribution name:** `gpc` (import `import gpc`). No CMake / gfortran / system OpenBLAS required for a published wheel.
+**Distribution name:** `GPyc` on PyPI / TestPyPI; **import** remains `import gpc`. No CMake / gfortran / system OpenBLAS required for a published wheel.
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install gpc                  # from PyPI once published
+pip install GPyc                 # from PyPI once published → import gpc
 # or, until the first PyPI release (pin a version that includes the features you need):
 #   pip install --no-cache-dir --index-url https://test.pypi.org/simple/ \
-#     --extra-index-url https://pypi.org/simple/ "gpc==0.1.0a12"
+#     --extra-index-url https://pypi.org/simple/ "GPyc==0.1.0a12"
 export OPENBLAS_NUM_THREADS=1
 python -c "import gpc; print(gpc.__file__); print(gpc.__version__)"
 # optional clean-venv checklist (from a repo checkout):
@@ -84,14 +84,14 @@ Workflow [`.github/workflows/publish-wheels.yml`](../.github/workflows/publish-w
 
 1. Create GitHub Environments `testpypi` and `pypi` (optional reviewers / wait timer on `pypi`).
 2. On [TestPyPI](https://test.pypi.org/) / [PyPI](https://pypi.org/): Publishing → Trusted Publishers → add pending publisher for `SheffieldML/GPc`, workflow `publish-wheels.yml`, environment `testpypi` or `pypi`.
-3. First successful publish creates the `gpc` project; re-run if the pending publisher was added after a failed attempt.
+3. First successful publish creates the `GPyc` project (or attaches to the pending publisher you registered); re-run if the pending publisher was added after a failed attempt.
 
 Dry-run without PyPI: Actions → **Publish wheels** → `artifacts-only`, then download `gpc-wheels` and `pip install` a `.whl` into a clean venv + `smoke_installed_gpc.py`.
 
 Optional extras (not required for `import gpc` or core tests):
 
 ```bash
-pip install matplotlib          # gpc[plot]
+pip install "GPyc[plot]"        # or: pip install matplotlib
 pip install pods jupyter        # notebooks / examples
 # or: pip install -e "python/[plot,examples,test]"
 ```

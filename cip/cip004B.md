@@ -2,8 +2,8 @@
 author: "Neil Lawrence"
 created: "2026-11-30"
 id: "004B"
-last_updated: "2026-11-30"
-status: "Proposed"
+last_updated: "2026-12-06"
+status: "Implemented"
 compressed: false
 related_requirements: ["0005", "000E", "0008"]
 related_cips: ["004A", "0038", "001D"]
@@ -24,9 +24,9 @@ title: "State-space GP inference (Kalman/RTS) and GPy sde_* kernels"
 ## Status
 
 - [x] Proposed - Initial idea documented
-- [ ] Accepted - Approved, ready to start work
-- [ ] In Progress - Actively being implemented
-- [ ] Implemented - Work complete, awaiting verification
+- [x] Accepted - Approved, ready to start work (2026-12-06)
+- [x] In Progress - Actively being implemented (2026-12-06, branch `cip004B-state-space-sde-kernels`)
+- [x] Implemented - Work complete, awaiting verification (2026-12-06)
 - [ ] Closed - Verified and complete
 - [ ] Rejected - Will not be implemented
 - [ ] Deferred - Postponed
@@ -58,11 +58,15 @@ Add an optional interface implemented by SDE-capable kernels (without adding sta
 - `sdeStateSpace(...)`: populates \((F, L, Q_c, H, P_\infty, P_0)\) and parameter derivatives \((dF, dQ_c, dP_\infty, dP_0)\)
 - Parameter gradient accumulation compatible with `COptimisable`
 
+`CSdeState` lives in `CSde.h` (struct of `CMatrix` blocks + per-parameter derivative tensors). Default `CKern::hasSdeRepresentation()` is false; thin subclasses (`CSdeExpKern`, …) inherit covariance from the matching base kernel and only override the SDE fill + stream `type`.
+
 ### 2. `sde_*` Kernel Coverage (GPy `v1.16.0rc2` parity)
 
 - **Exact Markov**: `sde_Exponential`, `sde_Matern32`, `sde_Matern52`, `sde_Brownian`, `sde_Linear`, `sde_White`, `sde_Bias`
 - **Approximated (Padé / Bessel / spectral)**: `sde_RBF`, `sde_RatQuad`, `sde_StdPeriodic`
 - **Composition**: `CCmpndKern` (block-diagonal state stacking) and `CTensorKern` (Kronecker state-space product)
+
+Note: GPy `v1.16.0rc2` `sde_RatQuad.sde()` raises `AssertionError("Not Implemented")`. Phase 3 either matches that refusal or ships a documented approximation; preference is a working Padé/spectral form with a test note that GPy itself is incomplete.
 
 ### 3. \(O(N)\) Kalman Filter and RTS Smoother
 
@@ -79,7 +83,7 @@ Add an optional interface implemented by SDE-capable kernels (without adding sta
 ## Implementation Plan
 
 1. **Phase 1 — `CSdeKern` contract & exact Markov kernels**:
-   - Define `CSdeKern` interface and discretisation utilities (matrix exponential / Lyapunov).
+   - Define `CSdeState` / `CSde.h` discretisation utilities (matrix exponential / Lyapunov).
    - Implement `sde_Exponential`, `sde_Matern32`, `sde_Matern52`, `sde_Brownian`, `sde_Linear`, `sde_White`, `sde_Bias`.
 2. **Phase 2 — Kalman filter + RTS smoother + `COptimisable`**:
    - Implement forward filter, analytic log-likelihood gradients, and backward RTS smoother.
@@ -109,10 +113,10 @@ Add an optional interface implemented by SDE-capable kernels (without adding sta
 
 ## Implementation Status
 
-- [ ] Phase 1: `CSdeKern` contract & exact Markov `sde_*` kernels
-- [ ] Phase 2: Kalman filter + RTS smoother + `COptimisable` integration
-- [ ] Phase 3: Composition (`Add`/`Prod`) & approximated `sde_*` kernels (`RBF`, `RatQuad`, `StdPeriodic`)
-- [ ] Phase 4: Python façade (`gpc.kern.sde_*`, `gpc.models.StateSpace`) & GPy parity tests
+- [x] Phase 1: `CSdeKern` contract & exact Markov `sde_*` kernels (`CSde.h`/`CSde.cpp`, `testSdeKern` green 2026-12-06)
+- [x] Phase 2: Kalman filter + RTS smoother + `COptimisable` (`CStateSpace`, `testStateSpace` green 2026-12-06 — Exp/Matern32/Matern52 vs dense `CGp` + gradients)
+- [x] Phase 3: Composition (`CCmpndKern` block-diag / `CTensorKern` Kronecker) & approximated `sde_RBF` / `sde_StdPeriodic`; `sde_RatQuad` refuses like GPy (`testSdePhase3` green 2026-12-06)
+- [x] Phase 4: Python façade (`gpc.kern.sde_*`, `Kern.sde()`, `gpc.models.StateSpace`) with OptimiserEvent/`describe`/`predict`(+noise) and GPy matrix/LL/grad/predict parity (`test_cip004B_phase4_statespace.py` 29 passed 2026-12-06)
 
 ## References
 

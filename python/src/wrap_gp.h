@@ -15,6 +15,7 @@
 #include "CModelDescription.h"
 #include "CNoise.h"
 #include "COptimisable.h"
+#include "CStateSpace.h"
 
 namespace py = pybind11;
 
@@ -231,6 +232,55 @@ private:
   std::unique_ptr<CCmpndKern> kern;
   std::unique_ptr<CGaussianNoise> noise;
   std::unique_ptr<CGp> model;
+};
+
+// CIP-004B Phase 4: continuous-discrete Kalman / RTS state-space GP (GPy StateSpace).
+class PyStateSpace
+{
+public:
+  PyStateSpace(py::array_t<double, py::array::c_style | py::array::forcecast> X,
+               py::array_t<double, py::array::c_style | py::array::forcecast> Y,
+               py::object kernel,
+               double noise_variance = 1.0,
+               int verbosity = 0);
+
+  void set_by_path(const std::string& path, double val);
+  double get_by_path(const std::string& path) const;
+  std::vector<std::string> param_paths() const;
+
+  void optimize(unsigned int iters = 100,
+                bool messages = false,
+                py::object callback = py::none());
+  double log_likelihood() const;
+  double objective() const;
+  // Analytic ∂ log p(y|θ) / ∂θ in optimiser (transformed) parameter order.
+  py::array_t<double> log_likelihood_gradient() const;
+
+  double get_noise_variance() const;
+  void set_noise_variance(double v);
+
+  // GPy StateSpace.predict includes observation noise; predict_noiseless is latent.
+  std::pair<py::array_t<double>, py::array_t<double>> predict(
+      py::array_t<double, py::array::c_style | py::array::forcecast> Xtest,
+      bool include_observation_noise = true) const;
+  std::pair<py::array_t<double>, py::array_t<double>> predict_noiseless(
+      py::array_t<double, py::array::c_style | py::array::forcecast> Xtest) const;
+  std::pair<py::array_t<double>, py::array_t<double>> posterior_mean_var() const;
+
+  ModelDescription describe() const;
+  std::string to_string() const;
+
+  unsigned int n() const { return X.getRows(); }
+  unsigned int input_dim() const { return X.getCols(); }
+  unsigned int output_dim() const { return Y.getCols(); }
+  const std::string& kernel_type() const { return kernelType; }
+
+private:
+  CMatrix X;
+  CMatrix Y;
+  std::string kernelType;
+  std::unique_ptr<CKern> kern;
+  std::unique_ptr<CStateSpace> model;
 };
 
 void bind_gp(py::module_& m);

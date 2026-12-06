@@ -1,10 +1,10 @@
 ---
 id: "2026-12-04_restore-cgp-coverage-95"
 title: "Restore CIP-0011 CGp.cpp ≥ 95% Coverage hard gate"
-status: "Proposed"
+status: "In Progress"
 priority: "High"
 created: "2026-12-04"
-last_updated: "2026-12-04"
+last_updated: "2026-12-06"
 category: "infrastructure"
 related_cips: ["0011", "0039", "0054"]
 owner: "Neil Lawrence"
@@ -25,8 +25,8 @@ tags:
 ## Acceptance Criteria
 
 - [ ] `CGP_COVERAGE_THRESHOLD=95 ./scripts/check_cgp_coverage.sh coverage.info` passes on Ubuntu Coverage build
-- [ ] `.github/workflows/coverage.yml` Enforce step removes `continue-on-error`
-- [ ] `docs/build-and-ci.md` Coverage row again states a hard ≥ 95% gate
+- [x] `.github/workflows/coverage.yml` Enforce step removes `continue-on-error`
+- [x] `docs/build-and-ci.md` Coverage row again states a hard ≥ 95% gate
 - [ ] Miss list / CIP-0011 Appendix A refreshed for remaining intentional misses
 
 ## Implementation Notes
@@ -43,3 +43,12 @@ tags:
 
 ### 2026-12-04
 Task created after CIP-0039 delivery exposed ~87% on Actions.
+
+### 2026-12-06
+Moved to In Progress after #216 merged (Coverage still reports **87.34%** = 2864/3279). CIP-0039 Closed. Working on miss inventory + drivers.
+
+### 2026-12-06 (later)
+Added `testPathTiesRawOptAndDescribe` in `testCGp.cpp` (path ties, raw opt params, untied window `describe`, equals arms). Local subset measures **89.07%** (2933/3293); still ~196 lines short of 95%. Gate remains soft.
+
+### 2026-12-06 (restore)
+Raised local subset to **95.07%** (3084/3244) via hermite/legacy-ELBO/path drivers plus trim of CIP-001C-dead null-inducing and always-block EP arms. Re-hardened Coverage YAML (`continue-on-error` removed). Awaiting Ubuntu Actions confirmation before closing.

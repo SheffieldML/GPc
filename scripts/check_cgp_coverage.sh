@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # CIP-0011: fail if CGp.cpp lcov line rate is below THRESHOLD (default 95).
+# Prefer scripts/check_hub_coverage.sh for the full CIP-0054 hub set.
 set -euo pipefail
 
 THRESHOLD="${CGP_COVERAGE_THRESHOLD:-95}"

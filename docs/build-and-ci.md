@@ -105,7 +105,7 @@ Full MATLAB/`mex` is not assumed in CI. Numeric `.mat` fixtures under `matfiles/
 | **Compile** | Ubuntu + macOS hard gate (make): build `gp` / `ivm` / `gplvm` / `bgplvm` / `ppa`, help smoke. Soft: Windows MSVC CMake ([CIP-002B](../cip/cip002B.md)) |
 | **Reference tests** | Ubuntu + macOS hard gate: matio suite (`CHECKS=full`), including hub drivers folded by [CIP-0054](../cip/cip0054.md) (`testSparsePpa` / `testSvgp` / `testDeepGp` / `testPpa` / `testSvgpBlock` / `testSviBayesGplvm`) |
 | **CMake CI** | Soft ([CIP-0021](../cip/cip0021.md) Phase 1): Ubuntu + macOS CMake RelWithDebInfo/`GPC_CHECKS=2`, CLI smoke + CTest subset (`continue-on-error`) |
-| **Coverage** | Ubuntu only (tier 2 path + main/dispatch): `COVERAGE=1`, lcov, Codecov upload; CIP-0011 **`CGp.cpp` ≥ 95%** hard gate (restored under CIP-0054) |
+| **Coverage** | Ubuntu only (tier 2 path + main/dispatch): `COVERAGE=1`, lcov, Codecov upload; CIP-0054 hub floors (`scripts/hub_coverage_thresholds.txt`, via `check_hub_coverage.sh`) including CIP-0011 **`CGp.cpp` ≥ 95%** |
 | **Wheels** | Soft (tier 2): cibuildwheel manylinux + macos-15; auditwheel/delocate; pytest + native-dep check ([CIP-002C](../cip/cip002C.md)) |
 | **Publish wheels** | Tier 4: build wheels; optional TestPyPI or PyPI (OIDC Trusted Publisher); Release attaches `.whl` assets |
 | **Bench timing** | Soft (tier 2): `RELEASE=1` fixed cases; artifact + warn-only self-baseline vs main ([CIP-002D](../cip/cip002D.md) QW8) |
@@ -114,9 +114,9 @@ Full MATLAB/`mex` is not assumed in CI. Numeric `.mat` fixtures under `matfiles/
 
 Present in makefile matio gate but **not** yet in [`cmake/GpcTests.cmake`](../cmake/GpcTests.cmake): e.g. `testMltools`, `testIvm`, `testNoiseBatched`, `testNoiseInLikelihood`, `testNoiseBlock`, `testRobustMax`, `testSoftmax`, `testSkewNoise`, `testLikelihoodZoo`, `testCip0027Perf`, `testIvmSoftener`, `testEp`, `testEpBlock`, `testSimKern`, `testLfmKern`, `testGpyPhase1–6Kern`, `testWnHankel`, `testClctrl`, `testRelu`, `testConv*`, `testInducingPatches`, `testMean*`, `testSvgpMean`, `testInterchange`, and other post-0020 additions. Expand before Phase 2 hard cutover.
 
-Coverage stays on Ubuntu (gcov/lcov path). `codecov.yml` ignores `test*.cpp` (and local fixture helpers) so patch coverage tracks library code. `testGp` exercises `CGp` approximation arms (FTC–PITC) under matio; `testCGp` fills prediction / throw / inducing gaps; hub drivers in `matio-tests` hit `CSparsePpa` / `CSvgp` / `CDeepGp` / `CPpa` / SVI BGPLVM ([CIP-0054](../cip/cip0054.md)); Coverage also runs `run-bgplvm-smoke`, `run-deepgp-smoke`, and `run-svgp-smoke` for CLI objects. Whole-project `lcov --summary` is printed as a soft signal (not a hard fail). Configure repository secret `CODECOV_TOKEN` for authenticated uploads.
+Coverage stays on Ubuntu (gcov/lcov path). `codecov.yml` ignores `test*.cpp` (and local fixture helpers) so patch coverage tracks library code. `testGp` exercises `CGp` approximation arms (FTC–PITC) under matio; `testCGp` fills prediction / throw / inducing gaps; hub drivers in `matio-tests` hit `CSparsePpa` / `CSvgp` / `CDeepGp` / `CPpa` / SVI BGPLVM ([CIP-0054](../cip/cip0054.md)); Coverage also runs `run-bgplvm-smoke`, `run-deepgp-smoke`, and `run-svgp-smoke` for CLI objects. Whole-project `lcov --summary` is printed as a soft signal (not a hard fail). Per-file hub floors live in [`scripts/hub_coverage_thresholds.txt`](../scripts/hub_coverage_thresholds.txt) and are enforced by [`scripts/check_hub_coverage.sh`](../scripts/check_hub_coverage.sh). Configure repository secret `CODECOV_TOKEN` for authenticated uploads.
 
-### Regenerating the `CGp.cpp` miss list
+### Regenerating hub coverage / the `CGp.cpp` miss list
 
 ```bash
 make USE_MATIO=1 COVERAGE=1 matio-tests bgplvm deepgp svgp \
@@ -126,10 +126,12 @@ make USE_MATIO=1 COVERAGE=1 matio-tests bgplvm deepgp svgp \
 lcov --ignore-errors inconsistent,empty --capture --directory . -o coverage.info
 lcov --ignore-errors unused --remove coverage.info '/usr/*' '*/test*.cpp' \
   '*/tools/diagDtcvar.cpp' '*/tools/genTestGpDtcvar.cpp' -o coverage.info
+./scripts/check_hub_coverage.sh coverage.info
+# CGp-only (CIP-0011):
 CGP_COVERAGE_THRESHOLD=95 ./scripts/check_cgp_coverage.sh coverage.info
 ```
 
-Raise the gate toward 98% once remaining intentional misses (jitter warnings, rare equals arms, `_NDLMATLAB`) are classified in [CIP-0011](../cip/cip0011.md) Appendix A.
+Raise the `CGp.cpp` gate toward 98% once remaining intentional misses (jitter warnings, rare equals arms, `_NDLMATLAB`) are classified in [CIP-0011](../cip/cip0011.md) Appendix A. Adjust other hub floors in `hub_coverage_thresholds.txt` from measured Coverage baselines (with a small safety margin), not vanity targets.
 
 ## Ordered categorical missing labels (macOS)
 

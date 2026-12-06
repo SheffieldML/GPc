@@ -1,0 +1,10 @@
+# CIP-0054 Phase 2: per-file lcov line-rate floors (percent).
+# Floors are measured Coverage baselines with a small safety margin.
+# Format: <basename> <threshold>
+# Baseline: Ubuntu Coverage on PR #218 (2026-12-06) — measured rates:
+#   CGp 95.8%, CSvgp 85.6%, CDeepGp 83.0%, CSparsePpa 86.5%, CPpa 58.8%.
+CGp.cpp 95
+CSvgp.cpp 84
+CDeepGp.cpp 81
+CSparsePpa.cpp 84
+CPpa.cpp 55

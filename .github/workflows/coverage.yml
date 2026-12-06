@@ -40,6 +40,8 @@ on:
       - 'make.linux'
       - 'make.osx'
       - 'scripts/check_cgp_coverage.sh'
+      - 'scripts/check_hub_coverage.sh'
+      - 'scripts/hub_coverage_thresholds.txt'
       - 'scripts/smoke_*.sh'
       - 'codecov.yml'
       - '.github/workflows/coverage.yml'
@@ -109,11 +111,11 @@ jobs:
           lcov --ignore-errors "${LCOV_IGNORE}" --list coverage.info
           lcov --ignore-errors "${LCOV_IGNORE}" --summary coverage.info || true
 
-      # CIP-0011 hard bar: CGp.cpp ≥ 95% (restored under CIP-0054).
-      - name: Enforce CGp.cpp line-rate gate (CIP-0011)
+      # CIP-0054 Phase 2: hub floors (incl. CIP-0011 CGp.cpp ≥ 95%).
+      - name: Enforce hub file line-rate gates (CIP-0054 / CIP-0011)
         run: |
-          chmod +x scripts/check_cgp_coverage.sh
-          CGP_COVERAGE_THRESHOLD=95 ./scripts/check_cgp_coverage.sh coverage.info cgp_coverage.info
+          chmod +x scripts/check_hub_coverage.sh scripts/check_cgp_coverage.sh
+          ./scripts/check_hub_coverage.sh coverage.info hub_coverage
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v7

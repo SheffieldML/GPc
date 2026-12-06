@@ -150,6 +150,125 @@ static void testStreamRoundTrip()
   checkNear("stream Qc", a.Qc.getVal(0, 0), b.Qc.getVal(0, 0));
 }
 
+static void testMoreStreamAndCopy()
+{
+  {
+    CSdeExpKern k(1);
+    k.setParam(2.0, 0);
+    k.setParam(0.5, 1);
+    CSdeExpKern copy(k);
+    checkTrue("exp copy type", copy.getType() == "sde_exp");
+    stringstream ss;
+    writeKernToStream(k, ss);
+    unique_ptr<CKern> loaded(readKernFromStream(ss));
+    checkTrue("exp stream type", loaded->getType() == "sde_exp");
+    checkNear("exp stream p0", loaded->getParam(0), 2.0);
+  }
+  {
+    CSdeMatern52Kern k(1);
+    k.setParam(1.1, 0);
+    k.setParam(0.4, 1);
+    stringstream ss;
+    writeKernToStream(k, ss);
+    unique_ptr<CKern> loaded(readKernFromStream(ss));
+    checkTrue("m52 stream type", loaded->getType() == "sde_matern52");
+  }
+  {
+    CSdeWhiteKern k(1);
+    k.setParam(0.25, 0);
+    stringstream ss;
+    writeKernToStream(k, ss);
+    unique_ptr<CKern> loaded(readKernFromStream(ss));
+    checkTrue("white stream type", loaded->getType() == "sde_white");
+  }
+  {
+    CSdeBiasKern k(1);
+    k.setParam(0.6, 0);
+    stringstream ss;
+    writeKernToStream(k, ss);
+    unique_ptr<CKern> loaded(readKernFromStream(ss));
+    checkTrue("bias stream type", loaded->getType() == "sde_bias");
+  }
+  {
+    CSdeBrownianKern k(1);
+    k.setParam(1.1, 0);
+    stringstream ss;
+    writeKernToStream(k, ss);
+    unique_ptr<CKern> loaded(readKernFromStream(ss));
+    checkTrue("br stream type", loaded->getType() == "sde_brownian");
+  }
+  {
+    CMatrix X(4, 1);
+    X.setVal(3.0, 0, 0);
+    X.setVal(1.5, 1, 0);
+    X.setVal(4.0, 2, 0);
+    X.setVal(2.0, 3, 0);
+    CSdeLinKern lin(X);
+    lin.setParam(0.4, 0);
+    checkNear("lin t0 min", lin.getT0(), 1.5);
+    stringstream ss;
+    writeKernToStream(lin, ss);
+    unique_ptr<CKern> loaded(readKernFromStream(ss));
+    checkTrue("lin stream type", loaded->getType() == "sde_lin");
+    CSdeLinKern* lk = dynamic_cast<CSdeLinKern*>(loaded.get());
+    checkTrue("lin stream cast", lk != 0);
+    checkNear("lin stream t0", lk->getT0(), 1.5);
+    CSdeLinKern copy(lin);
+    checkNear("lin copy t0", copy.getT0(), 1.5);
+  }
+  {
+    // Default / inDim / X / copy constructors (coverage of _markSde paths).
+    CMatrix X1(2, 1);
+    X1.setVal(0.0, 0, 0);
+    X1.setVal(1.0, 1, 0);
+    CSdeExpKern e0;
+    CSdeExpKern e1(1);
+    CSdeExpKern eX(X1);
+    CSdeExpKern eC(e1);
+    CSdeMatern32Kern m0;
+    CSdeMatern32Kern m1(1);
+    CSdeMatern32Kern mX(X1);
+    CSdeMatern32Kern mC(m1);
+    CSdeMatern52Kern m5;
+    CSdeMatern52Kern m51(1);
+    CSdeMatern52Kern m5X(X1);
+    CSdeMatern52Kern m5C(m51);
+    CSdeWhiteKern w0;
+    CSdeWhiteKern w1(1);
+    CSdeWhiteKern wX(X1);
+    CSdeWhiteKern wC(w1);
+    CSdeBiasKern b0;
+    CSdeBiasKern b1(1);
+    CSdeBiasKern bX(X1);
+    CSdeBiasKern bC(b1);
+    CSdeBrownianKern br0;
+    CSdeBrownianKern br1(1);
+    CSdeBrownianKern brX(X1);
+    CSdeBrownianKern brC(br1);
+    CSdeLinKern l0;
+    CSdeLinKern l1(1);
+    CSdeRbfKern r0;
+    CSdeRbfKern r1(1);
+    CSdeRbfKern rX(X1);
+    CSdeRbfKern rC(r1);
+    CSdeRatQuadKern rq0;
+    CSdeRatQuadKern rq1(1);
+    CSdeRatQuadKern rqX(X1);
+    CSdeRatQuadKern rqC(rq1);
+    CSdeStdPeriodicKern p0;
+    CSdeStdPeriodicKern p1(1);
+    CSdeStdPeriodicKern pX(X1);
+    CSdeStdPeriodicKern pC(p1);
+    checkTrue("ctor types",
+              e0.getType() == "sde_exp" && eX.getType() == "sde_exp"
+              && mC.getType() == "sde_matern32"
+              && r0.getType() == "sde_rbf" && rC.getApproxOrder() == r1.getApproxOrder()
+              && pC.getType() == "sde_stdperiodic");
+    unique_ptr<CKern> cl(e1.clone());
+    checkTrue("exp clone", cl->getType() == "sde_exp");
+  }
+}
+
 static void testBaseRefuses()
 {
   CExpKern plain(1);
@@ -176,6 +295,7 @@ int main()
   testBrownianLinear();
   testExpmIdentity();
   testStreamRoundTrip();
+  testMoreStreamAndCopy();
   testBaseRefuses();
   if(nFail == 0)
   {

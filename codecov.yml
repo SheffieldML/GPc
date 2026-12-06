@@ -24,6 +24,11 @@ ignore:
   - "test*.h"
   - "**/test*.cpp"
   - "**/test*.h"
+  # Python façade + pybind wrap are exercised by Wheels/pytest, not matio gcov.
+  - "python/gpc/**"
+  - "python/tests/**"
+  - "python/src/wrap_gp.cpp"
+  - "python/src/wrap_gp.h"
   # Local DTCVAR diagnostic / fixture stampers under tools/ (not matio-tests).
   - "tools/diagDtcvar.cpp"
   - "tools/genTestGpDtcvar.cpp"

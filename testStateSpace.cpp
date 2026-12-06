@@ -2,6 +2,7 @@
 #include <cmath>
 #include <iostream>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -9,7 +10,9 @@
 #include "CSde.h"
 #include "CGp.h"
 #include "CNoise.h"
+#include "ndlexceptions.h"
 #include "ndlutil.h"
+#include "ndlstrutil.h"
 
 using namespace std;
 
@@ -150,6 +153,71 @@ static void testPredict()
   checkTrue("predict var>0", var.getVal(0, 0) > 0.0 && var.getVal(1, 0) > 0.0);
 }
 
+static void testNoiseAndStream()
+{
+  CSdeExpKern kern(1);
+  kern.setParam(1.1, 0);
+  kern.setParam(0.7, 1);
+  const unsigned int N = 8;
+  CMatrix X(N, 1);
+  CMatrix y(N, 1);
+  fillToy(X, y);
+  CStateSpace ss(&kern, &X, &y, 0.25);
+  ss.setVerbosity(0);
+  const double ll0 = ss.logLikelihood();
+  ss.setNoiseVariance(0.5);
+  const double ll1 = ss.logLikelihood();
+  checkTrue("noise change LL", std::fabs(ll1 - ll0) > 1e-8);
+
+  CMatrix pBefore(1, ss.getOptNumParams());
+  ss.getOptParams(pBefore);
+  stringstream out;
+  ss.writeParamsToStream(out);
+  ss.setNoiseVariance(0.9);
+  CMatrix pPerturb(pBefore);
+  pPerturb.setVal(pBefore.getVal(0) + 0.2, 0);
+  ss.setOptParams(pPerturb);
+  stringstream in(out.str());
+  ss.readParamsFromStream(in);
+  checkNear("stream noise", ss.getNoiseVariance(), 0.5, 1e-12);
+  CMatrix pAfter(1, ss.getOptNumParams());
+  ss.getOptParams(pAfter);
+  for(unsigned int j = 0; j < ss.getOptNumParams(); j++)
+    checkNear("stream param" + std::to_string(j), pAfter.getVal(0, j),
+              pBefore.getVal(0, j), 1e-10);
+
+  // Wrong numParams must throw StreamFormatError.
+  {
+    stringstream bad;
+    CStreamInterface::writeToStream(bad, "numParams", ss.getOptNumParams() + 1);
+    CStreamInterface::writeToStream(bad, "noiseVariance", 0.5);
+    pBefore.toStream(bad);
+    stringstream badIn(bad.str());
+    bool threw = false;
+    try { ss.readParamsFromStream(badIn); }
+    catch(const ndlexceptions::StreamFormatError&) { threw = true; }
+    checkTrue("stream bad np throws", threw);
+  }
+}
+
+static void testCtorGuards()
+{
+  CMatrix X(3, 1); X.zeros();
+  CMatrix y(3, 1); y.zeros();
+  CRbfKern plain(1);
+  bool threwNull = false;
+  try { CStateSpace ss(0, &X, &y, 0.1); (void)ss; }
+  catch(const ndlexceptions::Error&) { threwNull = true; }
+  catch(...) { threwNull = true; }
+  checkTrue("null kern throws", threwNull);
+
+  bool threwNoSde = false;
+  try { CStateSpace ss(&plain, &X, &y, 0.1); (void)ss; }
+  catch(const ndlexceptions::Error&) { threwNoSde = true; }
+  catch(...) { threwNoSde = true; }
+  checkTrue("plain kern throws", threwNoSde);
+}
+
 int main()
 {
   {
@@ -174,6 +242,8 @@ int main()
     testVsCGp("matern52", kSs, kGp);
   }
   testPredict();
+  testNoiseAndStream();
+  testCtorGuards();
 
   if(nFail == 0)
   {

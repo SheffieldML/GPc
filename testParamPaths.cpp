@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include "CKern.h"
+#include "CSde.h"
 #include "CModelDescription.h"
 #include "ndlexceptions.h"
 
@@ -67,6 +68,15 @@ int main()
     expk.setByPath("lengthscale", 5.0);
     expectNear(expk.getParam(0), 0.2, tol, "Exp lengthscale=5 stores inverseWidth=1/5");
     expectNear(expk.getByPath("lengthscale"), 5.0, tol, "Exp get lengthscale");
+  }
+
+  // --- CIP-004B sde_exp: same inverseWidth=1/ℓ conversion as CExpKern ---
+  {
+    CSdeExpKern sde(1);
+    sde.setByPath("lengthscale", 5.0);
+    expectNear(sde.getParam(0), 0.2, tol, "sde_exp lengthscale=5 stores inverseWidth=1/5");
+    expectNear(sde.getByPath("lengthscale"), 5.0, tol, "sde_exp get lengthscale");
+    expectNear(sde.lengthscalePower(0), 1.0, tol, "sde_exp lengthscalePower is 1");
   }
 
   // --- CIP-0024 EQ / ExpQuad: lengthscale-first surface, shared RBF maths ---

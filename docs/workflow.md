@@ -27,7 +27,8 @@ How planning artefacts relate to day-to-day work on GPc.
 2. Validate structure: `validate_vibesafe_structure.py` (requirement statuses use `Validated`, not `Completed`).
 3. Substantial changes: write or update a CIP first; name branches `cipXXXX-…`; reference the CIP in commits.
 4. After a CIP is Closed, compress durable decisions into the targets in [`.vibesafe/documentation.yml`](../.vibesafe/documentation.yml), then set `compressed: true` in the CIP frontmatter.
-5. User-facing build/test commands stay in the README; rationale and numerics policy live under `docs/`.
+5. Before Closing a CIP that adds native library surface: name which Coverage binaries exercise it (and wire them if needed); see [Closed-CIP Coverage wiring](build-and-ci.md#closed-cip-coverage-wiring-cip-0054-phase-3) in `docs/build-and-ci.md`.
+6. User-facing build/test commands stay in the README; rationale and numerics policy live under `docs/`.
 
 ## Documentation system
 
@@ -57,4 +58,4 @@ CIP-0008–000B landed after the CIP-0001–0007 stabilization pass:
 3. [CIP-000A](../cip/cip000A.md) — `unique_ptr` for compound/tensor kernel components — **Closed**
 4. [CIP-000B](../cip/cip000B.md) — dead paths and contradicting comments — **Closed** (policy above)
 
-Open CI follow-ons: [CIP-0021](../cip/cip0021.md) (In Progress — Phase 1 soak), [CIP-0054](../cip/cip0054.md) (In Progress — gcov parity Phase 0/1 landed #216; restore `CGp.cpp` ≥95% + hub file gates). [CIP-0039](../cip/cip0039.md) Closed (#215). Concurrency L2/L3 closed in [CIP-001F](../cip/cip001F.md).
+Open CI follow-ons: [CIP-0021](../cip/cip0021.md) (In Progress — Phase 1 soak). [CIP-0054](../cip/cip0054.md) Closed (#216/#218/#219 — gcov parity, `CGp.cpp` ≥95%, hub floors, Closed-CIP Coverage wiring). [CIP-0039](../cip/cip0039.md) Closed (#215). Concurrency L2/L3 closed in [CIP-001F](../cip/cip001F.md).

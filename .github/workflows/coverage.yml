@@ -109,10 +109,8 @@ jobs:
           lcov --ignore-errors "${LCOV_IGNORE}" --list coverage.info
           lcov --ignore-errors "${LCOV_IGNORE}" --summary coverage.info || true
 
-      # CIP-0011 hard bar remains 95%. Soft until backlog
-      # 2026-12-04_restore-cgp-coverage-95 restores the rate (~87% after CIP-0039).
+      # CIP-0011 hard bar: CGp.cpp ≥ 95% (restored under CIP-0054).
       - name: Enforce CGp.cpp line-rate gate (CIP-0011)
-        continue-on-error: true
         run: |
           chmod +x scripts/check_cgp_coverage.sh
           CGP_COVERAGE_THRESHOLD=95 ./scripts/check_cgp_coverage.sh coverage.info cgp_coverage.info

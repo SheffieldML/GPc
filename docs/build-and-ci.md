@@ -105,7 +105,7 @@ Full MATLAB/`mex` is not assumed in CI. Numeric `.mat` fixtures under `matfiles/
 | **Compile** | Ubuntu + macOS hard gate (make): build `gp` / `ivm` / `gplvm` / `bgplvm` / `ppa`, help smoke. Soft: Windows MSVC CMake ([CIP-002B](../cip/cip002B.md)) |
 | **Reference tests** | Ubuntu + macOS hard gate: matio suite (`CHECKS=full`), including hub drivers folded by [CIP-0054](../cip/cip0054.md) (`testSparsePpa` / `testSvgp` / `testDeepGp` / `testPpa` / `testSvgpBlock` / `testSviBayesGplvm`) |
 | **CMake CI** | Soft ([CIP-0021](../cip/cip0021.md) Phase 1): Ubuntu + macOS CMake RelWithDebInfo/`GPC_CHECKS=2`, CLI smoke + CTest subset (`continue-on-error`) |
-| **Coverage** | Ubuntu only (tier 2 path + main/dispatch): `COVERAGE=1`, lcov, Codecov upload; CIP-0011 **`CGp.cpp` ≥ 95%** currently soft (`continue-on-error`) after CIP-0039 — rate ~87% until a restore follow-up |
+| **Coverage** | Ubuntu only (tier 2 path + main/dispatch): `COVERAGE=1`, lcov, Codecov upload; CIP-0011 **`CGp.cpp` ≥ 95%** hard gate (restored under CIP-0054) |
 | **Wheels** | Soft (tier 2): cibuildwheel manylinux + macos-15; auditwheel/delocate; pytest + native-dep check ([CIP-002C](../cip/cip002C.md)) |
 | **Publish wheels** | Tier 4: build wheels; optional TestPyPI or PyPI (OIDC Trusted Publisher); Release attaches `.whl` assets |
 | **Bench timing** | Soft (tier 2): `RELEASE=1` fixed cases; artifact + warn-only self-baseline vs main ([CIP-002D](../cip/cip002D.md) QW8) |

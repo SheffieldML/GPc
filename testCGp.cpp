@@ -7,6 +7,7 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include "CDist.h"
 #include "CGp.h"
 #include "CKern.h"
 #include "CMatrix.h"
@@ -4264,6 +4265,10 @@ int testPathTiesRawOptAndDescribe()
     model.untie("rbf_1.lengthscale");
     fail += failTrue(model.ties().empty(), "ties empty after untie follower");
     model.tie(paths);
+    // Untie the canonical leader so followers are released via the else arm.
+    model.untie("rbf.lengthscale");
+    fail += failTrue(model.ties().empty(), "ties empty after untie canonical");
+    model.tie(paths);
     model.clearTies();
     fail += failTrue(model.ties().empty(), "ties empty after clearTies");
   }
@@ -4396,12 +4401,444 @@ int testPathTiesRawOptAndDescribe()
   return fail;
 }
 
+// CIP-0054: hermite inducing, legacy sparsePpa ELBO, path constrain/prior success.
+int testHermiteLegacyElboAndPathPriors()
+{
+  int fail = 0;
+  cout << "==== testCGp hermite / legacy ELBO / path priors (CIP-0054) ====" << endl;
+
+  // Hermite inducing on MLP (+White): setInducingType, describe, warnings, stream.
+  {
+    CMatrix X(N, Q);
+    CMatrix y(N, 1);
+    fillXy(X, y);
+    CCmpndKern kern(X);
+    kern.addKern(new CMlpKern(X));
+    kern.addKern(new CWhiteKern(X));
+    CGaussianNoise noise(&y);
+    for(int i = 0; i < noise.getOutputDim(); i++)
+      noise.setBiasVal(0.0, i);
+    CGp model(&kern, &noise, &X, CGp::DTCVAR, M_ACTIVE, 0);
+    CMatrix Xu(M_ACTIVE, Q);
+    fillXu(Xu, X);
+    model.setInducingVals(Xu);
+    model.setBetaVal(10.0);
+
+    try
+    {
+      model.setInducingFixed(false);
+      model.setInducingType("hermite");
+      fail += 1;
+      cout << "FAILURE: hermite without fixInducing should throw." << endl;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "setInducingType(hermite) without fix throws Error." << endl;
+    }
+
+    model.setInducingFixed(true);
+    model.setInducingType("hermite");
+    fail += failTrue(model.getInducingType() == "hermite", "inducing type hermite");
+    (void)model.hermiteWarnings();
+    ModelDescription desc = model.describe();
+    bool sawHermite = false;
+    for(size_t i = 0; i < desc.headerLines.size(); i++)
+      if(desc.headerLines[i].find("hermite") != string::npos
+         || desc.headerLines[i].find("Hermite") != string::npos)
+        sawHermite = true;
+    fail += failTrue(sawHermite, "describe mentions hermite");
+
+    try
+    {
+      (void)model.getByPath("inducing.window_width");
+      fail += 1;
+      cout << "FAILURE: hermite window_width get should throw." << endl;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "getByPath(window_width) hermite throws Error." << endl;
+    }
+    try
+    {
+      model.setByPath("inducing.window_width", 0.2);
+      fail += 1;
+      cout << "FAILURE: hermite window_width set should throw." << endl;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "setByPath(window_width) hermite throws Error." << endl;
+    }
+    try
+    {
+      (void)model.getByPath("inducing.window_width.0");
+      fail += 1;
+      cout << "FAILURE: hermite window_width.0 get should throw." << endl;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "getByPath(window_width.0) hermite throws Error." << endl;
+    }
+    try
+    {
+      model.setByPath("inducing.window_width.0", 0.2);
+      fail += 1;
+      cout << "FAILURE: hermite window_width.0 set should throw." << endl;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "setByPath(window_width.0) hermite throws Error." << endl;
+    }
+
+    ostringstream out;
+    writeGpToStream(model, out);
+    const string blob = out.str();
+    fail += failTrue(blob.find("inducingType=hermite") != string::npos,
+                     "stream writes inducingType=hermite");
+    fail += failTrue(blob.find("hermiteDirections") != string::npos,
+                     "stream writes hermiteDirections");
+    istringstream in(blob);
+    CGp* round = readGpFromStream(in);
+    fail += failTrue(round != 0 && round->getInducingType() == "hermite",
+                     "stream restore hermite");
+    delete round;
+
+    // Truncated hermite block ⇒ E6 StreamFormatError.
+    {
+      string bad = blob;
+      const size_t pos = bad.find("hermiteDirections");
+      fail += failTrue(pos != string::npos, "locate hermiteDirections for truncate");
+      if(pos != string::npos)
+      {
+        bad.resize(pos);
+        bad += "inducingType=hermite\n";
+        istringstream bin(bad);
+        try
+        {
+          CGp* broken = readGpFromStream(bin);
+          delete broken;
+          fail += 1;
+          cout << "FAILURE: truncated hermite stream should throw." << endl;
+        }
+        catch(ndlexceptions::StreamFormatError&)
+        {
+          cout << "truncated hermite stream throws StreamFormatError." << endl;
+        }
+        catch(ndlexceptions::Error&)
+        {
+          cout << "truncated hermite stream throws Error." << endl;
+        }
+      }
+    }
+  }
+
+  // Points inducing: window_width paths reject.
+  {
+    ToyGp toy(CGp::DTC);
+    try
+    {
+      (void)toy.model->getByPath("inducing.window_width");
+      fail += 1;
+      cout << "FAILURE: points window_width get should throw." << endl;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "getByPath(window_width) points throws Error." << endl;
+    }
+    try
+    {
+      toy.model->setByPath("inducing.window_width.0", 0.1);
+      fail += 1;
+      cout << "FAILURE: points window_width.0 set should throw." << endl;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "setByPath(window_width.0) points throws Error." << endl;
+    }
+  }
+
+  // Legacy (non-whitened) sparsePpa ELBO terms + FITC rejection.
+  {
+    ToyGp dtc(CGp::DTC);
+    dtc.model->setSparseLinalgMode(CGp::SparseLinalgLegacy);
+    const double elbo = dtc.model->sparsePpaElboGpTerms();
+    fail += failTrue(std::isfinite(elbo), "legacy DTC sparsePpaElboGpTerms finite");
+    ToyGp dtcvar(CGp::DTCVAR);
+    dtcvar.model->setSparseLinalgMode(CGp::SparseLinalgLegacy);
+    fail += failTrue(std::isfinite(dtcvar.model->sparsePpaElboGpTerms()),
+                     "legacy DTCVAR sparsePpaElboGpTerms finite");
+    try
+    {
+      ToyGp fitc(CGp::FITC);
+      (void)fitc.model->sparsePpaElboGpTerms();
+      fail += 1;
+      cout << "FAILURE: FITC sparsePpaElboGpTerms should throw." << endl;
+    }
+    catch(ndlexceptions::NotImplementedError&)
+    {
+      cout << "sparsePpaElboGpTerms(FITC) throws NotImplementedError." << endl;
+    }
+  }
+
+  // Success paths: constrain / prior on kernel + likelihood.variance; describe scale + tied s.
+  {
+    CMatrix X(N, Q);
+    CMatrix y(N, 1);
+    fillXy(X, y);
+    CCmpndKern kern(X);
+    kern.addKern(new CRbfKern(X));
+    kern.addKern(new CWhiteKern(X));
+    CGaussianNoise noise(&y);
+    for(int i = 0; i < noise.getOutputDim(); i++)
+      noise.setBiasVal(0.0, i);
+    CGp model(&kern, &noise, &X, CGp::FTC, 0, 0);
+    model.fixLikelihoodVariance(true);
+    model.constrainBounded("rbf.variance", 0.05, 5.0);
+    model.constrainPositive("rbf.inverseWidth");
+    model.addPriorByPath("rbf.variance", new CGaussianDist());
+    model.constrainBounded("likelihood.variance", 1e-4, 2.0);
+    model.constrainPositive("likelihood.variance");
+    model.addPriorByPath("likelihood.variance", new CGammaDist());
+    model.unconstrain("rbf.inverseWidth");
+    model.unconstrain("likelihood.variance");
+    try
+    {
+      model.addPriorByPath("beta", new CGaussianDist());
+      fail += 1;
+      cout << "FAILURE: addPriorByPath(beta) should throw." << endl;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "addPriorByPath(beta) throws Error." << endl;
+    }
+    try
+    {
+      model.constrainBounded("beta", 0.1, 10.0);
+      fail += 1;
+      cout << "FAILURE: constrainBounded(beta) should throw." << endl;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "constrainBounded(beta) throws Error." << endl;
+    }
+    try
+    {
+      (void)model.getByPath("mean_function.offset");
+      fail += 1;
+      cout << "FAILURE: mean_function path without mean should throw." << endl;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "getByPath(mean_function) without mean throws Error." << endl;
+    }
+    model.setOutputScaleLearnt(true);
+    ModelDescription desc = model.describe();
+    bool sawScale = false;
+    for(size_t i = 0; i < desc.params.size(); i++)
+      if(desc.params[i].path.find("scale.") != string::npos)
+        sawScale = true;
+    fail += failTrue(sawScale, "describe lists scale rows");
+  }
+
+  // Tied (single) window_width describe + get/setByPath success.
+  {
+    CMatrix X(N, Q);
+    CMatrix y(N, 1);
+    fillXy(X, y);
+    CMlpKern kern(X);
+    CGaussianNoise noise(&y);
+    for(int i = 0; i < noise.getOutputDim(); i++)
+      noise.setBiasVal(0.0, i);
+    CGp model(&kern, &noise, &X, CGp::DTCVAR, M_ACTIVE, 0);
+    CMatrix W(M_ACTIVE, Q + 2);
+    const double s0 = CInducingWeightSpace::makeRidgeInit(W, M_ACTIVE, Q);
+    // (W, s, learnS, ridge) — default untiedS=false ⇒ single window_width row.
+    model.setInducing(new CInducingWeightSpace(W, s0, true, true));
+    model.setInducingFixed(true);
+    ModelDescription desc = model.describe();
+    bool sawTied = false;
+    for(size_t i = 0; i < desc.params.size(); i++)
+      if(desc.params[i].path == "inducing.window_width")
+        sawTied = true;
+    fail += failTrue(sawTied, "describe lists tied window_width");
+    const double sOld = model.getByPath("inducing.window_width");
+    model.setByPath("inducing.window_width", 0.45);
+    fail += failTrue(fabs(model.getByPath("inducing.window_width") - 0.45) < 1e-12,
+                     "tied window_width set/get");
+    model.setByPath("inducing.window_width", sOld);
+  }
+
+  // Untied window_width.i success + paramPaths listing.
+  {
+    CMatrix X(N, Q);
+    CMatrix y(N, 1);
+    fillXy(X, y);
+    CMlpKern kern(X);
+    CGaussianNoise noise(&y);
+    for(int i = 0; i < noise.getOutputDim(); i++)
+      noise.setBiasVal(0.0, i);
+    CGp model(&kern, &noise, &X, CGp::DTCVAR, M_ACTIVE, 0);
+    CMatrix W(M_ACTIVE, Q + 2);
+    const double s0 = CInducingWeightSpace::makeRidgeInit(W, M_ACTIVE, Q);
+    CInducingWeightSpace* ind = new CInducingWeightSpace(W, s0, true, true);
+    CMatrix sVec(M_ACTIVE, 1);
+    for(unsigned int m = 0; m < M_ACTIVE; m++)
+      sVec.setVal(0.35 + 0.02 * (double)m, m, 0);
+    ind->setWindowWidths(sVec);
+    model.setInducing(ind);
+    model.setInducingFixed(true);
+    const vector<string> paths = model.paramPaths();
+    bool sawUntiedPath = false;
+    for(size_t i = 0; i < paths.size(); i++)
+      if(paths[i].find("inducing.window_width.") != string::npos)
+        sawUntiedPath = true;
+    fail += failTrue(sawUntiedPath, "paramPaths lists untied window widths");
+    const double w0 = model.getByPath("inducing.window_width.0");
+    model.setByPath("inducing.window_width.0", w0 + 0.01);
+    fail += failTrue(fabs(model.getByPath("inducing.window_width.0") - (w0 + 0.01)) < 1e-12,
+                     "untied window_width.0 set/get");
+    try
+    {
+      (void)model.getByPath("inducing.window_width.99");
+      fail += 1;
+      cout << "FAILURE: window_width.99 should throw." << endl;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "getByPath(window_width.99) throws Error." << endl;
+    }
+    try
+    {
+      model.setByPath("inducing.window_width.99", 0.2);
+      fail += 1;
+      cout << "FAILURE: set window_width.99 should throw." << endl;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "setByPath(window_width.99) throws Error." << endl;
+    }
+  }
+
+  // Sparse likelihood.variance path maps to 1/beta; noise prior grad with a prior.
+  {
+    ToyGp toy(CGp::DTC);
+    const double lv = toy.model->getByPath("likelihood.variance");
+    fail += failTrue(fabs(lv - 1.0 / toy.model->getBetaVal()) < 1e-12,
+                     "sparse likelihood.variance == 1/beta");
+    toy.model->addPriorByPath("likelihood.variance", new CGammaDist());
+    fail += failTrue(std::isfinite(toy.model->noisePriorGradVariance()),
+                     "noisePriorGradVariance finite with prior");
+  }
+
+  // Ctor / EP policy throws; greens 2-D stream reject.
+  {
+    CMatrix X(N, Q);
+    CMatrix y(N, 1);
+    fillXy(X, y);
+    CRbfKern kern(X);
+    CGaussianNoise noise(&y);
+    for(int i = 0; i < noise.getOutputDim(); i++)
+      noise.setBiasVal(0.0, i);
+    try
+    {
+      CGp bad(&kern, &noise, &X, 999, 0, 0);
+      fail += 1;
+      cout << "FAILURE: unknown approx type should throw." << endl;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "unknown approx type throws Error." << endl;
+    }
+    try
+    {
+      CGp badSparse(Q, 1, &X, &y, &kern, &noise, CGp::DTC, 0, 0);
+      fail += 1;
+      cout << "FAILURE: sparse with M=0 should throw." << endl;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "sparse M=0 throws Error." << endl;
+    }
+    ToyGp dtc(CGp::DTC);
+    try
+    {
+      dtc.model->setEpInference(true);
+      fail += 1;
+      cout << "FAILURE: EP on sparse should throw." << endl;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "setEpInference(sparse) throws Error." << endl;
+    }
+    try
+    {
+      dtc.model->setLaplaceInference(true);
+      fail += 1;
+      cout << "FAILURE: Laplace on sparse should throw." << endl;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "setLaplaceInference(sparse) throws Error." << endl;
+    }
+
+    // Hand-craft greens on 2-D X_u → StreamFormatError.
+    {
+      CMatrix X2(N, 2);
+      CMatrix y2(N, 1);
+      for(unsigned int i = 0; i < N; i++)
+      {
+        X2.setVal(-1.0 + 2.0 * (double)i / (double)(N - 1), i, 0);
+        X2.setVal(0.1 * (double)i, i, 1);
+        y2.setVal(sin(X2.getVal(i, 0)), i, 0);
+      }
+      CRbfKern kern2(X2);
+      CGaussianNoise noise2(&y2);
+      for(int i = 0; i < noise2.getOutputDim(); i++)
+        noise2.setBiasVal(0.0, i);
+      CGp model2(&kern2, &noise2, &X2, CGp::DTC, M_ACTIVE, 0);
+      CMatrix Xu2(M_ACTIVE, 2);
+      for(unsigned int i = 0; i < M_ACTIVE; i++)
+        Xu2.copyRowRow(i, X2, i);
+      model2.setInducingVals(Xu2);
+      model2.setBetaVal(10.0);
+      ostringstream out;
+      writeGpToStream(model2, out);
+      string blob = out.str();
+      const string needle = "inducingType=points";
+      const size_t pos = blob.find(needle);
+      fail += failTrue(pos != string::npos, "locate points for greens rewrite");
+      if(pos != string::npos)
+      {
+        blob.replace(pos, needle.size(), "inducingType=greens");
+        istringstream in(blob);
+        try
+        {
+          CGp* bad = readGpFromStream(in);
+          delete bad;
+          fail += 1;
+          cout << "FAILURE: greens on 2-D should throw." << endl;
+        }
+        catch(ndlexceptions::StreamFormatError&)
+        {
+          cout << "greens on 2-D stream throws StreamFormatError." << endl;
+        }
+        catch(ndlexceptions::Error&)
+        {
+          cout << "greens on 2-D stream throws Error." << endl;
+        }
+      }
+    }
+  }
+
+  return fail;
+}
+
 int main()
 {
   int fail = 0;
   try
   {
     fail += testPathTiesRawOptAndDescribe();
+    fail += testHermiteLegacyElboAndPathPriors();
     fail += testCip0045UntiedSDerivative();
     fail += testCip0045OddWindows();
     fail += testCip0045OddStream();

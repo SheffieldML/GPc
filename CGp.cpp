@@ -228,11 +228,10 @@ double CGp::epLogLikelihood() const
     pmean->compute(m0, *pX);  // prior mean of f; EP works on f directly (no scale/bias)
   }
   const CMatrix* pm0 = pmean ? &m0 : 0;
-  if(epUsesBlockEngine())
-    epLogMarginalCache = epEngine.runBlock(std::vector<CMatrix>(1, Kep), *py, *pnoise,
-                                           epSites, epMu, epVarDiag, pm0);
-  else
-    epLogMarginalCache = epEngine.run(Kep, *py, epSites, epMu, epVarDiag, pm0);
+  // epUsesBlockEngine() is currently always true; keep the block path only.
+  SANITYCHECK(epUsesBlockEngine());
+  epLogMarginalCache = epEngine.runBlock(std::vector<CMatrix>(1, Kep), *py, *pnoise,
+                                         epSites, epMu, epVarDiag, pm0);
   epUpToDate = true;
   return epLogMarginalCache + pkern->priorLogProb();
 }
@@ -250,17 +249,7 @@ void CGp::epLatentMeanVar(CMatrix& mu, CMatrix& varDiag, const CMatrix& Xin) con
   CMatrix kss(nt, 1);
   for(unsigned int i = 0; i < nt; i++)
     kss.setVal(pkern->diagComputeElement(Xin, i), i, 0);
-  if(!epUsesBlockEngine())
-  {
-    epEngine.predictiveMeanVar(Kx, kss, mu, varDiag);
-    if(pmean)
-    {
-      CMatrix mx(nt, getOutputDim());
-      pmean->compute(mx, Xin);
-      mu.axpy(mx, 1.0);
-    }
-    return;
-  }
+  SANITYCHECK(epUsesBlockEngine());
   const unsigned int D = getOutputDim();
   mu.resize(nt, D);
   varDiag.resize(nt, D);
@@ -1746,10 +1735,8 @@ unsigned int CGp::getOptNumParams() const
   {
     if(!isInducingFixed()) 
     {
-      if(pInducing != 0)
-        tot += pInducing->getNumParams();
-      else
-        tot += numActive*getInputDim();
+      SANITYCHECK(pInducing != 0);
+      tot += pInducing->getNumParams();
     }
     if(!betaFixed)
       tot++; // for beta value (aliases likelihood.variance).
@@ -1805,22 +1792,9 @@ void CGp::getOptParams(CMatrix& param) const
   {
     if(!isInducingFixed()) 
     {
-      if(pInducing != 0)
-      {
-        pInducing->getParams(param, counter);
-        counter += pInducing->getNumParams();
-      }
-      else
-      {
-        for(unsigned int j=0; j<getInputDim(); j++) 
-        { 
-          for(unsigned int i=0; i<numActive; i++) 
-          {
-            param.setVal(X_u.getVal(i, j), counter);
-            counter++;
-          }
-        }
-      }
+      SANITYCHECK(pInducing != 0);
+      pInducing->getParams(param, counter);
+      counter += pInducing->getNumParams();
     }
   }
   for(unsigned int i=0; i<pkern->getNumParams(); i++)
@@ -1891,22 +1865,9 @@ void CGp::setOptParams(const CMatrix& param)
   {
     if(!isInducingFixed()) 
     {
-      if(pInducing != 0)
-      {
-        pInducing->setParams(param, counter);
-        counter += pInducing->getNumParams();
-      }
-      else
-      {
-        for(unsigned int j=0; j<getInputDim(); j++) 
-        {
-          for(unsigned int i=0; i<numActive; i++) 
-          {
-            X_u.setVal(param.getVal(counter), i, j);
-            counter++;
-          }
-        }
-      }
+      SANITYCHECK(pInducing != 0);
+      pInducing->setParams(param, counter);
+      counter += pInducing->getNumParams();
     }
   }
   for(unsigned int i=0; i<pkern->getNumParams(); i++) 
@@ -1974,17 +1935,10 @@ void CGp::getRawOptParams(CMatrix& param) const
   unsigned int counter = 0;
   if(!isInducingFixed())
   {
-    if(pInducing != 0)
-    {
-      pInducing->getRawParams(param, counter);
-      counter += pInducing->getNumParams();
-    }
-    else
-    {
-      for(unsigned int j = 0; j < getInputDim(); j++)
-        for(unsigned int i = 0; i < numActive; i++)
-          param.setVal(X_u.getVal(i, j), counter++);
-    }
+    // CIP-001C: sparse models always own a CInducing.
+    SANITYCHECK(pInducing != 0);
+    pInducing->getRawParams(param, counter);
+    counter += pInducing->getNumParams();
   }
   for(unsigned int i = 0; i < pkern->getNumParams(); i++)
   {
@@ -2015,17 +1969,9 @@ void CGp::setRawOptParams(const CMatrix& param)
   unsigned int counter = 0;
   if(!isInducingFixed())
   {
-    if(pInducing != 0)
-    {
-      pInducing->setRawParams(param, counter);
-      counter += pInducing->getNumParams();
-    }
-    else
-    {
-      for(unsigned int j = 0; j < getInputDim(); j++)
-        for(unsigned int i = 0; i < numActive; i++)
-          X_u.setVal(param.getVal(counter++), i, j);
-    }
+    SANITYCHECK(pInducing != 0);
+    pInducing->setRawParams(param, counter);
+    counter += pInducing->getNumParams();
   }
   for(unsigned int i = 0; i < pkern->getNumParams(); i++)
   {
@@ -2481,17 +2427,8 @@ void CGp::_updateK() const
 
 void CGp::_multiplyInvKuu(CMatrix& out, const CMatrix& rhs) const
 {
-  // out = K_uu^{-1} rhs. Upper Cholesky LcholK = U with K_uu = U^T U.
-  if(isWhitenedSparseLinalg())
-  {
-    out.deepCopy(rhs);
-    out.trsm(LcholK, 1.0, "l", "u", "t", "n"); // U^{-T} rhs
-    out.trsm(LcholK, 1.0, "l", "u", "n", "n"); // U^{-1} U^{-T} rhs
-  }
-  else
-  {
-    out.gemm(invK_uu, rhs, 1.0, 0.0, "n", "n");
-  }
+  // Legacy sparse paths only (whitened modes never call this).
+  out.gemm(invK_uu, rhs, 1.0, 0.0, "n", "n");
 }
 
 void CGp::_whitenKuf(CMatrix& Bout, const CMatrix& Kuf) const
@@ -3373,7 +3310,9 @@ void CGp::updateG() const
   case PEP:
   case PITC:
     gpCovGrads();
-    if(pInducing != 0)
+    // CIP-001C always attaches a CInducing (points by default) in
+    // initSparseStoreage; the pre-001C null-inducing GradX path is gone.
+    SANITYCHECK(pInducing != 0);
     {
       CMatrix* gXptr = isOptimiseX() ? &gXorW : 0;
       // Pass cached K_uu/K_uf into inducingGradZ (skip RBF recompute; CoE 2026-11-22).
@@ -3381,52 +3320,6 @@ void CGp::updateG() const
       pInducing->gradFromKuuKuf(g_param, gX_u, gXptr, *pkern, *pX,
                                gK_uu, gK_uf, isOptimiseX(), true,
                                &K_uu, &K_uf);
-    }
-    else
-    {
-      pkern->getGradTransParams(tempG, X_u, gK_uu, true);
-      // should we regularize here? I.e. should the true at the end be false?
-      pkern->getGradTransParams(tempG2, X_u, *pX, gK_uf, true);
-      for(unsigned int i=0; i<numKernParams; i++) 
-      {
-        g_param.addVal(tempG.getVal(i), i);
-        g_param.addVal(tempG2.getVal(i), i);
-      }
-      if(!isInducingFixed()) 
-      {
-        // Compute gradients with respect to X_u
-        pkern->getDiagGradX(dgKX, X_u);
-        // compute portion associated with gK_uf
-        for(unsigned int i=0; i<numActive; i++) 
-        {
-          pkern->getGradX(gKX_uf, X_u, i, *pX);
-          pkern->getGradX(gKX, X_u, i, X_u);
-          gKX.scale(2.0); // accounts for fact that covGrad is symmetric.
-          gKX.copyRowRow(i, dgKX, i);
-          gX_u.resize(numActive, getInputDim());
-          for(unsigned int j=0; j<getInputDim(); j++) 
-          {
-            gX_u.setVal(gKX.dotColCol(j, gK_uu, i), i, j);
-          }
-          for(unsigned int j=0; j<getInputDim(); j++) 
-          {
-            gX_u.addVal(gKX_uf.dotColRow(j, gK_uf, i), i, j); 
-          }
-        }
-        if(isOptimiseX())
-        {
-          // for FITC and PITC need extra terms (see matlab code). This
-          // is sufficient for DTC and DTCVAR.
-          for(unsigned int i=0; i<getNumData(); i++)
-          {
-            pkern->getGradX(gKX_uf2, *pX, i, X_u);
-            for(unsigned int j=0; j<getInputDim(); j++)
-            {
-              gXorW.setVal(gKX_uf2.dotColCol(j, gK_uf, i), i, j);
-            }
-          }
-        }
-      }
     }
     break;
   }

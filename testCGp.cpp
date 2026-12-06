@@ -6,6 +6,7 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <vector>
 #include "CGp.h"
 #include "CKern.h"
 #include "CMatrix.h"
@@ -4159,11 +4160,248 @@ int testCip0045RedundancyReport()
   return fail;
 }
 
+// CIP-0054 / restore CGp ≥95%: path ties, raw opt params, describe window widths.
+int testPathTiesRawOptAndDescribe()
+{
+  int fail = 0;
+  cout << "==== testCGp path ties / raw opt / describe (CIP-0054) ====" << endl;
+
+  // Path tying on a two-RBF compound (native counterpart of python CIP-0050).
+  {
+    CMatrix X(N, Q);
+    CMatrix y(N, 1);
+    fillXy(X, y);
+    CCmpndKern kern(X);
+    kern.addKern(new CRbfKern(X));
+    kern.addKern(new CRbfKern(X));
+    kern.addKern(new CWhiteKern(X));
+    CGaussianNoise noise(&y);
+    for(int i = 0; i < noise.getOutputDim(); i++)
+      noise.setBiasVal(0.0, i);
+    CGp model(&kern, &noise, &X, CGp::FTC, 0, 0);
+    model.fixLikelihoodVariance(true);
+
+    try
+    {
+      vector<string> one;
+      one.push_back("rbf.lengthscale");
+      model.tie(one);
+      fail += 1;
+      cout << "FAILURE: tie with one path should throw." << endl;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "tie(<2 paths) throws Error." << endl;
+    }
+
+    try
+    {
+      vector<string> bad;
+      bad.push_back("rbf.lengthscale");
+      bad.push_back("likelihood.variance");
+      model.tie(bad);
+      fail += 1;
+      cout << "FAILURE: tie kernel+likelihood should throw." << endl;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "tie(non-kernel path) throws Error." << endl;
+    }
+
+    model.setByPath("rbf.lengthscale", 1.25);
+    model.setByPath("rbf_1.lengthscale", 3.5);
+    vector<string> paths;
+    paths.push_back("rbf.lengthscale");
+    paths.push_back("rbf_1.lengthscale");
+    model.tie(paths);
+    fail += failTrue(model.ties().size() == 1, "ties() size after tie");
+    fail += failTrue(fabs(model.getByPath("rbf.lengthscale")
+                          - model.getByPath("rbf_1.lengthscale")) < 1e-14,
+                     "tie copies canonical lengthscale");
+    // Optimiser vector collapses followers; round-trip should keep ties equal.
+    {
+      const unsigned int nOpt = model.getOptNumParams();
+      CMatrix p(1, nOpt);
+      model.getOptParams(p);
+      p.setVal(p.getVal(0) + 0.01, 0);
+      model.setOptParams(p);
+      fail += failTrue(fabs(model.getByPath("rbf.lengthscale")
+                            - model.getByPath("rbf_1.lengthscale")) < 1e-12,
+                       "tied lengthscales stay equal after setOptParams");
+    }
+
+    try
+    {
+      model.constrainBounded("not.a.path", 0.1, 2.0);
+      fail += 1;
+      cout << "FAILURE: constrainBounded bad path should throw." << endl;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "constrainBounded(bad path) throws Error." << endl;
+    }
+    try
+    {
+      model.constrainPositive("not.a.path");
+      fail += 1;
+      cout << "FAILURE: constrainPositive bad path should throw." << endl;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "constrainPositive(bad path) throws Error." << endl;
+    }
+    try
+    {
+      model.unconstrain("not.a.path");
+      fail += 1;
+      cout << "FAILURE: unconstrain bad path should throw." << endl;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "unconstrain(bad path) throws Error." << endl;
+    }
+
+    model.untie("rbf_1.lengthscale");
+    fail += failTrue(model.ties().empty(), "ties empty after untie follower");
+    model.tie(paths);
+    model.clearTies();
+    fail += failTrue(model.ties().empty(), "ties empty after clearTies");
+  }
+
+  // Raw opt params: weight-space inducing implements getRawParams (points do not).
+  {
+    CMatrix X(N, Q);
+    CMatrix y(N, 1);
+    fillXy(X, y);
+    CMlpKern kern(X);
+    CGaussianNoise noise(&y);
+    for(int i = 0; i < noise.getOutputDim(); i++)
+      noise.setBiasVal(0.0, i);
+    const unsigned int M = 4;
+    CGp model(&kern, &noise, &X, CGp::DTCVAR, M, 0);
+    CMatrix W(M, Q + 2);
+    const double s0 = CInducingWeightSpace::makeRidgeInit(W, M, Q);
+    model.setInducing(new CInducingWeightSpace(W, s0, true, false));
+    model.setInducingFixed(false);
+    model.setOutputScaleLearnt(true);
+    model.initStoreage();
+    model.setBetaVal(10.0);
+    model.setScaleVal(1.25, 0);
+    const unsigned int n = model.getOptNumParams();
+    CMatrix raw(1, n);
+    model.getRawOptParams(raw);
+    CMatrix raw2(1, n);
+    raw2.deepCopy(raw);
+    raw2.setVal(raw.getVal(0) + 1e-3, 0);
+    model.setRawOptParams(raw2);
+    CMatrix raw3(1, n);
+    model.getRawOptParams(raw3);
+    fail += failTrue(fabs(raw3.getVal(0) - raw2.getVal(0)) < 1e-12,
+                     "raw opt params round-trip first entry");
+    model.setRawOptParams(raw);
+
+    try
+    {
+      ToyGp ftc(CGp::FTC);
+      CMatrix p(1, ftc.model->getOptNumParams());
+      ftc.model->getRawOptParams(p);
+      fail += 1;
+      cout << "FAILURE: getRawOptParams FTC should throw." << endl;
+    }
+    catch(ndlexceptions::NotImplementedError&)
+    {
+      cout << "getRawOptParams(FTC) throws NotImplementedError." << endl;
+    }
+    try
+    {
+      ToyGp ftc(CGp::FTC);
+      CMatrix p(1, max(1u, ftc.model->getOptNumParams()));
+      p.zeros();
+      ftc.model->setRawOptParams(p);
+      fail += 1;
+      cout << "FAILURE: setRawOptParams FTC should throw." << endl;
+    }
+    catch(ndlexceptions::NotImplementedError&)
+    {
+      cout << "setRawOptParams(FTC) throws NotImplementedError." << endl;
+    }
+    try
+    {
+      ToyGp ftc(CGp::FTC);
+      (void)ftc.model->sparsePpaElboGpTerms();
+      fail += 1;
+      cout << "FAILURE: sparsePpaElboGpTerms FTC should throw." << endl;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "sparsePpaElboGpTerms(FTC) throws Error." << endl;
+    }
+  }
+
+  // describe() rows for untied window widths (M>12 hits the "+ more" branch).
+  {
+    const unsigned int M = 16;
+    const unsigned int Nbig = 24;
+    CMatrix X(Nbig, Q);
+    CMatrix y(Nbig, 1);
+    for(unsigned int i = 0; i < Nbig; i++)
+    {
+      const double xv = -1.0 + 2.0 * (double)i / (double)(Nbig - 1);
+      X.setVal(xv, i, 0);
+      y.setVal(sin(xv), i, 0);
+    }
+    CMlpKern kern(X);
+    CGaussianNoise noise(&y);
+    for(int i = 0; i < noise.getOutputDim(); i++)
+      noise.setBiasVal(0.0, i);
+    CGp model(&kern, &noise, &X, CGp::DTCVAR, M, 0);
+    CMatrix W(M, Q + 2);
+    const double s0 = CInducingWeightSpace::makeRidgeInit(W, M, Q);
+    CInducingWeightSpace* ind = new CInducingWeightSpace(W, s0, true, true);
+    CMatrix sVec(M, 1);
+    for(unsigned int m = 0; m < M; m++)
+      sVec.setVal(0.3 + 0.02 * (double)m, m, 0);
+    ind->setWindowWidths(sVec);
+    model.setInducing(ind);
+    model.setInducingFixed(true);
+    ModelDescription desc = model.describe();
+    bool sawWindow = false;
+    bool sawMore = false;
+    for(size_t i = 0; i < desc.params.size(); i++)
+    {
+      if(desc.params[i].path.find("inducing.window_width") != string::npos)
+        sawWindow = true;
+      if(desc.params[i].path.find("more)") != string::npos)
+        sawMore = true;
+    }
+    fail += failTrue(sawWindow, "describe lists window_width rows");
+    fail += failTrue(sawMore, "describe summarizes many untied widths");
+    ostringstream os;
+    model.display(os);
+    fail += failTrue(os.str().find("window_width") != string::npos,
+                     "display mentions window_width");
+  }
+
+  // equals: sparse beta / mean mismatch arms.
+  {
+    ToyGp a(CGp::DTC);
+    ToyGp b(CGp::DTC);
+    fail += failTrue(a.model->equals(*b.model), "equals identical DTC toys");
+    b.model->setBetaVal(a.model->getBetaVal() + 1.0);
+    fail += failTrue(!a.model->equals(*b.model), "equals detects beta mismatch");
+    ToyGp ftc(CGp::FTC);
+    fail += failTrue(!a.model->equals(*ftc.model), "equals detects approx mismatch");
+  }
+
+  return fail;
+}
+
 int main()
 {
   int fail = 0;
   try
   {
+    fail += testPathTiesRawOptAndDescribe();
     fail += testCip0045UntiedSDerivative();
     fail += testCip0045OddWindows();
     fail += testCip0045OddStream();

@@ -46,3 +46,6 @@ Task created after CIP-0039 delivery exposed ~87% on Actions.
 
 ### 2026-12-06
 Moved to In Progress after #216 merged (Coverage still reports **87.34%** = 2864/3279). CIP-0039 Closed. Working on miss inventory + drivers.
+
+### 2026-12-06 (later)
+Added `testPathTiesRawOptAndDescribe` in `testCGp.cpp` (path ties, raw opt params, untied window `describe`, equals arms). Local subset measures **89.07%** (2933/3293); still ~196 lines short of 95%. Gate remains soft.

@@ -144,6 +144,12 @@ python-gpc: libgp$(LIBSEXT)
 python-gpc-test: python-gpc
 	$(MAKE) -C python test
 
+# Shared object lists must appear before any rule that expands $(KERN_OBJS) /
+# $(LIBGP_OBJS) — Make evaluates prerequisites immediately (CIP-004B CI fix).
+# CIP-001D / CIP-0035 / CIP-004B: GPLVM façades + DeepGP + SDE/state-space in libgp.
+KERN_OBJS = CKern.o CSde.o
+LIBGP_OBJS = CGp.o CStateSpace.o CInducing.o CCholAdjoint.o CLQAdjoint.o CClctrl.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o CInlaHyperparameters.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CMultioutput.o CDist.o ndlassert.o CMltools.o CGplvm.o CBayesGplvm.o CMrd.o CSvgp.o CAdam.o CStochasticOptimisable.o CDeepGp.o CHmc.o CVariationalTarget.o CJson.o CInterchange.o
+
 # CIP-0013: objective+gradient timing harness (use RELEASE=1 for timed builds).
 bench: benchGPc
 benchGPc: bench/benchGPc.o CDeepGp.o CAdam.o CStochasticOptimisable.o CMltools.o CGp.o CSvgp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o ndlassert.o
@@ -210,10 +216,6 @@ ivm: ivm.o CClctrl.o CIvm.o CMatrix.o ndlfortran.o CNoise.o ndlutil.o ndlstrutil
 ppa: ppa.o CClctrl.o CPpa.o CSparsePpa.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
-
-# CIP-001D / CIP-0035: GPLVM façades + DeepGP (SVGP/Adam) in libgp.
-KERN_OBJS = CKern.o CSde.o
-LIBGP_OBJS = CGp.o CStateSpace.o CInducing.o CCholAdjoint.o CLQAdjoint.o CClctrl.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o CInlaHyperparameters.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CMultioutput.o CDist.o ndlassert.o CMltools.o CGplvm.o CBayesGplvm.o CMrd.o CSvgp.o CAdam.o CStochasticOptimisable.o CDeepGp.o CHmc.o CVariationalTarget.o CJson.o CInterchange.o
 
 gp: gp.o $(LIBGP_OBJS)
 	$(LD) ${XLINKERFLAGS} -o gp gp.o $(LIBGP_OBJS) $(LDFLAGS)

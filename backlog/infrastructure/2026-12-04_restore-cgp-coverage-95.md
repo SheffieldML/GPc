@@ -1,10 +1,10 @@
 ---
 id: "2026-12-04_restore-cgp-coverage-95"
 title: "Restore CIP-0011 CGp.cpp ≥ 95% Coverage hard gate"
-status: "Proposed"
+status: "In Progress"
 priority: "High"
 created: "2026-12-04"
-last_updated: "2026-12-04"
+last_updated: "2026-12-06"
 category: "infrastructure"
 related_cips: ["0011", "0039", "0054"]
 owner: "Neil Lawrence"
@@ -43,3 +43,6 @@ tags:
 
 ### 2026-12-04
 Task created after CIP-0039 delivery exposed ~87% on Actions.
+
+### 2026-12-06
+Moved to In Progress after #216 merged (Coverage still reports **87.34%** = 2864/3279). CIP-0039 Closed. Working on miss inventory + drivers.

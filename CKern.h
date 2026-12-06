@@ -31,6 +31,35 @@ using namespace std;
 
 const string KERNVERSION="0.1";
 
+// CIP-004B: LTI SDE / state-space matrices for a kernel (native param order).
+struct CSdeState {
+  CMatrix F;
+  CMatrix L;
+  CMatrix Qc;
+  CMatrix H;
+  CMatrix Pinf;
+  CMatrix P0;
+  vector<CMatrix> dF;
+  vector<CMatrix> dQc;
+  vector<CMatrix> dPinf;
+  vector<CMatrix> dP0;
+
+  void resizeDerivs(unsigned int nParams, unsigned int stateDim, unsigned int noiseDim)
+  {
+    dF.assign(nParams, CMatrix(stateDim, stateDim));
+    dQc.assign(nParams, CMatrix(noiseDim, noiseDim));
+    dPinf.assign(nParams, CMatrix(stateDim, stateDim));
+    dP0.assign(nParams, CMatrix(stateDim, stateDim));
+    for(unsigned int p = 0; p < nParams; p++)
+    {
+      dF[p].zeros();
+      dQc[p].zeros();
+      dPinf[p].zeros();
+      dP0[p].zeros();
+    }
+  }
+};
+
 // The base class for all kernels. It implements: CMatinterface, for
 // saving and loading from MATLAB; CRegularisable, for placing priors
 // over parameters; CTransformable, for allowing parameters to be
@@ -118,6 +147,9 @@ class CKern : public CMatInterface, public CStreamInterface, public CTransformab
   // CIP-0040 Phase 1c: true when diagCompute is a stochastic unbiased estimate of the exact
   // diagonal (it may then fall below the Nystrom term; callers must not clamp it).
   virtual bool diagIsEstimated() const { return false; }
+  // CIP-004B: continuous-time SDE representation for state-space inference.
+  virtual bool hasSdeRepresentation() const { return false; }
+  virtual void sdeStateSpace(CSdeState& out) const;
   // Dimension of the space the weight-space families (ridge / Hermite windows) live over:
   // the input dimension, except for the convolutional kernel, where it is the patch dimension.
   virtual unsigned int wsDomainDim() const { return getInputDim(); }
@@ -805,6 +837,10 @@ class CCmpndKern: public CComponentKern {
     return new CCmpndKern(*this);
   }
   //CCmpndKern(vector<CKern*> kernels);
+
+  // CIP-004B: block-diagonal SDE stack when every component has an SDE form.
+  bool hasSdeRepresentation() const;
+  void sdeStateSpace(CSdeState& out) const;
   
   double getVariance() const;
   void setVariance(double val)
@@ -910,6 +946,10 @@ class CTensorKern: public CComponentKern {
   }
   CTensorKern(const CTensorKern&, unsigned int i);
   //CTensorKern(vector<CKern*> kernels);
+
+  // CIP-004B: Kronecker-product SDE composition (GPy Prod.sde).
+  bool hasSdeRepresentation() const;
+  void sdeStateSpace(CSdeState& out) const;
   
   double getVariance() const;
   void setVariance(double val)

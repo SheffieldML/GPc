@@ -96,6 +96,9 @@ ALL_BINARIES = benchGPc \
   testGpyPhase4Kern \
   testGpyPhase5Kern \
   testGpyPhase6Kern \
+  testSdeKern \
+  testStateSpace \
+  testSdePhase3 \
   testMatrix \
   testClctrl \
   testCholAdjoint \
@@ -141,75 +144,78 @@ python-gpc: libgp$(LIBSEXT)
 python-gpc-test: python-gpc
 	$(MAKE) -C python test
 
+# Shared object lists must appear before any rule that expands $(KERN_OBJS) /
+# $(LIBGP_OBJS) — Make evaluates prerequisites immediately (CIP-004B CI fix).
+# CIP-001D / CIP-0035 / CIP-004B: GPLVM façades + DeepGP + SDE/state-space in libgp.
+KERN_OBJS = CKern.o CSde.o
+LIBGP_OBJS = CGp.o CStateSpace.o CInducing.o CCholAdjoint.o CLQAdjoint.o CClctrl.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o CInlaHyperparameters.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CMultioutput.o CDist.o ndlassert.o CMltools.o CGplvm.o CBayesGplvm.o CMrd.o CSvgp.o CAdam.o CStochasticOptimisable.o CDeepGp.o CHmc.o CVariationalTarget.o CJson.o CInterchange.o
+
 # CIP-0013: objective+gradient timing harness (use RELEASE=1 for timed builds).
 bench: benchGPc
-benchGPc: bench/benchGPc.o CDeepGp.o CAdam.o CStochasticOptimisable.o CMltools.o CGp.o CSvgp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o ndlassert.o
+benchGPc: bench/benchGPc.o CDeepGp.o CAdam.o CStochasticOptimisable.o CMltools.o CGp.o CSvgp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
 # CIP-0015 API demos (docs/tutorials/) — Stage 1 + Phase B
 demos: demo_regression_1d demo_sparse_dtcvar demo_compound_paths demo_coregionalization_toy demo_bayes_gplvm demo_mrd
 
-demo_regression_1d: demo_regression_1d.o CClctrl.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o ndlassert.o
+demo_regression_1d: demo_regression_1d.o CClctrl.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 demo_regression_1d.o: examples/demo_regression_1d.cpp $(BUILDFLAGS)
 	$(CC) -c $< -o $@ $(CCFLAGS)
 
-demo_sparse_dtcvar: demo_sparse_dtcvar.o CClctrl.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o ndlassert.o
+demo_sparse_dtcvar: demo_sparse_dtcvar.o CClctrl.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 demo_sparse_dtcvar.o: examples/demo_sparse_dtcvar.cpp $(BUILDFLAGS)
 	$(CC) -c $< -o $@ $(CCFLAGS)
 
-demo_compound_paths: demo_compound_paths.o CClctrl.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o ndlassert.o
+demo_compound_paths: demo_compound_paths.o CClctrl.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 demo_compound_paths.o: examples/demo_compound_paths.cpp $(BUILDFLAGS)
 	$(CC) -c $< -o $@ $(CCFLAGS)
 
-demo_coregionalization_toy: demo_coregionalization_toy.o CMultioutput.o CClctrl.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o ndlassert.o
+demo_coregionalization_toy: demo_coregionalization_toy.o CMultioutput.o CClctrl.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 demo_coregionalization_toy.o: examples/demo_coregionalization_toy.cpp $(BUILDFLAGS)
 	$(CC) -c $< -o $@ $(CCFLAGS)
 
 # CIP-0017 Phase 2: Bayesian GP-LVM demo.
-demo_bayes_gplvm: demo_bayes_gplvm.o CBayesGplvm.o CMatrix.o ndlfortran.o CKern.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o CClctrl.o ndlassert.o
+demo_bayes_gplvm: demo_bayes_gplvm.o CBayesGplvm.o CMatrix.o ndlfortran.o $(KERN_OBJS) CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o CClctrl.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 demo_bayes_gplvm.o: examples/demo_bayes_gplvm.cpp $(BUILDFLAGS)
 	$(CC) -c $< -o $@ $(CCFLAGS)
 
-gplvm: gplvm.o CClctrl.o CGplvm.o CMatrix.o ndlfortran.o CNoise.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o ndlassert.o
+gplvm: gplvm.o CClctrl.o CGplvm.o CMatrix.o ndlfortran.o CNoise.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
 # CIP-0017: Bayesian GP-LVM CLI.
-bgplvm: bgplvm.o CClctrl.o CBayesGplvm.o CSviBayesGplvm.o CSvgp.o CAdam.o CStochasticOptimisable.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CMltools.o ndlassert.o
+bgplvm: bgplvm.o CClctrl.o CBayesGplvm.o CSviBayesGplvm.o CSvgp.o CAdam.o CStochasticOptimisable.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
 # CIP-0035: deep GP CLI.
-deepgp: deepgp.o CClctrl.o CDeepGp.o CSvgp.o CAdam.o CStochasticOptimisable.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CMltools.o ndlassert.o
+deepgp: deepgp.o CClctrl.o CDeepGp.o CSvgp.o CAdam.o CStochasticOptimisable.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 # CIP-002A Phase 5: SVGP CLI (Gaussian learn / display + .model stream).
-svgp: svgp.o CClctrl.o CSvgp.o CAdam.o CStochasticOptimisable.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CMltools.o ndlassert.o
+svgp: svgp.o CClctrl.o CSvgp.o CAdam.o CStochasticOptimisable.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
-ivm: ivm.o CClctrl.o CIvm.o CMatrix.o ndlfortran.o CNoise.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o ndlassert.o
+ivm: ivm.o CClctrl.o CIvm.o CMatrix.o ndlfortran.o CNoise.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
 # CIP-0023 dense PPA + CIP-0026 sparse (CSparsePpa / CGp) learn path.
-ppa: ppa.o CClctrl.o CPpa.o CSparsePpa.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CMltools.o ndlassert.o
+ppa: ppa.o CClctrl.o CPpa.o CSparsePpa.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
-
-# CIP-001D / CIP-0035: GPLVM façades + DeepGP (SVGP/Adam) in libgp.
-LIBGP_OBJS = CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CClctrl.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o CInlaHyperparameters.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CMultioutput.o CDist.o ndlassert.o CMltools.o CGplvm.o CBayesGplvm.o CMrd.o CSvgp.o CAdam.o CStochasticOptimisable.o CDeepGp.o CHmc.o CVariationalTarget.o CJson.o CInterchange.o
 
 gp: gp.o $(LIBGP_OBJS)
 	$(LD) ${XLINKERFLAGS} -o gp gp.o $(LIBGP_OBJS) $(LDFLAGS)
@@ -225,7 +231,7 @@ libgp$(LIBDEXT): $(LIBGP_OBJS)
 # Full historical suite still needs the MATLAB interface (_NDLMATLAB) for object I/O
 # (kernels/noise/models as structs). Numeric fixtures can use libmatio instead:
 #   make USE_MATIO=1 matio-tests
-tests: testDist testGp testIvm testKern testMatrix testMltools testNdlutil testNoise testNoiseBatched testNoiseInLikelihood testNoiseBlock testRobustMax testSoftmax testSkewNoise testLikelihoodZoo testLaplaceGrad testInlaHyperparameters testCip0027Perf testIvmSoftener testEp testEpBlock testTransform testOptimisable testParamPaths testCGp testCoregionalize testSimKern testLfmKern testGpyPhase1Kern testGpyPhase2Kern testGpyPhase3Kern testGpyPhase4Kern testGpyPhase5Kern testGpyPhase6Kern testPsi testWnHankel testBayesGplvm testMrd testCholAdjoint testLQAdjoint testClctrl testPpa testSparsePpa testSvgp testSvgpBlock testSviBayesGplvm testDeepGp testDiagGradParams testInducingGradZ testRelu testConvKern testInducingPatches testConvWeightSpace testConvLocation testInducingHermite testNoisePrior testMean testMeanEp testSvgpMean testHmc testVariationalHmc testInterchange
+tests: testDist testGp testIvm testKern testMatrix testMltools testNdlutil testNoise testNoiseBatched testNoiseInLikelihood testNoiseBlock testRobustMax testSoftmax testSkewNoise testLikelihoodZoo testLaplaceGrad testInlaHyperparameters testCip0027Perf testIvmSoftener testEp testEpBlock testTransform testOptimisable testParamPaths testCGp testCoregionalize testSimKern testLfmKern testGpyPhase1Kern testGpyPhase2Kern testGpyPhase3Kern testGpyPhase4Kern testGpyPhase5Kern testGpyPhase6Kern testSdeKern testStateSpace testSdePhase3 testPsi testWnHankel testBayesGplvm testMrd testCholAdjoint testLQAdjoint testClctrl testPpa testSparsePpa testSvgp testSvgpBlock testSviBayesGplvm testDeepGp testDiagGradParams testInducingGradZ testRelu testConvKern testInducingPatches testConvWeightSpace testConvLocation testInducingHermite testNoisePrior testMean testMeanEp testSvgpMean testHmc testVariationalHmc testInterchange
 
 # Reference tests runnable without MATLAB (CIP-0001 / REQ-0002): numeric .mat via matio.
 # testOptimisable needs no .mat fixtures but is part of the hard gate (CIP-0010).
@@ -242,7 +248,7 @@ tests: testDist testGp testIvm testKern testMatrix testMltools testNdlutil testN
 # CIP-0054: fold CIP-0039 / hub drivers into the shared matio gate (Coverage + Reference).
 # testSparsePpa (CIP-0026), testSvgp (CIP-002A), testPpa (CIP-0023), testSvgpBlock,
 # testSviBayesGplvm (CIP-0030), testDeepGp (CIP-0035).
-matio-tests: testDist testKern testMatrix testMltools testIvm testNdlutil testNoise testNoiseBatched testNoiseInLikelihood testNoiseBlock testRobustMax testSoftmax testSkewNoise testLikelihoodZoo testLaplaceGrad testInlaHyperparameters testCip0027Perf testIvmSoftener testEp testEpBlock testTransform testGp testOptimisable testParamPaths testCGp testCholAdjoint testLQAdjoint testCoregionalize testSimKern testLfmKern testGpyPhase1Kern testGpyPhase2Kern testGpyPhase3Kern testGpyPhase4Kern testGpyPhase5Kern testGpyPhase6Kern testPsi testWnHankel testBayesGplvm testMrd testClctrl testDiagGradParams testInducingGradZ testRelu testConvKern testInducingPatches testConvWeightSpace testConvLocation testInducingHermite testNoisePrior testMean testMeanEp testSvgpMean testHmc testVariationalHmc testInterchange testSparsePpa testSvgp testPpa testSvgpBlock testSviBayesGplvm testDeepGp
+matio-tests: testDist testKern testMatrix testMltools testIvm testNdlutil testNoise testNoiseBatched testNoiseInLikelihood testNoiseBlock testRobustMax testSoftmax testSkewNoise testLikelihoodZoo testLaplaceGrad testInlaHyperparameters testCip0027Perf testIvmSoftener testEp testEpBlock testTransform testGp testOptimisable testParamPaths testCGp testCholAdjoint testLQAdjoint testCoregionalize testSimKern testLfmKern testGpyPhase1Kern testGpyPhase2Kern testGpyPhase3Kern testGpyPhase4Kern testGpyPhase5Kern testGpyPhase6Kern testSdeKern testStateSpace testSdePhase3 testPsi testWnHankel testBayesGplvm testMrd testClctrl testDiagGradParams testInducingGradZ testRelu testConvKern testInducingPatches testConvWeightSpace testConvLocation testInducingHermite testNoisePrior testMean testMeanEp testSvgpMean testHmc testVariationalHmc testInterchange testSparsePpa testSvgp testPpa testSvgpBlock testSviBayesGplvm testDeepGp
 
 # Run matio reference binaries (CIP-0004 coverage workflow uses this after a COVERAGE=1 build).
 run-matio-tests: matio-tests
@@ -297,6 +303,9 @@ run-matio-tests: matio-tests
 	./testGpyPhase4Kern
 	./testGpyPhase5Kern
 	./testGpyPhase6Kern
+	./testSdeKern
+	./testStateSpace
+	./testSdePhase3
 	./testClctrl
 	./testPsi
 	./testWnHankel
@@ -325,7 +334,7 @@ run-svgp-smoke: svgp
 	./scripts/smoke_svgp.sh
 
 # CIP-0019: adversarial / extreme-input numerical stability (separate from matio-tests).
-testNumericalStability: numerical_stability/testNumericalStability.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+testNumericalStability: numerical_stability/testNumericalStability.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
@@ -341,18 +350,18 @@ testDist: testDist.o CMatrix.o ndlfortran.o CTransform.o COptimisable.o CDist.o 
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS) 
 
 
-testGp: testGp.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+testGp: testGp.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
 # Maintainer diagnostics / fixture stampers live under tools/ (binaries still at repo root).
 # DTC/DTCVAR gradient + GPy-aligned reference dump (backlog 2026-11-15_dtcvar-numerical-diagnostic).
-diagDtcvar: tools/diagDtcvar.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+diagDtcvar: tools/diagDtcvar.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
 # CIP-0012: Legacy vs StableFactor γ×M stress sweep (pair with scripts/sparse_mp_reference.py).
-diagSparseStable: tools/diagSparseStable.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+diagSparseStable: tools/diagSparseStable.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
@@ -362,147 +371,157 @@ diagWhiteNoisePilot: tools/diagWhiteNoisePilot.o CMatrix.o ndlfortran.o ndlstrut
 
 
 # CIP-001C pilot: full SCG — point DTCVAR (CGp) vs VIK white-noise features.
-diagVikCompare: tools/diagVikCompare.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+diagVikCompare: tools/diagVikCompare.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
-diagPitc: tools/diagPitc.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+diagPitc: tools/diagPitc.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
-genTestGpPitc: tools/genTestGpPitc.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+genTestGpPitc: tools/genTestGpPitc.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
 # Fixture generator for matfiles/testGpdtcvar.mat (scripts/gen_testGpdtcvar.py).
-genTestGpDtcvar: tools/genTestGpDtcvar.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+genTestGpDtcvar: tools/genTestGpDtcvar.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
  
-testIvm: testIvm.o CIvm.o CMatrix.o ndlfortran.o CNoise.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+testIvm: testIvm.o CIvm.o CMatrix.o ndlfortran.o CNoise.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
 # CIP-0023: PPA vs Octave Phase 0 fixtures (no matio required).
-testPpa: testPpa.o CPpa.o CMatrix.o ndlfortran.o CNoise.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o ndlassert.o
+testPpa: testPpa.o CPpa.o CMatrix.o ndlfortran.o CNoise.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
 # CIP-0026 prototype: CSparsePpa on CGp (DTC M=N vs dense). Not a release gate yet.
-testSparsePpa: testSparsePpa.o CSparsePpa.o CPpa.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+testSparsePpa: testSparsePpa.o CSparsePpa.o CPpa.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
 
 # CIP-002A: SVGP q(u) natural gradients, ELBO grads, Adam (Gaussian).
-testSvgp: testSvgp.o CSvgp.o CAdam.o CStochasticOptimisable.o CSparsePpa.o CPpa.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+testSvgp: testSvgp.o CSvgp.o CAdam.o CStochasticOptimisable.o CSparsePpa.o CPpa.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
-testSvgpBlock: testSvgpBlock.o CSvgp.o CAdam.o CStochasticOptimisable.o CSparsePpa.o CPpa.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+testSvgpBlock: testSvgpBlock.o CSvgp.o CAdam.o CStochasticOptimisable.o CSparsePpa.o CPpa.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
 # CIP-0030 Phase 1: SVI Bayesian GP-LVM (sampled q(X) on CSvgp).
-testSviBayesGplvm: testSviBayesGplvm.o CSviBayesGplvm.o CSvgp.o CAdam.o CStochasticOptimisable.o CBayesGplvm.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+testSviBayesGplvm: testSviBayesGplvm.o CSviBayesGplvm.o CSvgp.o CAdam.o CStochasticOptimisable.o CBayesGplvm.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
 
 
 # CIP-0035 Phase 1: deep GP (DSVI on CSvgp layers).
-testDeepGp: testDeepGp.o CDeepGp.o CSvgp.o CAdam.o CStochasticOptimisable.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+testDeepGp: testDeepGp.o CDeepGp.o CSvgp.o CAdam.o CStochasticOptimisable.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
 
 
 
-testKern: testKern.o CMatrix.o ndlfortran.o CKern.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o CClctrl.o ndlassert.o
+testKern: testKern.o CMatrix.o ndlfortran.o $(KERN_OBJS) CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o CClctrl.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS) 
 
 
 # CIP-002D follow-up: bulk getDiagGradParams (regularise-once + O(1)-in-N allocs).
-testDiagGradParams: testDiagGradParams.o CMatrix.o ndlfortran.o CKern.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o CClctrl.o ndlassert.o
+testDiagGradParams: testDiagGradParams.o CMatrix.o ndlfortran.o $(KERN_OBJS) CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o CClctrl.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
 # CIP-002D follow-up: batched inducingGradZ + MLP bulk compute.
 # CIP-0040 Phase 1a: convolutional covariance function.
-testInducingPatches: testInducingPatches.o CDeepGp.o CSvgp.o CAdam.o CStochasticOptimisable.o CSparsePpa.o CPpa.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+testInducingPatches: testInducingPatches.o CDeepGp.o CSvgp.o CAdam.o CStochasticOptimisable.o CSparsePpa.o CPpa.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
-testConvWeightSpace: testConvWeightSpace.o CDeepGp.o CSvgp.o CAdam.o CStochasticOptimisable.o CSparsePpa.o CPpa.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+testConvWeightSpace: testConvWeightSpace.o CDeepGp.o CSvgp.o CAdam.o CStochasticOptimisable.o CSparsePpa.o CPpa.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
-testConvLocation: testConvLocation.o CDeepGp.o CSvgp.o CAdam.o CStochasticOptimisable.o CSparsePpa.o CPpa.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+testConvLocation: testConvLocation.o CDeepGp.o CSvgp.o CAdam.o CStochasticOptimisable.o CSparsePpa.o CPpa.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 # CIP-0043 Phase 0: ReLU kernels (no MATLAB fixtures; Monte Carlo and finite-difference gates).
-testRelu: testRelu.o CMatrix.o ndlfortran.o CKern.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o CClctrl.o ndlassert.o
+testRelu: testRelu.o CMatrix.o ndlfortran.o $(KERN_OBJS) CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o CClctrl.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
-testConvKern: testConvKern.o CMatrix.o ndlfortran.o CKern.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o CClctrl.o ndlassert.o
+testConvKern: testConvKern.o CMatrix.o ndlfortran.o $(KERN_OBJS) CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o CClctrl.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
-testInducingGradZ: testInducingGradZ.o CInducing.o CMatrix.o ndlfortran.o CKern.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o CClctrl.o ndlassert.o
+testInducingGradZ: testInducingGradZ.o CInducing.o CMatrix.o ndlfortran.o $(KERN_OBJS) CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o CClctrl.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
 # CIP-003D phase 1: Hermite inducing layout, capacity and audit.
-testInducingHermite: testInducingHermite.o CDeepGp.o CSvgp.o CAdam.o CStochasticOptimisable.o CSparsePpa.o CPpa.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+testInducingHermite: testInducingHermite.o CDeepGp.o CSvgp.o CAdam.o CStochasticOptimisable.o CSparsePpa.o CPpa.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
 # CIP-0017 Phase 1: psi statistics (MC + finite differences).
-testPsi: testPsi.o CMatrix.o ndlfortran.o CKern.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o CClctrl.o ndlassert.o
+testPsi: testPsi.o CMatrix.o ndlfortran.o $(KERN_OBJS) CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o CClctrl.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
 # CIP-001C Phase 3: Hankel / spectralDensity white-noise K_fu gate.
-testWnHankel: testWnHankel.o CMatrix.o ndlfortran.o CKern.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o CClctrl.o ndlassert.o
+testWnHankel: testWnHankel.o CMatrix.o ndlfortran.o $(KERN_OBJS) CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o CClctrl.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
 # CIP-0017 Phase 2: Bayesian GP-LVM.
 
-testBayesGplvm: testBayesGplvm.o CBayesGplvm.o CMatrix.o ndlfortran.o CKern.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o CClctrl.o ndlassert.o
+testBayesGplvm: testBayesGplvm.o CBayesGplvm.o CMatrix.o ndlfortran.o $(KERN_OBJS) CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o CClctrl.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
 # CIP-0018: Manifold Relevance Determination.
 
-testMrd: testMrd.o CMrd.o CBayesGplvm.o CMatrix.o ndlfortran.o CKern.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o CClctrl.o ndlassert.o
+testMrd: testMrd.o CMrd.o CBayesGplvm.o CMatrix.o ndlfortran.o $(KERN_OBJS) CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o CClctrl.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
-demo_mrd: examples/demo_mrd.o CMrd.o CBayesGplvm.o CMatrix.o ndlfortran.o CKern.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o CClctrl.o ndlassert.o
+demo_mrd: examples/demo_mrd.o CMrd.o CBayesGplvm.o CMatrix.o ndlfortran.o $(KERN_OBJS) CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o CClctrl.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
-testCoregionalize: testCoregionalize.o CMultioutput.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o CKern.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o CClctrl.o CMltools.o ndlassert.o
+testCoregionalize: testCoregionalize.o CMultioutput.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o $(KERN_OBJS) CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
-testSimKern: testSimKern.o CKern.o CMatrix.o ndlfortran.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o ndlassert.o
+testSimKern: testSimKern.o $(KERN_OBJS) CMatrix.o ndlfortran.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
-testGpyPhase1Kern: testGpyPhase1Kern.o CKern.o CMatrix.o ndlfortran.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o ndlassert.o
+testGpyPhase1Kern: testGpyPhase1Kern.o $(KERN_OBJS) CMatrix.o ndlfortran.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
-testGpyPhase2Kern: testGpyPhase2Kern.o CKern.o CMatrix.o ndlfortran.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o ndlassert.o
+testGpyPhase2Kern: testGpyPhase2Kern.o $(KERN_OBJS) CMatrix.o ndlfortran.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
-testGpyPhase3Kern: testGpyPhase3Kern.o CKern.o CMatrix.o ndlfortran.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o ndlassert.o
+testGpyPhase3Kern: testGpyPhase3Kern.o $(KERN_OBJS) CMatrix.o ndlfortran.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
-testGpyPhase4Kern: testGpyPhase4Kern.o CKern.o CMatrix.o ndlfortran.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o ndlassert.o
+testGpyPhase4Kern: testGpyPhase4Kern.o $(KERN_OBJS) CMatrix.o ndlfortran.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
-testGpyPhase5Kern: testGpyPhase5Kern.o CKern.o CMatrix.o ndlfortran.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o ndlassert.o
+testGpyPhase5Kern: testGpyPhase5Kern.o $(KERN_OBJS) CMatrix.o ndlfortran.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
-testGpyPhase6Kern: testGpyPhase6Kern.o CKern.o CMatrix.o ndlfortran.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o ndlassert.o
+testGpyPhase6Kern: testGpyPhase6Kern.o $(KERN_OBJS) CMatrix.o ndlfortran.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
-testLfmKern: testLfmKern.o CKern.o CMatrix.o ndlfortran.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o ndlassert.o
+testSdeKern: testSdeKern.o $(KERN_OBJS) CMatrix.o ndlfortran.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o ndlassert.o
+	$(LD) ${XLINKERFLAGS} -o testSdeKern testSdeKern.o $(KERN_OBJS) CMatrix.o ndlfortran.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o ndlassert.o $(LDFLAGS)
+
+testStateSpace: testStateSpace.o CStateSpace.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
+	$(LD) ${XLINKERFLAGS} -o testStateSpace testStateSpace.o CStateSpace.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o $(LDFLAGS)
+
+testSdePhase3: testSdePhase3.o CStateSpace.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
+	$(LD) ${XLINKERFLAGS} -o testSdePhase3 testSdePhase3.o CStateSpace.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o $(LDFLAGS)
+
+
+testLfmKern: testLfmKern.o $(KERN_OBJS) CMatrix.o ndlfortran.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
@@ -534,11 +553,11 @@ testOptimisable: testOptimisable.o COptimisable.o CMatrix.o ndlfortran.o ndlutil
 
 
 # CIP-0014 Phase A: GPy-like parameter paths (no matio fixtures).
-testParamPaths: testParamPaths.o CMatrix.o ndlfortran.o CKern.o CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o ndlassert.o
+testParamPaths: testParamPaths.o CMatrix.o ndlfortran.o $(KERN_OBJS) CTransform.o COptimisable.o CDist.o ndlutil.o ndlstrutil.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
-testCGp: testCGp.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+testCGp: testCGp.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
@@ -548,24 +567,24 @@ testInterchange: testInterchange.o $(LIBGP_OBJS)
 
 
 
-testSvgpMean: testSvgpMean.o CSvgp.o CAdam.o CStochasticOptimisable.o CSparsePpa.o CPpa.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+testSvgpMean: testSvgpMean.o CSvgp.o CAdam.o CStochasticOptimisable.o CSparsePpa.o CPpa.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
-testMeanEp: testMeanEp.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+testMeanEp: testMeanEp.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
-testMean: testMean.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+testMean: testMean.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
-testNoisePrior: testNoisePrior.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+testNoisePrior: testNoisePrior.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
 # CIP-003B: HMC verification (analytic Gaussian, energy error, GP grid check).
-testHmc: testHmc.o CHmc.o CGplvm.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+testHmc: testHmc.o CHmc.o CGplvm.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
-testVariationalHmc: testVariationalHmc.o CHmc.o CVariationalTarget.o CPpa.o CMrd.o CBayesGplvm.o CMatrix.o ndlfortran.o CNoise.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o ndlassert.o
+testVariationalHmc: testVariationalHmc.o CHmc.o CVariationalTarget.o CPpa.o CMrd.o CBayesGplvm.o CMatrix.o ndlfortran.o CNoise.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
@@ -573,12 +592,12 @@ testVariationalHmc: testVariationalHmc.o CHmc.o CVariationalTarget.o CPpa.o CMrd
 
 
 # CIP-0028: FTC vs DTCVAR ridge free/fixed centres (tighter bound demo).
-diagWeightSpaceRidge: tools/diagWeightSpaceRidge.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o ndlassert.o
+diagWeightSpaceRidge: tools/diagWeightSpaceRidge.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
 # CIP-0027 Phase B′: IVM White softener composition matrix (unitsquare).
-diagIvmSoftener: tools/diagIvmSoftener.o CIvm.o CMatrix.o ndlfortran.o CNoise.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+diagIvmSoftener: tools/diagIvmSoftener.o CIvm.o CMatrix.o ndlfortran.o CNoise.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
@@ -605,56 +624,56 @@ testSkewNoise: testSkewNoise.o CMatrix.o ndlfortran.o CNoise.o ndlutil.o ndlstru
 
 
 # CIP-003A Phase 2–5: likelihood zoo dens/VE + generalised Laplace on CGp.
-testLikelihoodZoo: testLikelihoodZoo.o CLaplaceInference.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+testLikelihoodZoo: testLikelihoodZoo.o CLaplaceInference.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
 # CIP-0044 Phase 1: Laplace objective gradient and Hessian vs finite differences.
-testLaplaceGrad: testLaplaceGrad.o CLaplaceInference.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+testLaplaceGrad: testLaplaceGrad.o CLaplaceInference.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 # CIP-0044 Phase 2: INLA-style hyperparameter integration (grid, CCD, importance).
-testInlaHyperparameters: testInlaHyperparameters.o CInlaHyperparameters.o CLaplaceInference.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+testInlaHyperparameters: testInlaHyperparameters.o CInlaHyperparameters.o CLaplaceInference.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 # CIP-0044 benchmark against GPy's CIP-0015 INLA wrapper (not a test; writes cip/cip0044/gpc_benchmark.txt).
-benchmarkInlaGpy: benchmarkInlaGpy.o CInlaHyperparameters.o CLaplaceInference.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+benchmarkInlaGpy: benchmarkInlaGpy.o CInlaHyperparameters.o CLaplaceInference.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
 # CIP-0027 Phase A: likelihood.variance on FTC Gram + path aliases.
-testEpBlock: testEpBlock.o CEpInference.o CMatrix.o ndlfortran.o CNoise.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+testEpBlock: testEpBlock.o CEpInference.o CMatrix.o ndlfortran.o CNoise.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
-testNoiseBlock: testNoiseBlock.o CMatrix.o ndlfortran.o CNoise.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+testNoiseBlock: testNoiseBlock.o CMatrix.o ndlfortran.o CNoise.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
-testSoftmax: testSoftmax.o CEpInference.o CLaplaceInference.o CMatrix.o ndlfortran.o CNoise.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+testSoftmax: testSoftmax.o CEpInference.o CLaplaceInference.o CMatrix.o ndlfortran.o CNoise.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
-testRobustMax: testRobustMax.o CEpInference.o CMatrix.o ndlfortran.o CNoise.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+testRobustMax: testRobustMax.o CEpInference.o CMatrix.o ndlfortran.o CNoise.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
-testNoiseInLikelihood: testNoiseInLikelihood.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+testNoiseInLikelihood: testNoiseInLikelihood.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
 # CIP-0027 Phase C: dual-noise harden + FTC/sparse/IVM algorithm performance gates.
-testCip0027Perf: testCip0027Perf.o CGp.o CIvm.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+testCip0027Perf: testCip0027Perf.o CGp.o CIvm.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
 # CIP-0027: deeper IVM White softener gates (long budget, getWhite, stream).
-testIvmSoftener: testIvmSoftener.o CIvm.o CMatrix.o ndlfortran.o CNoise.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+testIvmSoftener: testIvmSoftener.o CIvm.o CMatrix.o ndlfortran.o CNoise.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
 # CIP-0033 Phase A: GPy-mirrored Bernoulli–probit ep_moments + dense EP.
-testEp: testEp.o CEpInference.o CLaplaceInference.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+testEp: testEp.o CEpInference.o CLaplaceInference.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 
@@ -692,6 +711,6 @@ clean:
 	rm -f $(ALL_BINARIES) libgp$(LIBSEXT) libgp$(LIBDEXT)
 	rm -rf coverage-html
 
-diagLqVsStable: tools/diagLqVsStable.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o CKern.o CDist.o CClctrl.o CMltools.o ndlassert.o
+diagLqVsStable: tools/diagLqVsStable.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 

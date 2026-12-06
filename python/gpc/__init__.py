@@ -46,6 +46,7 @@ from .models import (
     SparseGPClassification,
     SparseGPClassificationUncertainInput,
     SparseGPRegression,
+    StateSpace,
     TPRegression,
     WarpedGP,
 )
@@ -70,6 +71,7 @@ __all__ = [
     "TPRegression",
     "WarpedGP",
     "InputWarpedGP",
+    "StateSpace",
     "likelihoods",
     "Matrix",
     "GpcError",

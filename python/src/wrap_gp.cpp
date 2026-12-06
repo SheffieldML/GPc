@@ -10,6 +10,8 @@
 #include "CHmc.h"
 #include "CInlaHyperparameters.h"
 #include "CMean.h"
+#include "CSde.h"
+#include "CStateSpace.h"
 #include "matrix_numpy.h"
 #include "ndlexceptions.h"
 
@@ -360,17 +362,21 @@ void applyAtomicParams(CKern& k, const py::dict& d)
      || isType(type, {"matern32", "Mat32", "matern32ard", "matern52", "Mat52",
                       "matern52ard", "exp", "Exponential", "OU", "ratquad",
                       "RatQuad", "ratquadard", "cosine", "Cosine", "sinc",
-                      "Sinc", "expquadcosine", "ExpQuadCosine"}))
+                      "Sinc", "expquadcosine", "ExpQuadCosine",
+                      "sde_rbf", "sde_RBF", "sde_exp", "sde_Exponential",
+                      "sde_matern32", "sde_Matern32", "sde_matern52", "sde_Matern52",
+                      "sde_ratquad", "sde_RatQuad"}))
   {
     k.setByPath("lengthscale", dictGet(d, "lengthscale", 1.0));
     k.setByPath("variance", dictGet(d, "variance", 1.0));
-    if(isType(type, {"ratquad", "RatQuad", "ratquadard"}))
+    if(isType(type, {"ratquad", "RatQuad", "ratquadard", "sde_ratquad", "sde_RatQuad"}))
       k.setByPath("power", dictGet(d, "power", 2.0));
     if(isType(type, {"expquadcosine", "ExpQuadCosine"}))
       k.setByPath("period", dictGet(d, "period", 1.0));
     return;
   }
-  if(isType(type, {"stdperiodic", "std_periodic", "StdPeriodic"}))
+  if(isType(type, {"stdperiodic", "std_periodic", "StdPeriodic",
+                   "sde_stdperiodic", "sde_StdPeriodic"}))
   {
     k.setByPath("lengthscale", dictGet(d, "lengthscale", 1.0));
     k.setByPath("variance", dictGet(d, "variance", 1.0));
@@ -555,7 +561,10 @@ void applyAtomicParams(CKern& k, const py::dict& d)
      || isType(type, {"brownian", "Brownian"})
      || isType(type, {"wienervelocity", "WienerVelocity"})
      || isType(type, {"fixed", "Fixed"})
-     || isType(type, {"precomputed", "Precomputed"}))
+     || isType(type, {"precomputed", "Precomputed"})
+     || isType(type, {"sde_white", "sde_White", "sde_bias", "sde_Bias",
+                      "sde_brownian", "sde_Brownian", "sde_lin", "sde_linear",
+                      "sde_Linear"}))
   {
     k.setByPath("variance", dictGet(d, "variance", 1.0));
     return;
@@ -997,6 +1006,79 @@ makeAtomicKernFromPart(const CMatrix& X, const py::dict& d)
     k = std::make_unique<CExpQuadCosineKern>(inDim);
     label = "expquadcosine";
   }
+  // CIP-004B Phase 4: GPy sde_* state-space kernel wrappers.
+  else if(isType(type, {"sde_rbf", "sde_RBF"}))
+  {
+    if(inDim != 1)
+      throw ndlexceptions::Error("sde_RBF requires 1-D inputs (input_dim == 1).");
+    auto sk = std::make_unique<CSdeRbfKern>(inDim);
+    sk->setApproxOrder(static_cast<int>(dictGetUInt(d, "approx_order", 6)));
+    k = std::move(sk);
+    label = "sde_rbf";
+  }
+  else if(isType(type, {"sde_exp", "sde_Exponential", "sde_OU"}))
+  {
+    if(inDim != 1)
+      throw ndlexceptions::Error("sde_Exponential requires 1-D inputs (input_dim == 1).");
+    k = std::make_unique<CSdeExpKern>(inDim);
+    label = "sde_exp";
+  }
+  else if(isType(type, {"sde_matern32", "sde_Matern32"}))
+  {
+    if(inDim != 1)
+      throw ndlexceptions::Error("sde_Matern32 requires 1-D inputs (input_dim == 1).");
+    k = std::make_unique<CSdeMatern32Kern>(inDim);
+    label = "sde_matern32";
+  }
+  else if(isType(type, {"sde_matern52", "sde_Matern52"}))
+  {
+    if(inDim != 1)
+      throw ndlexceptions::Error("sde_Matern52 requires 1-D inputs (input_dim == 1).");
+    k = std::make_unique<CSdeMatern52Kern>(inDim);
+    label = "sde_matern52";
+  }
+  else if(isType(type, {"sde_ratquad", "sde_RatQuad"}))
+  {
+    if(inDim != 1)
+      throw ndlexceptions::Error("sde_RatQuad requires 1-D inputs (input_dim == 1).");
+    k = std::make_unique<CSdeRatQuadKern>(inDim);
+    label = "sde_ratquad";
+  }
+  else if(isType(type, {"sde_stdperiodic", "sde_StdPeriodic"}))
+  {
+    if(inDim != 1)
+      throw ndlexceptions::Error("sde_StdPeriodic requires 1-D inputs (input_dim == 1).");
+    auto sk = std::make_unique<CSdeStdPeriodicKern>(inDim);
+    sk->setApproxOrder(static_cast<int>(dictGetUInt(d, "approx_order", 7)));
+    k = std::move(sk);
+    label = "sde_stdperiodic";
+  }
+  else if(isType(type, {"sde_white", "sde_White"}))
+  {
+    k = std::make_unique<CSdeWhiteKern>(inDim);
+    label = "sde_white";
+  }
+  else if(isType(type, {"sde_bias", "sde_Bias"}))
+  {
+    k = std::make_unique<CSdeBiasKern>(inDim);
+    label = "sde_bias";
+  }
+  else if(isType(type, {"sde_brownian", "sde_Brownian"}))
+  {
+    if(inDim != 1)
+      throw ndlexceptions::Error("sde_Brownian requires 1-D inputs (input_dim == 1).");
+    k = std::make_unique<CSdeBrownianKern>(inDim);
+    label = "sde_brownian";
+  }
+  else if(isType(type, {"sde_lin", "sde_linear", "sde_Linear"}))
+  {
+    if(inDim != 1)
+      throw ndlexceptions::Error("sde_Linear requires 1-D inputs (input_dim == 1).");
+    auto sk = std::make_unique<CSdeLinKern>(inDim);
+    sk->setT0(dictGet(d, "t0", 0.0));
+    k = std::move(sk);
+    label = "sde_lin";
+  }
   else
   {
     throw ndlexceptions::Error(
@@ -1394,6 +1476,70 @@ py::array_t<double> kern_K(
   CMatrix K(X.getRows(), X2.getRows());
   kern.compute(K, X, X2);
   return matrixToNumpy(K);
+}
+
+py::list matrixListToNumpy(const std::vector<CMatrix>& mats)
+{
+  py::list out;
+  for(const CMatrix& m : mats)
+    out.append(matrixToNumpy(m));
+  return out;
+}
+
+// CIP-004B: export continuous-time SDE matrices from a gpc.kern parts list.
+py::tuple kern_sde(py::object partsObj)
+{
+  if(!kernelIsPartsList(partsObj))
+    throw ndlexceptions::Error("kern_sde expects a parts list from gpc.kern.to_parts()");
+  py::list parts = py::reinterpret_borrow<py::list>(partsObj);
+  if(parts.size() < 1)
+    throw ndlexceptions::Error("kern_sde parts list must be non-empty");
+
+  unsigned int inDim = 1;
+  {
+    py::dict d0 = py::reinterpret_borrow<py::dict>(parts[0]);
+    if(isType(partType(d0), {"tensor", "prod", "Prod", "cmpnd", "sum", "Add"}))
+    {
+      if(d0.contains("parts"))
+      {
+        py::list nested = py::reinterpret_borrow<py::list>(d0["parts"]);
+        if(nested.size() >= 1 && py::isinstance<py::dict>(nested[0]))
+          inDim = partInputDim(py::reinterpret_borrow<py::dict>(nested[0]), CMatrix(1, 1));
+      }
+    }
+    else
+      inDim = partInputDim(d0, CMatrix(1, 1));
+  }
+  CMatrix X(1, inDim);
+  X.zeros();
+
+  std::unique_ptr<CKern> kern;
+  if(parts.size() == 1)
+    kern = buildKernFromPart(X, py::reinterpret_borrow<py::dict>(parts[0])).first;
+  else
+  {
+    auto cmpnd = std::make_unique<CCmpndKern>(X);
+    addPartsCompound(*cmpnd, X, parts);
+    kern = std::move(cmpnd);
+  }
+
+  if(!kern->hasSdeRepresentation())
+    throw ndlexceptions::Error(
+        "Kernel has no SDE representation; use gpc.kern.sde_* (or compounds thereof).");
+
+  CSdeState state;
+  kern->sdeStateSpace(state);
+  return py::make_tuple(
+      matrixToNumpy(state.F),
+      matrixToNumpy(state.L),
+      matrixToNumpy(state.Qc),
+      matrixToNumpy(state.H),
+      matrixToNumpy(state.Pinf),
+      matrixToNumpy(state.P0),
+      matrixListToNumpy(state.dF),
+      matrixListToNumpy(state.dQc),
+      matrixListToNumpy(state.dPinf),
+      matrixListToNumpy(state.dP0));
 }
 
 } // namespace
@@ -2741,6 +2887,210 @@ std::string PySparseGPRegression::to_string() const
   return modelDescriptionToString(model->describe());
 }
 
+// ---- CIP-004B Phase 4: StateSpace bindings ------------------------------------
+
+PyStateSpace::PyStateSpace(
+    py::array_t<double, py::array::c_style | py::array::forcecast> Xin,
+    py::array_t<double, py::array::c_style | py::array::forcecast> Yin,
+    py::object kernel,
+    double noise_variance,
+    int verbosity)
+{
+  X = matrixFromNumpy(Xin);
+  Y = matrixFromNumpy(Yin);
+  if(X.getRows() != Y.getRows())
+    throw ndlexceptions::Error("X and Y must have the same number of rows");
+  if(X.getCols() != 1)
+    throw ndlexceptions::Error("StateSpace requires 1-D time inputs (X shape N x 1)");
+  if(Y.getCols() != 1)
+    throw ndlexceptions::Error("StateSpace currently supports a single output (Y shape N x 1)");
+  if(!(noise_variance > 0.0))
+    throw ndlexceptions::Error("noise_variance must be positive");
+
+  // Ensure times are strictly increasing (Kalman filter assumes chronological order).
+  for(unsigned int i = 1; i < X.getRows(); ++i)
+  {
+    if(!(X.getVal(i, 0) > X.getVal(i - 1, 0)))
+      throw ndlexceptions::Error(
+          "StateSpace requires strictly increasing time stamps in X");
+  }
+
+  if(!kernelIsPartsList(kernel))
+    throw ndlexceptions::Error(
+        "StateSpace kernel must be a gpc.kern.sde_* parts list "
+        "(pass a Kern via gpc.models.StateSpace)");
+  py::list parts = py::reinterpret_borrow<py::list>(kernel);
+  if(parts.size() < 1)
+    throw ndlexceptions::Error("StateSpace kernel parts list must be non-empty");
+
+  if(parts.size() == 1)
+  {
+    auto built = buildKernFromPart(X, py::reinterpret_borrow<py::dict>(parts[0]));
+    kern = std::move(built.first);
+    kernelType = built.second;
+  }
+  else
+  {
+    auto cmpnd = std::make_unique<CCmpndKern>(X);
+    kernelType = addPartsCompound(*cmpnd, X, parts);
+    kern = std::move(cmpnd);
+  }
+
+  if(!kern->hasSdeRepresentation())
+    throw ndlexceptions::Error(
+        "StateSpace requires an sde_* kernel (or compound/product of sde_* kernels)");
+
+  model = std::make_unique<CStateSpace>(kern.get(), &X, &Y, noise_variance);
+  model->setVerbosity(verbosity);
+}
+
+void PyStateSpace::set_by_path(const std::string& path, double val)
+{
+  if(path == "likelihood.variance" || path == "noise.variance" || path == "Gaussian_noise.variance")
+  {
+    model->setNoiseVariance(val);
+    return;
+  }
+  kern->setByPath(path, val);
+  // Touch optimiser params so the filter cache invalidates via setOptParams.
+  CMatrix p(1, model->getOptNumParams());
+  model->getOptParams(p);
+  model->setOptParams(p);
+}
+
+double PyStateSpace::get_by_path(const std::string& path) const
+{
+  if(path == "likelihood.variance" || path == "noise.variance" || path == "Gaussian_noise.variance")
+    return model->getNoiseVariance();
+  return kern->getByPath(path);
+}
+
+std::vector<std::string> PyStateSpace::param_paths() const
+{
+  std::vector<std::string> paths = kern->paramPaths();
+  paths.push_back("likelihood.variance");
+  return paths;
+}
+
+void PyStateSpace::optimize(unsigned int iters, bool messages, py::object callback)
+{
+  // Python façade owns messaging (paramz-style table via OptimiserEvent).
+  (void)messages;
+  model->clearOptimiserObservers();
+  model->setDefaultTextProgress(false);
+  model->setVerbosity(0);
+
+  const bool haveCallback = !(callback.is_none());
+  if(haveCallback)
+  {
+    py::object cb = callback;
+    model->addOptimiserObserver([cb](const OptimiserEvent& e) {
+      py::gil_scoped_acquire acquire;
+      cb(e);
+    });
+  }
+
+  model->setMaxIters(iters);
+  {
+    py::gil_scoped_release release;
+    model->runDefaultOptimiser();
+  }
+
+  model->clearOptimiserObservers();
+  model->setDefaultTextProgress(true);
+}
+
+double PyStateSpace::log_likelihood() const
+{
+  return model->logLikelihood();
+}
+
+double PyStateSpace::objective() const
+{
+  return model->computeObjectiveVal();
+}
+
+py::array_t<double> PyStateSpace::log_likelihood_gradient() const
+{
+  CMatrix g(1, model->getOptNumParams());
+  model->logLikelihoodGradient(g);
+  return matrixToNumpy(g);
+}
+
+double PyStateSpace::get_noise_variance() const
+{
+  return model->getNoiseVariance();
+}
+
+void PyStateSpace::set_noise_variance(double v)
+{
+  model->setNoiseVariance(v);
+}
+
+std::pair<py::array_t<double>, py::array_t<double>> PyStateSpace::predict(
+    py::array_t<double, py::array::c_style | py::array::forcecast> Xtest,
+    bool include_observation_noise) const
+{
+  CMatrix Xt = matrixFromNumpy(Xtest);
+  if(Xt.getCols() != 1)
+    throw ndlexceptions::Error("Xtest must be N x 1 for StateSpace");
+  CMatrix mu(Xt.getRows(), 1);
+  CMatrix varSigma(Xt.getRows(), 1);
+  model->predict(Xt, mu, varSigma);
+  if(include_observation_noise)
+  {
+    const double s2 = model->getNoiseVariance();
+    for(unsigned int i = 0; i < varSigma.getRows(); ++i)
+      varSigma.setVal(varSigma.getVal(i, 0) + s2, i, 0);
+  }
+  return {matrixToNumpy(mu), matrixToNumpy(varSigma)};
+}
+
+std::pair<py::array_t<double>, py::array_t<double>> PyStateSpace::predict_noiseless(
+    py::array_t<double, py::array::c_style | py::array::forcecast> Xtest) const
+{
+  return predict(Xtest, false);
+}
+
+std::pair<py::array_t<double>, py::array_t<double>> PyStateSpace::posterior_mean_var() const
+{
+  CMatrix mu(X.getRows(), 1);
+  CMatrix varSigma(X.getRows(), 1);
+  model->posteriorMeanVar(mu, varSigma);
+  return {matrixToNumpy(mu), matrixToNumpy(varSigma)};
+}
+
+ModelDescription PyStateSpace::describe() const
+{
+  ModelDescription desc;
+  desc.title = "State space";
+  desc.hasLogLikelihood = true;
+  desc.logLikelihood = model->logLikelihood();
+  desc.optNumParams = static_cast<int>(model->getOptNumParams());
+
+  const std::vector<std::string> kpaths = kern->paramPaths();
+  for(size_t i = 0; i < kpaths.size(); ++i)
+  {
+    ParamRow row(kpaths[i], kern->getByPath(kpaths[i]), "kern");
+    // Transforms follow the leaf kernel; mark positive params loosely via name.
+    if(kpaths[i].find("variance") != std::string::npos
+       || kpaths[i].find("lengthscale") != std::string::npos
+       || kpaths[i].find("period") != std::string::npos
+       || kpaths[i].find("power") != std::string::npos)
+      row.transform = "exp";
+    desc.params.push_back(row);
+  }
+  ParamRow noiseRow("Gaussian_noise.variance", model->getNoiseVariance(), "noise");
+  noiseRow.transform = "exp";
+  desc.params.push_back(noiseRow);
+  return desc;
+}
+
+std::string PyStateSpace::to_string() const
+{
+  return modelDescriptionToString(describe());
+}
+
 void bind_gp(py::module_& m)
 {
   py::enum_<OptimiserPhase>(m, "OptimiserPhase")
@@ -3090,6 +3440,62 @@ void bind_gp(py::module_& m)
   defineSampling(clsSparse);
   defineMeanValues(clsSparse);
 
+  // CIP-004B Phase 4: continuous-discrete Kalman / RTS state-space model.
+  py::class_<PyStateSpace>(
+      m,
+      "StateSpace",
+      "Continuous-discrete state-space GP (Kalman filter / RTS; CIP-004B).\n\n"
+      "Prefer gpc.models.StateSpace(X, Y, kernel=gpc.kern.sde_*(...)).\n"
+      "X must be strictly increasing 1-D times (N x 1); Y is N x 1.")
+      .def(py::init<py::array_t<double, py::array::c_style | py::array::forcecast>,
+                    py::array_t<double, py::array::c_style | py::array::forcecast>,
+                    py::object,
+                    double,
+                    int>(),
+           py::arg("X"),
+           py::arg("Y"),
+           py::arg("kernel"),
+           py::arg("noise_variance") = 1.0,
+           py::arg("verbosity") = 0,
+           "Construct a state-space GP from an sde_* kernel parts list.")
+      .def("set_by_path", &PyStateSpace::set_by_path, py::arg("path"), py::arg("value"))
+      .def("get_by_path", &PyStateSpace::get_by_path, py::arg("path"))
+      .def("param_paths", &PyStateSpace::param_paths)
+      .def("optimize",
+           &PyStateSpace::optimize,
+           py::arg("iters") = 100,
+           py::arg("messages") = false,
+           py::arg("callback") = py::none(),
+           "Run SCG on kernel + observation-noise parameters.\n\n"
+           "Optional callback receives OptimiserEvent (CIP-001E); messages are owned by the Python façade.")
+      .def("log_likelihood", &PyStateSpace::log_likelihood)
+      .def("objective", &PyStateSpace::objective)
+      .def("log_likelihood_gradient",
+           &PyStateSpace::log_likelihood_gradient,
+           "Analytic ∂ log p(y|θ) / ∂θ in optimiser (transformed) parameter order.")
+      .def_property("noise_variance",
+                    &PyStateSpace::get_noise_variance,
+                    &PyStateSpace::set_noise_variance)
+      .def("predict",
+           &PyStateSpace::predict,
+           py::arg("Xtest"),
+           py::arg("include_observation_noise") = true,
+           "Predictive mean/variance at Xtest (GPy-aligned: includes observation noise by default).")
+      .def("predict_noiseless",
+           &PyStateSpace::predict_noiseless,
+           py::arg("Xtest"),
+           "Latent posterior mean/variance at Xtest (no observation noise).")
+      .def("posterior_mean_var",
+           &PyStateSpace::posterior_mean_var,
+           "Latent posterior mean/variance at training times.")
+      .def("describe", &PyStateSpace::describe, "Structured ModelDescription (CIP-001E).")
+      .def("__str__", &PyStateSpace::to_string)
+      .def("__repr__", &PyStateSpace::to_string)
+      .def_property_readonly("n", &PyStateSpace::n)
+      .def_property_readonly("input_dim", &PyStateSpace::input_dim)
+      .def_property_readonly("output_dim", &PyStateSpace::output_dim)
+      .def_property_readonly("kernel_type", &PyStateSpace::kernel_type);
+
   m.def(
       "kern_K",
       &kern_K,
@@ -3107,6 +3513,12 @@ void bind_gp(py::module_& m)
       py::arg("cov"),
       "Gradient of sum(cov * K(X, X2)) with respect to kernel parameters (1 x P).\n\n"
       "Builds a temporary CCmpndKern from a gpc.kern parts list. Used by Kern._grad_params.");
+  m.def(
+      "kern_sde",
+      &kern_sde,
+      py::arg("parts"),
+      "Export continuous-time SDE matrices (F, L, Qc, H, Pinf, P0, dF, dQc, dPinf, dP0).\n\n"
+      "Builds a temporary CKern from a gpc.kern.sde_* parts list. Used by Kern.sde().");
 
   // CIP-004D: C++ CDist evaluation helpers for gpc.priors.
   m.def(

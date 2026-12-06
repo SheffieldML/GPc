@@ -21,6 +21,7 @@ from ._gpc import MRD as _MRD
 from ._gpc import OptimiserEvent
 from ._gpc import CSvgp as _CSvgp
 from ._gpc import SparseGPRegression as _SparseGPRegression
+from ._gpc import StateSpace as _StateSpace
 from .util import multioutput as mo
 
 
@@ -1678,6 +1679,83 @@ class InputWarpedGP:
         return self._gp.predict(Xw_new)
 
 
+class StateSpace(_StateSpace):
+    """Continuous-discrete state-space GP (Kalman / RTS; CIP-004B).
+
+    GPy-aligned entry point for 1-D temporal data. ``kernel`` must be an
+    ``sde_*`` descriptor (or a sum/product of them). ``X`` is strictly
+    increasing times (``N x 1``); ``Y`` is ``N x 1``.
+
+    ``str`` / ``repr`` use the paramz-inspired table; ``optimize(messages=True)``
+    streams ``OptimiserEvent`` progress like ``GPRegression``.
+    """
+
+    def __init__(
+        self,
+        X: np.ndarray,
+        Y: np.ndarray,
+        kernel: Any,
+        noise_variance: float = 1.0,
+        verbosity: int = 0,
+    ) -> None:
+        spec = kern_mod.normalize_kernel_arg(kernel)
+        if isinstance(spec, str):
+            raise TypeError(
+                "StateSpace requires a gpc.kern.sde_* kernel object "
+                f"(got string {spec!r})"
+            )
+        super().__init__(
+            X,
+            Y,
+            kernel=spec,
+            noise_variance=float(noise_variance),
+            verbosity=int(verbosity),
+        )
+
+    def __str__(self) -> str:  # noqa: D105
+        return format_model_description(
+            self.describe(),
+            name="State space",
+            objective=self.objective(),
+        )
+
+    def __repr__(self) -> str:  # noqa: D105
+        return self.__str__()
+
+    def _repr_html_(self) -> str:
+        from ._display import format_model_description_html
+
+        return format_model_description_html(
+            self.describe(),
+            name="State space",
+            objective=self.objective(),
+        )
+
+    def optimize(
+        self,
+        iters: int = 100,
+        messages: bool = False,
+        callback: Callable[[OptimiserEvent], Any] | None = None,
+    ) -> None:
+        """Run SCG on kernel + observation-noise parameters.
+
+        ``messages=True`` shows the paramz-style live table via ``OptimiserEvent``
+        (same path as ``GPRegression``).
+        """
+        _StateSpace.optimize(
+            self,
+            iters=iters,
+            messages=False,
+            callback=_build_callback(
+                self,
+                messages=messages,
+                callback=callback,
+                display_name="State space",
+                max_iters=iters,
+            ),
+        )
+
+
 __all__ = [
     "GPRegression",
     "SparseGPRegression",
@@ -1696,4 +1774,5 @@ __all__ = [
     "TPRegression",
     "WarpedGP",
     "InputWarpedGP",
+    "StateSpace",
 ]

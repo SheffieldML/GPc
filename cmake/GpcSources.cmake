@@ -22,6 +22,9 @@ set(GPC_LIBGP_CXX_SOURCES
   ${GPC_ROOT}/CTransform.cpp
   ${GPC_ROOT}/COptimisable.cpp
   ${GPC_ROOT}/CKern.cpp
+  # CIP-004B: continuous-time SDE kernels + Kalman/RTS state-space model.
+  ${GPC_ROOT}/CSde.cpp
+  ${GPC_ROOT}/CStateSpace.cpp
   ${GPC_ROOT}/CMultioutput.cpp
   ${GPC_ROOT}/CDist.cpp
   ${GPC_ROOT}/ndlassert.cpp

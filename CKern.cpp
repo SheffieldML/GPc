@@ -1,4 +1,5 @@
 #include "CKern.h"
+#include "CSde.h"
 #include <complex>
 #include <cmath>
 #include <vector>
@@ -77,7 +78,8 @@ bool typesCompatible(const string& type, const string& name)
     return true;
   if((type=="matern52" || type=="matern52ard") && (name=="Mat52" || name=="matern52" || name=="matern52ard"))
     return true;
-  if(type=="exp" && (name=="Exponential" || name=="exp"))
+  if((type=="exp" || type=="sde_exp")
+     && (name=="Exponential" || name=="exp" || name=="sde_Exponential" || name=="sde_exp"))
     return true;
   if((type=="ratquad" || type=="ratquadard") && (name=="RatQuad" || name=="ratquad"))
     return true;
@@ -290,10 +292,11 @@ bool matchAtomicLeaf(const CKern& kern, unsigned int index, const string& leaf, 
   }
   if(leaf=="lengthscale" && native=="inverseWidth")
   {
-    if(t=="exp")
+    // CExpKern and CIP-004B CSdeExpKern store inverseWidth = 1/ℓ (not 1/ℓ²).
+    if(t=="exp" || t=="sde_exp")
       conv = LEAF_EXP_LENGTHSCALE;
     else
-      conv = LEAF_RBF_LENGTHSCALE; // rbf / rbfard shared width
+      conv = LEAF_RBF_LENGTHSCALE; // rbf / rbfard / sde_rbf shared width
     return true;
   }
   if(leaf==canon || leaf==native)
@@ -476,7 +479,8 @@ double CKern::lengthscalePower(unsigned int index) const
 {
   if(getParamName(index)!="inverseWidth")
     return 0.0;
-  return getType()=="exp" ? 1.0 : 0.5;
+  const string t = getType();
+  return (t=="exp" || t=="sde_exp") ? 1.0 : 0.5;
 }
 
 double CComponentKern::lengthscalePower(unsigned int paramNo) const
@@ -17568,25 +17572,41 @@ CKern* readKernFromStream(istream& in)
   string type = CStreamInterface::getTypeStream(in);
   if(type=="white")
     pkern = new CWhiteKern();
+  else if(type=="sde_white")
+    pkern = new CSdeWhiteKern();
   else if(type=="whitefixed")
     pkern = new CWhitefixedKern();
   else if(type=="bias")
     pkern = new CBiasKern();
+  else if(type=="sde_bias")
+    pkern = new CSdeBiasKern();
 
   else if(type=="rbf")
     pkern = new CRbfKern();
+  else if(type=="sde_rbf")
+    pkern = new CSdeRbfKern();
   else if(type=="eq" || type=="ExpQuad" || type=="expquad")
     pkern = new CEqKern();
   else if(type=="exp")
     pkern = new CExpKern();
+  else if(type=="sde_exp")
+    pkern = new CSdeExpKern();
   else if(type=="ratquad")
     pkern = new CRatQuadKern();
+  else if(type=="sde_ratquad")
+    pkern = new CSdeRatQuadKern();
   else if(type=="matern32")
     pkern = new CMatern32Kern();
+  else if(type=="sde_matern32")
+    pkern = new CSdeMatern32Kern();
   else if(type=="matern52")
     pkern = new CMatern52Kern();
+  else if(type=="sde_matern52")
+    pkern = new CSdeMatern52Kern();
   else if(type=="lin")
     pkern = new CLinKern();
+  else if(type=="sde_lin")
+    pkern = new CSdeLinKern();
   else if(type=="poly")
     pkern = new CPolyKern();
   else if(type=="mlp")
@@ -17613,6 +17633,8 @@ CKern* readKernFromStream(istream& in)
     pkern = new CRatQuadardKern();
   else if(type=="stdperiodic")
     pkern = new CStdPeriodicKern();
+  else if(type=="sde_stdperiodic")
+    pkern = new CSdeStdPeriodicKern();
   else if(type=="cosine")
     pkern = new CCosineKern();
   else if(type=="sinc")
@@ -17621,6 +17643,8 @@ CKern* readKernFromStream(istream& in)
     pkern = new CExpQuadCosineKern();
   else if(type=="brownian")
     pkern = new CBrownianKern();
+  else if(type=="sde_brownian")
+    pkern = new CSdeBrownianKern();
   else if(type=="ibrownian" || type=="integratedbrownian")
     pkern = new CIntegratedBrownianKern();
   else if(type=="coregionalize")

@@ -133,6 +133,17 @@ CGP_COVERAGE_THRESHOLD=95 ./scripts/check_cgp_coverage.sh coverage.info
 
 Raise the `CGp.cpp` gate toward 98% once remaining intentional misses (jitter warnings, rare equals arms, `_NDLMATLAB`) are classified in [CIP-0011](../cip/cip0011.md) Appendix A. Adjust other hub floors in `hub_coverage_thresholds.txt` from measured Coverage baselines (with a small safety margin), not vanity targets.
 
+### Closed-CIP Coverage wiring (CIP-0054 Phase 3)
+
+Before **Closing** a CIP that adds native library `.cpp` / `.h` surface (new model hubs, large inducing/noise/kernel TUs, or CLIs with instrumented objects):
+
+1. **Name the gcov drivers** in the CIP Implementation Status (or a backlog Acceptance Criterion): which `test*` binary or CLI smoke exercises the new code under `COVERAGE=1`.
+2. **Wire them into the Coverage run set** if they are not already there — typically `matio-tests` / `run-matio-tests`, plus any `run-*-smoke` for CLI mains. Path-triggered Coverage only helps when the new files are on the allowlist in [`coverage.yml`](../.github/workflows/coverage.yml).
+3. **File-gate impact:** if the CIP grows a hub already listed in [`hub_coverage_thresholds.txt`](../scripts/hub_coverage_thresholds.txt), re-measure on Coverage and adjust the floor (baseline − small margin). Do not invent vanity 95% floors for cold hubs.
+4. **New lines on PRs:** Codecov **patch** status remains the gate for freshly added library lines once Coverage runs on the PR. Whole-project lcov stays a soft log signal only.
+
+Skipping these steps is how instrumented LOC outruns the gcov execution set and dilutes rates while gates stay green — the failure mode [CIP-0054](../cip/cip0054.md) recovered from.
+
 ## Ordered categorical missing labels (macOS)
 
 Missing ordered targets are stored as NaN. Casting to `int` before `isnan` is unsafe: on ARM64 `(int)NaN` is `0`, so missing points were scored as category 0. `COrderedNoise` tests `isnan` first. That was a genuine portability bug, not an OpenBLAS mismatch; after the fix, macOS Reference tests are a hard gate ([CIP-0006](../cip/cip0006.md), backlog `2026-11-13_macos-ordered-categorical-noise-mismatch`).

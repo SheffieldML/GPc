@@ -88,7 +88,7 @@ Code Improvement Proposals (CIPs) document design decisions, track implementatio
 - [CIP-004A](./cip004A.md)–[CIP-0052](./cip0052.md): see individual files (GPy kern inventory follow-ons, mean functions, INLA, WarpedGP / TPRegression, path tying, …).
 - [CIP-004B](./cip004B.md): State-space GP inference (Kalman/RTS) and GPy `sde_*` kernels (**Implemented** — 2026-12-06). Completes the GPy `v1.16.0rc2` covariance remainder deferred from [CIP-004A](./cip004A.md).
 - [CIP-0053](./cip0053.md): Elliptical slice sampling of dense GP latents at fixed hyperparameters (**Proposed**). Implements [REQ-0020](../requirements/req0020_posterior-samples-of-latent-functions.md). Complements [CIP-003B](./cip003B.md) (hyperparameter HMC); gold standard for Laplace/EP comparison.
-- [CIP-0054](./cip0054.md): Recover library coverage — deliver [CIP-0039](./cip0039.md), expand gcov run set, tiered hub file gates, Closed-CIP wiring policy (**In Progress** — 2026-12-04). Implements [REQ-0002](../requirements/req0002_runnable-verification.md) / [REQ-0001](../requirements/req0001_contemporary-build.md). No whole-project lcov hard fail.
+- [CIP-0054](./cip0054.md): Recover library coverage — deliver [CIP-0039](./cip0039.md), expand gcov run set, tiered hub file gates, Closed-CIP wiring policy (**Closed** — #216/#218/#219). Implements [REQ-0002](../requirements/req0002_runnable-verification.md) / [REQ-0001](../requirements/req0001_contemporary-build.md). No whole-project lcov hard fail.
 
 ## Creating a Good CIP
 

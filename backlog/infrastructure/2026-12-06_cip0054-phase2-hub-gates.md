@@ -1,7 +1,7 @@
 ---
 id: "2026-12-06_cip0054-phase2-hub-gates"
 title: "CIP-0054 Phase 2: tiered hub file coverage gates"
-status: "In Progress"
+status: "Completed"
 priority: "High"
 created: "2026-12-06"
 last_updated: "2026-12-06"
@@ -31,7 +31,7 @@ Hubs: `CSvgp.cpp`, `CDeepGp.cpp`, `CSparsePpa.cpp`, `CPpa.cpp` (plus keep `CGp.c
 - [x] Wired into `.github/workflows/coverage.yml`; `CGp.cpp` remains ≥95%
 - [x] Soft whole-project `lcov --summary` remains in the job log (not a hard fail)
 - [x] CIP-0054 Phase 2 Implementation Status ticked; docs note the hub floors
-- [ ] Ubuntu Coverage green on the Phase 2 PR
+- [x] Ubuntu Coverage green on the Phase 2 PR (#219)
 
 ## Implementation Notes
 
@@ -52,3 +52,6 @@ Task created; branch `cip0054-phase2-hub-gates` from `main` (#218). Measuring hu
 
 ### 2026-12-06 (later)
 Baselines from Ubuntu Coverage on #218: CGp 95.8%, CSvgp 85.6%, CDeepGp 83.0%, CSparsePpa 86.5%, CPpa 58.8%. Floors in `hub_coverage_thresholds.txt` (95/84/81/84/55). Added `check_hub_coverage.sh` and wired Coverage Enforce step.
+
+### 2026-12-06 (closed)
+[PR #219](https://github.com/SheffieldML/GPc/pull/219) merged; Coverage green with hub gates. Marked **Completed**.

@@ -106,6 +106,16 @@ class Kern:
 
         return plot_kern(self, *args, **kwargs)
 
+    def sde(self) -> tuple[Any, ...]:
+        """Return continuous-time SDE matrices ``(F, L, Qc, H, Pinf, P0, dF, dQc, dPinf, dP0)``.
+
+        Requires an ``sde_*`` kernel (or compound/product of them). Matches GPy's
+        ``Kern.sde()`` return layout (CIP-004B).
+        """
+        from ._gpc import kern_sde
+
+        return tuple(kern_sde(self.to_parts()))
+
     def _flat_sum_leaves(self) -> list[Kern]:
         """Leaves for sum flattening (``Add`` only); products stay intact."""
         return [self]
@@ -535,6 +545,215 @@ class StdPeriodic(_Atomic):
             variance=variance,
             period=period,
             lengthscale=lengthscale,
+            active_dims=active_dims,
+        )
+
+
+# --- CIP-004B: GPy sde_* state-space kernel wrappers ---------------------------------
+
+
+def _require_1d_time(name: str, input_dim: int) -> None:
+    if int(input_dim) != 1:
+        raise ValueError(f"{name} requires input_dim == 1")
+
+
+class sde_RBF(_Atomic):
+    """Spectral / Padé SDE approximation of RBF (GPy ``sde_RBF``; CIP-004B)."""
+
+    _type = "sde_rbf"
+
+    def __init__(
+        self,
+        input_dim: int = 1,
+        variance: float = 1.0,
+        lengthscale: float = 1.0,
+        approx_order: int = 6,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        _require_1d_time("sde_RBF", input_dim)
+        super().__init__(
+            input_dim,
+            variance=variance,
+            lengthscale=lengthscale,
+            approx_order=float(approx_order),
+            active_dims=active_dims,
+        )
+
+
+class sde_Exponential(_Atomic):
+    """Exact Markov SDE for the exponential / OU kernel (GPy ``sde_Exponential``)."""
+
+    _type = "sde_exp"
+
+    def __init__(
+        self,
+        input_dim: int = 1,
+        variance: float = 1.0,
+        lengthscale: float = 1.0,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        _require_1d_time("sde_Exponential", input_dim)
+        super().__init__(
+            input_dim,
+            variance=variance,
+            lengthscale=lengthscale,
+            active_dims=active_dims,
+        )
+
+
+sde_OU = sde_Exponential
+
+
+class sde_Matern32(_Atomic):
+    """Exact Markov SDE for Matérn 3/2 (GPy ``sde_Matern32``)."""
+
+    _type = "sde_matern32"
+
+    def __init__(
+        self,
+        input_dim: int = 1,
+        variance: float = 1.0,
+        lengthscale: float = 1.0,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        _require_1d_time("sde_Matern32", input_dim)
+        super().__init__(
+            input_dim,
+            variance=variance,
+            lengthscale=lengthscale,
+            active_dims=active_dims,
+        )
+
+
+class sde_Matern52(_Atomic):
+    """Exact Markov SDE for Matérn 5/2 (GPy ``sde_Matern52``)."""
+
+    _type = "sde_matern52"
+
+    def __init__(
+        self,
+        input_dim: int = 1,
+        variance: float = 1.0,
+        lengthscale: float = 1.0,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        _require_1d_time("sde_Matern52", input_dim)
+        super().__init__(
+            input_dim,
+            variance=variance,
+            lengthscale=lengthscale,
+            active_dims=active_dims,
+        )
+
+
+class sde_RatQuad(_Atomic):
+    """Rational quadratic SDE stub (GPy ``sde_RatQuad``; ``sde()`` raises NotImplemented)."""
+
+    _type = "sde_ratquad"
+
+    def __init__(
+        self,
+        input_dim: int = 1,
+        variance: float = 1.0,
+        lengthscale: float = 1.0,
+        power: float = 2.0,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        _require_1d_time("sde_RatQuad", input_dim)
+        super().__init__(
+            input_dim,
+            variance=variance,
+            lengthscale=lengthscale,
+            power=power,
+            active_dims=active_dims,
+        )
+
+
+class sde_StdPeriodic(_Atomic):
+    """Fourier / Bessel SDE approximation of StdPeriodic (GPy ``sde_StdPeriodic``)."""
+
+    _type = "sde_stdperiodic"
+
+    def __init__(
+        self,
+        input_dim: int = 1,
+        variance: float = 1.0,
+        period: float = 1.0,
+        lengthscale: float = 1.0,
+        approx_order: int = 7,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        _require_1d_time("sde_StdPeriodic", input_dim)
+        super().__init__(
+            input_dim,
+            variance=variance,
+            period=period,
+            lengthscale=lengthscale,
+            approx_order=float(approx_order),
+            active_dims=active_dims,
+        )
+
+
+class sde_White(_Atomic):
+    """White-noise SDE (instantaneous observation noise in state space)."""
+
+    _type = "sde_white"
+
+    def __init__(
+        self,
+        input_dim: int = 1,
+        variance: float = 1.0,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        super().__init__(input_dim, variance=variance, active_dims=active_dims)
+
+
+class sde_Bias(_Atomic):
+    """Constant-bias SDE (integrator with zero process noise)."""
+
+    _type = "sde_bias"
+
+    def __init__(
+        self,
+        input_dim: int = 1,
+        variance: float = 1.0,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        super().__init__(input_dim, variance=variance, active_dims=active_dims)
+
+
+class sde_Brownian(_Atomic):
+    """Brownian-motion SDE on a 1-D index (GPy ``sde_Brownian``)."""
+
+    _type = "sde_brownian"
+
+    def __init__(
+        self,
+        input_dim: int = 1,
+        variance: float = 1.0,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        _require_1d_time("sde_Brownian", input_dim)
+        super().__init__(input_dim, variance=variance, active_dims=active_dims)
+
+
+class sde_Linear(_Atomic):
+    """Linear (Wiener-velocity style) SDE on a 1-D index (GPy ``sde_Linear``)."""
+
+    _type = "sde_lin"
+
+    def __init__(
+        self,
+        input_dim: int = 1,
+        variance: float = 1.0,
+        t0: float = 0.0,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        _require_1d_time("sde_Linear", input_dim)
+        super().__init__(
+            input_dim,
+            variance=variance,
+            t0=t0,
             active_dims=active_dims,
         )
 
@@ -2452,6 +2671,17 @@ __all__ = [
     "OU",
     "RatQuad",
     "StdPeriodic",
+    "sde_RBF",
+    "sde_Exponential",
+    "sde_OU",
+    "sde_Matern32",
+    "sde_Matern52",
+    "sde_RatQuad",
+    "sde_StdPeriodic",
+    "sde_White",
+    "sde_Bias",
+    "sde_Brownian",
+    "sde_Linear",
     "PeriodicExponential",
     "PeriodicMatern32",
     "PeriodicMatern52",

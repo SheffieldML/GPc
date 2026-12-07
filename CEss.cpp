@@ -84,6 +84,66 @@ double essLogLikelihood(const CNoise& noise, const CMatrix& y, const CMatrix& f,
   return total;
 }
 
+double essLogLikelihoodGrad(const CNoise& noise, const CMatrix& y, const CMatrix& f,
+                            CMatrix& gF, CMatrix& logDensScratch, CMatrix& hessScratch)
+{
+  DIMENSIONMATCH(y.dimensionsMatch(f));
+  requireEssNoise(noise);
+  gF.resize(y.getRows(), y.getCols());
+  const std::string t = noise.getType();
+  if(t == "gaussian")
+  {
+    const CGaussianNoise& gn = dynamic_cast<const CGaussianNoise&>(noise);
+    const double sigma2 = gn.getVariance();
+    BOUNDCHECK(sigma2 > 0.0);
+    const double inv = 1.0 / sigma2;
+    double biasVal = 0.0;
+    if(y.getCols() == 1 && gn.getOutputDim() >= 1)
+      biasVal = gn.getBiasVal(0);
+    logDensScratch.resize(y.getRows(), y.getCols());
+    double total = 0.0;
+    for(unsigned int i = 0; i < y.getRows(); i++)
+    {
+      for(unsigned int j = 0; j < y.getCols(); j++)
+      {
+        const double resid = y.getVal(i, j) - f.getVal(i, j) - biasVal;
+        const double lp = -0.5 * (ndlutil::LOGTWOPI + std::log(sigma2) + resid * resid * inv);
+        if(!std::isfinite(lp))
+          return -std::numeric_limits<double>::infinity();
+        logDensScratch.setVal(lp, i, j);
+        gF.setVal(resid * inv, i, j);
+        total += lp;
+      }
+    }
+    return total;
+  }
+
+  double total = 0.0;
+  hessScratch.resize(1, 1);
+  for(unsigned int i = 0; i < y.getRows(); i++)
+  {
+    for(unsigned int j = 0; j < y.getCols(); j++)
+    {
+      double lp = 0.0;
+      double g = 0.0;
+      const double yi = y.getVal(i, j);
+      double fEff = f.getVal(i, j);
+      if(t == "probit")
+      {
+        const CProbitNoise& pn = dynamic_cast<const CProbitNoise&>(noise);
+        if(j < pn.getOutputDim())
+          fEff += pn.getBiasVal(j);
+      }
+      noise.pointDerivsBlock(&yi, &fEff, 0, &lp, &g, hessScratch, 0);
+      if(!std::isfinite(lp))
+        return -std::numeric_limits<double>::infinity();
+      gF.setVal(g, i, j);
+      total += lp;
+    }
+  }
+  return total;
+}
+
 CEss::CEss(const CMatrix& Uchol, const CMatrix& yin, const CNoise& n,
            const CMatrix* meanOrNull, unsigned long seed)
   : noise(n), N(yin.getRows()), U(Uchol), y(yin),

@@ -1,0 +1,201 @@
+#include <cmath>
+#include <limits>
+#include "CEss.h"
+#include "ndlutil.h"
+#include "ndlstrutil.h"
+#include "ndlexceptions.h"
+
+namespace {
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+const double TWO_PI = 2.0 * M_PI;
+
+bool isSupportedEssNoise(const CNoise& noise)
+{
+  if(noise.blockSize() != 1)
+    return false;
+  if(noise.getType() == "gaussian")
+    return true;
+  return (noise.capabilities() & CNoise::CapPointDerivs) != 0;
+}
+
+} // namespace
+
+CEss::CEss(const CMatrix& Uchol, const CMatrix& yin, const CNoise& n,
+           const CMatrix* meanOrNull, unsigned long seed)
+  : noise(n), N(yin.getRows()), U(Uchol), y(yin),
+    mean(yin.getRows(), 1), state(yin.getRows(), 1),
+    nu(yin.getRows(), 1), nuPrime(yin.getRows(), 1),
+    proposal(yin.getRows(), 1), zScratch(yin.getRows(), 1),
+    logDensScratch(yin.getRows(), 1), hessScratch(1, 1),
+    currentLogLik(0.0), nLikEvals(0), haveState(false)
+{
+  DIMENSIONMATCH(yin.getCols() == 1);
+  DIMENSIONMATCH(Uchol.getRows() == N);
+  DIMENSIONMATCH(Uchol.getCols() == N);
+  if(noise.blockSize() != 1)
+    throw ndlexceptions::Error(
+        "CEss: multi-class / block likelihoods (blockSize="
+        + ndlstrutil::itoa(noise.blockSize()) + ", type '" + noise.getType()
+        + "') are out of scope for the first delivery.");
+  if(!isSupportedEssNoise(noise))
+    throw ndlexceptions::Error(
+        "CEss: unsupported noise type '" + noise.getType()
+        + "' (need gaussian or CapPointDerivs elementwise likelihood).");
+  if(meanOrNull != 0)
+  {
+    DIMENSIONMATCH(meanOrNull->getRows() == N);
+    DIMENSIONMATCH(meanOrNull->getCols() == 1);
+    mean.deepCopy(*meanOrNull);
+  }
+  else
+    mean.zeros();
+  state.zeros();
+  nu.zeros();
+  ndlutil::init_genrand(seed);
+}
+
+void CEss::setState(const CMatrix& f)
+{
+  DIMENSIONMATCH(f.getRows() == N);
+  DIMENSIONMATCH(f.getCols() == 1);
+  state.deepCopy(f);
+  centredFromState();
+  currentLogLik = evalLogLik(state);
+  haveState = true;
+}
+
+void CEss::centredFromState()
+{
+  for(unsigned int i = 0; i < N; i++)
+    nu.setVal(state.getVal(i) - mean.getVal(i), i);
+}
+
+void CEss::stateFromCentred()
+{
+  for(unsigned int i = 0; i < N; i++)
+    state.setVal(nu.getVal(i) + mean.getVal(i), i);
+}
+
+double CEss::evalLogLik(const CMatrix& f)
+{
+  nLikEvals++;
+  const std::string t = noise.getType();
+  if(t == "gaussian")
+  {
+    const CGaussianNoise& gn = dynamic_cast<const CGaussianNoise&>(noise);
+    const double* biasPtr = 0;
+    double biasVal = 0.0;
+    // Single-output bias if present; gaussianLogDensity expects length = cols.
+    if(gn.getOutputDim() >= 1)
+    {
+      biasVal = gn.getBiasVal(0);
+      biasPtr = &biasVal;
+    }
+    ndlnoise::gaussianLogDensity(logDensScratch, y, f, gn.getVariance(), biasPtr);
+    double total = 0.0;
+    for(unsigned int i = 0; i < N; i++)
+      total += logDensScratch.getVal(i);
+    if(!std::isfinite(total))
+      return -std::numeric_limits<double>::infinity();
+    return total;
+  }
+
+  noise.requireCapability(CNoise::CapPointDerivs, "CEss");
+  double total = 0.0;
+  double g = 0.0;
+  for(unsigned int i = 0; i < N; i++)
+  {
+    double lp = 0.0;
+    const double yi = y.getVal(i);
+    const double fi = f.getVal(i);
+    // Bias for probit / ordered: fold into the latent passed to the oracle.
+    double fEff = fi;
+    if(t == "probit")
+    {
+      const CProbitNoise& pn = dynamic_cast<const CProbitNoise&>(noise);
+      fEff = fi + pn.getBiasVal(0);
+    }
+    else if(t == "ordered")
+    {
+      const COrderedNoise& on = dynamic_cast<const COrderedNoise&>(noise);
+      fEff = fi + on.getBiasVal(0);
+    }
+    noise.pointDerivsBlock(&yi, &fEff, 0, &lp, &g, hessScratch, 0);
+    if(!std::isfinite(lp))
+      return -std::numeric_limits<double>::infinity();
+    total += lp;
+  }
+  return total;
+}
+
+void CEss::drawPriorEllipse()
+{
+  // ν' = U^T z, z ~ N(0, I); K = U^T U.
+  for(unsigned int i = 0; i < N; i++)
+    zScratch.setVal(ndlutil::randn(), i);
+  nuPrime.gemv(U, zScratch, 1.0, 0.0, "t");
+}
+
+bool CEss::step()
+{
+  if(!haveState)
+  {
+    // Default start: mean (ν = 0).
+    state.deepCopy(mean);
+    nu.zeros();
+    currentLogLik = evalLogLik(state);
+    haveState = true;
+  }
+
+  drawPriorEllipse();
+  const double u = ndlutil::rand();
+  // Avoid log(0): clamp away from the open lower endpoint.
+  const double logu = (u <= 0.0) ? -std::numeric_limits<double>::infinity()
+                                 : std::log(u);
+  const double threshold = currentLogLik + logu;
+
+  double theta = TWO_PI * ndlutil::rand();
+  double thetaMin = theta - TWO_PI;
+  double thetaMax = theta;
+
+  for(;;)
+  {
+    const double c = std::cos(theta);
+    const double s = std::sin(theta);
+    for(unsigned int i = 0; i < N; i++)
+    {
+      const double nui = nu.getVal(i) * c + nuPrime.getVal(i) * s;
+      proposal.setVal(nui + mean.getVal(i), i);
+    }
+    const double ll = evalLogLik(proposal);
+    if(ll > threshold)
+    {
+      for(unsigned int i = 0; i < N; i++)
+        nu.setVal(proposal.getVal(i) - mean.getVal(i), i);
+      state.deepCopy(proposal);
+      currentLogLik = ll;
+      return true;
+    }
+    if(theta < 0.0)
+      thetaMin = theta;
+    else
+      thetaMax = theta;
+    theta = thetaMin + (thetaMax - thetaMin) * ndlutil::rand();
+  }
+}
+
+void CEss::sample(unsigned int n, CMatrix& samples, CMatrix& logLik)
+{
+  samples.resize(n, N);
+  logLik.resize(n, 1);
+  for(unsigned int s = 0; s < n; s++)
+  {
+    step();
+    for(unsigned int i = 0; i < N; i++)
+      samples.setVal(state.getVal(i), s, i);
+    logLik.setVal(currentLogLik, s, 0);
+  }
+}

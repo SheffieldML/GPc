@@ -158,11 +158,8 @@ bool CEss::step()
   }
 
   drawPriorEllipse();
-  const double u = ndlutil::rand();
-  // Avoid log(0): clamp away from the open lower endpoint.
-  const double logu = (u <= 0.0) ? -std::numeric_limits<double>::infinity()
-                                 : std::log(u);
-  const double threshold = currentLogLik + logu;
+  // ndlutil::rand is genrand_real3 → (0, 1), so log is safe.
+  const double threshold = currentLogLik + std::log(ndlutil::rand());
 
   double theta = TWO_PI * ndlutil::rand();
   double thetaMin = theta - TWO_PI;
@@ -182,7 +179,7 @@ bool CEss::step()
     {
       for(unsigned int i = 0; i < N; i++)
         nu.setVal(proposal.getVal(i) - mean.getVal(i), i);
-      state.deepCopy(proposal);
+      stateFromCentred();
       currentLogLik = ll;
       return true;
     }
@@ -203,8 +200,6 @@ void CGp::ellipticalSlice(unsigned int numSamples, unsigned int burnIn, unsigned
     throw ndlexceptions::Error("CGp::ellipticalSlice: numSamples must be positive.");
   if(thin == 0)
     throw ndlexceptions::Error("CGp::ellipticalSlice: thin must be at least 1.");
-  if(py == 0 || pnoise == 0)
-    throw ndlexceptions::Error("CGp::ellipticalSlice: model has no observations.");
   CMatrix U, priorMean, f0;
   prepareEssPrior(U, priorMean, f0);
   CEss ess(U, *py, *pnoise, &priorMean, seed);

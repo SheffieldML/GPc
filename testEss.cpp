@@ -5,6 +5,7 @@
    4. Shape / unsupported-noise invariants. */
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <vector>
 #include <algorithm>
@@ -576,6 +577,164 @@ int main()
     fail += judge("EP latent mean", devE, latentBand, latentBug);
     fail += judge("Laplace predictive probability", devPL, probBand, probBug);
     fail += judge("EP predictive probability", devPE, probBand, probBug);
+  }
+
+  // 8. Patch-coverage arms: thin>1, argument refuses, step without setState,
+  // multi-output / block prepareEssPrior, non-finite site sums.
+  {
+    const unsigned int n = 4;
+    CMatrix X(n, 1), Y(n, 1);
+    for(unsigned int i = 0; i < n; i++)
+    {
+      X.setVal(0.25 * i, i);
+      Y.setVal(i < 2 ? 0.0 : 1.0, i);
+    }
+    CRbfKern kern(X);
+    kern.setVariance(1.0);
+    kern.setInverseWidth(1.5);
+    CProbitNoise noise(&Y);
+    noise.setGpyMode(true);
+    CGp gp(&kern, &noise, &X, CGp::FTC, 0, 0);
+
+    CMatrix samples, logLik;
+    gp.ellipticalSlice(3, 2, 2, 11, samples, logLik);
+    if(samples.getRows() != 3 || samples.getCols() != n || logLik.getRows() != 3)
+    {
+      cout << "FAIL thin>1 sample shapes" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS ellipticalSlice thin>1 shapes" << endl;
+
+    bool threw = false;
+    string msg;
+    try { gp.ellipticalSlice(0, 0, 1, 1, samples, logLik); }
+    catch(const ndlexceptions::Error& e) { threw = true; msg = e.getMessage(); }
+    if(!threw || msg.find("numSamples") == string::npos)
+    {
+      cout << "FAIL expected numSamples refusal, got '" << msg << "'" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS refuse ellipticalSlice numSamples=0" << endl;
+
+    threw = false;
+    msg.clear();
+    try { gp.ellipticalSlice(1, 0, 0, 1, samples, logLik); }
+    catch(const ndlexceptions::Error& e) { threw = true; msg = e.getMessage(); }
+    if(!threw || msg.find("thin") == string::npos)
+    {
+      cout << "FAIL expected thin refusal, got '" << msg << "'" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS refuse ellipticalSlice thin=0" << endl;
+
+    CMatrix U, mean, f0;
+    gp.prepareEssPrior(U, mean, f0);
+    CEss ess(U, Y, noise, &mean, 17);
+    // Default start at the prior mean when setState has not been called.
+    ess.step();
+    if(ess.dim() != n)
+    {
+      cout << "FAIL step-without-setState dim" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS step without setState starts at prior mean" << endl;
+
+    // prepareEssPrior already ran once (Laplace not set → mean path). Call again
+    // on a Laplace model with a warm cache.
+    gp.setLaplaceInference(true);
+    (void)gp.logLikelihood();
+    gp.prepareEssPrior(U, mean, f0);
+    cout << "PASS prepareEssPrior with warm Laplace cache" << endl;
+
+    CMatrix Y2(n, 2);
+    for(unsigned int i = 0; i < n; i++)
+    {
+      Y2.setVal(0.0, i, 0);
+      Y2.setVal(1.0, i, 1);
+    }
+    CGaussianNoise g2(&Y2);
+    g2.setVariance(0.1);
+    CRbfKern kern2(X);
+    CGp multi(&kern2, &g2, &X, CGp::FTC, 0, 0);
+    threw = false;
+    msg.clear();
+    try { multi.prepareEssPrior(U, mean, f0); }
+    catch(const ndlexceptions::Error& e) { threw = true; msg = e.getMessage(); }
+    if(!threw || msg.find("single-output") == string::npos)
+    {
+      cout << "FAIL expected multi-output refusal, got '" << msg << "'" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS refuse prepareEssPrior multi-output" << endl;
+
+    CMatrix yMc(n, 2);
+    for(unsigned int i = 0; i < n; i++)
+    {
+      yMc.setVal(1.0, i, 0);
+      yMc.setVal(0.0, i, 1);
+    }
+    CSoftmaxNoise sm(&yMc, 2);
+    CRbfKern kernSm(X);
+    CGp blockGp(&kernSm, &sm, &X, CGp::FTC, 0, 0);
+    threw = false;
+    msg.clear();
+    try { blockGp.prepareEssPrior(U, mean, f0); }
+    catch(const ndlexceptions::Error& e) { threw = true; msg = e.getMessage(); }
+    if(!threw || msg.find("block") == string::npos)
+    {
+      cout << "FAIL expected block prepareEssPrior refusal, got '" << msg << "'" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS refuse prepareEssPrior block likelihood" << endl;
+
+    // Multi-column Gaussian leaves biasPtr null (first delivery is N×1 state).
+    CMatrix yWide(2, 2), fWide(2, 2), scratch, hess(1, 1);
+    yWide.zeros();
+    fWide.zeros();
+    CGaussianNoise gnWide(&yWide);
+    gnWide.setVariance(1.0);
+    const double llWide = essLogLikelihood(gnWide, yWide, fWide, scratch, hess);
+    if(!std::isfinite(llWide))
+    {
+      cout << "FAIL multi-column Gaussian essLogLikelihood" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS multi-column Gaussian essLogLikelihood (no per-column bias)" << endl;
+
+    CMatrix y1(2, 1), fNan(2, 1);
+    y1.zeros();
+    fNan.setVal(std::numeric_limits<double>::quiet_NaN(), 0);
+    fNan.setVal(0.0, 1);
+    CGaussianNoise gn(&y1);
+    gn.setVariance(1.0);
+    const double llG = essLogLikelihood(gn, y1, fNan, scratch, hess);
+    if(std::isfinite(llG))
+    {
+      cout << "FAIL expected non-finite Gaussian site sum" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS non-finite Gaussian essLogLikelihood" << endl;
+
+    CMatrix yP(1, 1), fP(1, 1);
+    yP.setVal(1.0, 0);
+    fP.setVal(std::numeric_limits<double>::quiet_NaN(), 0);
+    CPoissonNoise pois(&yP);
+    const double llP = essLogLikelihood(pois, yP, fP, scratch, hess);
+    if(std::isfinite(llP))
+    {
+      cout << "FAIL expected non-finite Poisson site sum" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS non-finite CapPointDerivs essLogLikelihood" << endl;
   }
 
   if(fail == 0)

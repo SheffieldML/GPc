@@ -431,13 +431,15 @@ void CGp::prepareEssPrior(CMatrix& Uchol, CMatrix& mean, CMatrix& f0) const
     throw ndlexceptions::Error(
         "CGp::prepareEssPrior: ESS requires a dense FTC prior (got "
         + getApproximationStr() + ").");
-  if(getOutputDim() != 1)
-    throw ndlexceptions::Error(
-        "CGp::prepareEssPrior: first delivery is single-output.");
+  // Block likelihoods usually widen Y (softmax N×K), so check blockSize before
+  // outputDim to keep the refusal typed to the likelihood, not the shape.
   if(pnoise->blockSize() != 1)
     throw ndlexceptions::Error(
         "CGp::prepareEssPrior: block likelihood type '" + pnoise->getType()
         + "' is not supported.");
+  if(getOutputDim() != 1)
+    throw ndlexceptions::Error(
+        "CGp::prepareEssPrior: first delivery is single-output.");
   const unsigned int n = getNumData();
   CMatrix K(n, n);
   pkern->compute(K, *pX);

@@ -77,17 +77,20 @@ void chol2(CMatrix& U, double a, double b, double c)
 }
 
 // CIP-0058: table-driven ESS vs Laplace (/ EP) harness.
-enum ApproxLik { ApproxProbit, ApproxPoisson, ApproxStudentT };
+// Hard-regime rows (follow-on backlog): SD-scaled mean gaps and relative
+// variance gaps so large-kernel / sparse-count designs are not masked by
+// absolute MAE bands sized for the easy regime.
+enum ApproxLik { ApproxProbit, ApproxPoisson, ApproxStudentT, ApproxSkewGaussian };
+enum ApproxDesign {
+  DesignDefault,
+  DesignSeparable,   // strongly labelled halves (probit)
+  DesignLowCount,    // mostly zeros (Poisson)
+  DesignOutliers,    // three large spikes (Student-t)
+  DesignSkew         // mild trend under skewed noise
+};
 
-struct ApproxRow
+struct ApproxBands
 {
-  const char* name;
-  ApproxLik lik;
-  double kernVar;
-  double inverseWidth;
-  unsigned int n;
-  unsigned int burnIn;
-  unsigned int numSamples;
   double meanBand;
   double meanBug;
   double varBand;
@@ -96,23 +99,66 @@ struct ApproxRow
   double predBug;
 };
 
-void fillDesign(ApproxLik lik, unsigned int n, CMatrix& X, CMatrix& Y)
+struct ApproxRow
+{
+  const char* name;
+  ApproxLik lik;
+  ApproxDesign design;
+  double kernVar;
+  double inverseWidth;
+  unsigned int n;
+  unsigned int burnIn;
+  unsigned int numSamples;
+  bool useSdGate;       // mean: |Δμ|/sd_ess; var: |Δv|/v_ess
+  ApproxBands laplace;
+  ApproxBands ep;       // used only when CapCavityMoments
+};
+
+void fillDesign(ApproxLik lik, ApproxDesign design, unsigned int n,
+                CMatrix& X, CMatrix& Y)
 {
   X.resize(n, 1);
   Y.resize(n, 1);
   for(unsigned int i = 0; i < n; i++)
   {
-    X.setVal(0.15 * i, i);
+    // Separable: slightly wider spacing so labels are well separated in input.
+    X.setVal((design == DesignSeparable ? 0.35 : 0.15) * i, i);
+    if(design == DesignSeparable)
+    {
+      Y.setVal(i < n / 2 ? 0.0 : 1.0, i);
+      continue;
+    }
+    if(design == DesignLowCount)
+    {
+      // Mostly zeros with a few ones — stresses log-link low-count bias.
+      Y.setVal((i % 5 == 0) ? 1.0 : 0.0, i);
+      continue;
+    }
+    if(design == DesignOutliers)
+    {
+      double y = 0.3 * sin(0.6 * i);
+      if(i == n / 4 || i == n / 2 || i == (3 * n) / 4)
+        y += (i == n / 2 ? -8.0 : 7.0);
+      Y.setVal(y, i);
+      continue;
+    }
+    if(design == DesignSkew)
+    {
+      Y.setVal(0.5 * sin(0.5 * i) + 0.15 * i, i);
+      continue;
+    }
     switch(lik)
     {
     case ApproxProbit:
       Y.setVal(i < n / 2 ? 0.0 : 1.0, i);
       break;
     case ApproxPoisson:
-      // Small non-negative counts with a mild trend.
       Y.setVal((double)((i + 1) % 4), i);
       break;
     case ApproxStudentT:
+      Y.setVal(0.4 * sin(0.7 * i) - 0.2 * (i % 3), i);
+      break;
+    case ApproxSkewGaussian:
       Y.setVal(0.4 * sin(0.7 * i) - 0.2 * (i % 3), i);
       break;
     }
@@ -138,6 +184,13 @@ unique_ptr<CNoise> makeApproxNoise(ApproxLik lik, CMatrix* Y)
     n->setDegFree(5.0);
     return unique_ptr<CNoise>(n.release());
   }
+  case ApproxSkewGaussian:
+  {
+    unique_ptr<CSkewGaussianNoise> n(new CSkewGaussianNoise(Y));
+    n->setVariance(0.5);
+    n->setAlpha(2.5);
+    return unique_ptr<CNoise>(n.release());
+  }
   }
   return unique_ptr<CNoise>();
 }
@@ -159,27 +212,38 @@ double approxPredictiveFromMoments(ApproxLik lik, double mu, double var,
       : st.getVariance();
     return sqrt(var + noiseVar);
   }
+  case ApproxSkewGaussian:
+  {
+    const CSkewGaussianNoise& sk = dynamic_cast<const CSkewGaussianNoise&>(noise);
+    const double a = sk.getAlpha();
+    const double delta = a / sqrt(1.0 + a * a);
+    const double shift = sqrt(sk.getVariance()) * delta
+      * sqrt(2.0 / 3.14159265358979323846);
+    return mu + shift;
+  }
   }
   return 0.0;
 }
 
-int judgeApprox(const string& what, double dev, double band, double bug)
+int judgeApprox(const string& what, double dev, double band, double bug,
+                const char* unit)
 {
   if(dev > bug)
   {
-    cout << "FAIL " << what << " sampler: mean abs deviation " << dev
+    cout << "FAIL " << what << " sampler: deviation " << dev << " " << unit
          << " is past the approximation-gap ceiling " << bug << endl;
     return 1;
   }
   if(dev > band)
   {
-    cout << "FAIL " << what << " approximation gap " << dev
+    cout << "FAIL " << what << " approximation gap " << dev << " " << unit
          << " exceeds documented band " << band
          << " (Monte Carlo plus Laplace/EP discrepancy, not MATCHTOL)" << endl;
     return 1;
   }
   cout << "PASS " << what << " within MC+approximation band: " << dev
-       << " (band " << band << ", sampler-bug ceiling " << bug << ")" << endl;
+       << " " << unit << " (band " << band << ", sampler-bug ceiling "
+       << bug << ")" << endl;
   return 0;
 }
 
@@ -187,7 +251,7 @@ int runApproxRow(const ApproxRow& row)
 {
   int fail = 0;
   CMatrix X, Y;
-  fillDesign(row.lik, row.n, X, Y);
+  fillDesign(row.lik, row.design, row.n, X, Y);
   CRbfKern kernLap(X);
   kernLap.setVariance(row.kernVar);
   kernLap.setInverseWidth(row.inverseWidth);
@@ -239,52 +303,72 @@ int runApproxRow(const ApproxRow& row)
       m2 += d * d;
     }
     essVar[i] = m2 / ns;
-    if(row.lik == ApproxStudentT)
-      essPred[i] = approxPredictiveFromMoments(ApproxStudentT, essMean[i],
+    if(row.lik == ApproxStudentT || row.lik == ApproxSkewGaussian)
+      essPred[i] = approxPredictiveFromMoments(row.lik, essMean[i],
                                                essVar[i], *noiseLap);
     else
       essPred[i] /= ns;
   }
 
-  double devMeanL = 0.0, devVarL = 0.0, devPredL = 0.0;
-  double devMeanE = 0.0, devVarE = 0.0, devPredE = 0.0;
+  double meanL = 0.0, varLgap = 0.0, predL = 0.0;
+  double meanE = 0.0, varEgap = 0.0, predE = 0.0;
   for(unsigned int i = 0; i < row.n; i++)
   {
+    const double sd = sqrt(max(essVar[i], 1e-12));
+    const double vScale = max(essVar[i], 1e-12);
     const double vL = varL.getVal(i);
     const double mL = muL.getVal(i);
-    devMeanL += fabs(essMean[i] - mL);
-    devVarL += fabs(essVar[i] - vL);
+    if(row.useSdGate)
+    {
+      meanL += fabs(essMean[i] - mL) / sd;
+      varLgap += fabs(essVar[i] - vL) / vScale;
+    }
+    else
+    {
+      meanL += fabs(essMean[i] - mL);
+      varLgap += fabs(essVar[i] - vL);
+    }
     const double pL = approxPredictiveFromMoments(row.lik, mL, vL, *noiseLap);
-    devPredL += fabs(essPred[i] - pL);
+    predL += fabs(essPred[i] - pL);
     if(wantEp)
     {
       const double vE = varE.getVal(i);
       const double mE = muE.getVal(i);
-      devMeanE += fabs(essMean[i] - mE);
-      devVarE += fabs(essVar[i] - vE);
+      if(row.useSdGate)
+      {
+        meanE += fabs(essMean[i] - mE) / sd;
+        varEgap += fabs(essVar[i] - vE) / vScale;
+      }
+      else
+      {
+        meanE += fabs(essMean[i] - mE);
+        varEgap += fabs(essVar[i] - vE);
+      }
       const double pE = approxPredictiveFromMoments(row.lik, mE, vE, *noiseLap);
-      devPredE += fabs(essPred[i] - pE);
+      predE += fabs(essPred[i] - pE);
     }
   }
   const double invN = 1.0 / (double)row.n;
-  devMeanL *= invN; devVarL *= invN; devPredL *= invN;
-  devMeanE *= invN; devVarE *= invN; devPredE *= invN;
+  meanL *= invN; varLgap *= invN; predL *= invN;
+  meanE *= invN; varEgap *= invN; predE *= invN;
 
+  const char* meanUnit = row.useSdGate ? "SD" : "abs";
+  const char* varUnit = row.useSdGate ? "rel" : "abs";
   const string tag = string(row.name);
   fail += judgeApprox(tag + " Laplace latent mean",
-                      devMeanL, row.meanBand, row.meanBug);
+                      meanL, row.laplace.meanBand, row.laplace.meanBug, meanUnit);
   fail += judgeApprox(tag + " Laplace latent var",
-                      devVarL, row.varBand, row.varBug);
+                      varLgap, row.laplace.varBand, row.laplace.varBug, varUnit);
   fail += judgeApprox(tag + " Laplace predictive",
-                      devPredL, row.predBand, row.predBug);
+                      predL, row.laplace.predBand, row.laplace.predBug, "abs");
   if(wantEp)
   {
     fail += judgeApprox(tag + " EP latent mean",
-                        devMeanE, row.meanBand, row.meanBug);
+                        meanE, row.ep.meanBand, row.ep.meanBug, meanUnit);
     fail += judgeApprox(tag + " EP latent var",
-                        devVarE, row.varBand, row.varBug);
+                        varEgap, row.ep.varBand, row.ep.varBug, varUnit);
     fail += judgeApprox(tag + " EP predictive",
-                        devPredE, row.predBand, row.predBug);
+                        predE, row.ep.predBand, row.ep.predBug, "abs");
   }
   return fail;
 }
@@ -709,28 +793,56 @@ int main()
   }
 
   // 7. CIP-0058: parameterised ESS vs Laplace/EP harness (REQ-0022).
-  // Bands are Monte Carlo error plus the approximation discrepancy on each
-  // design — not MATCHTOL. Past the band fails as an approximation gap; past
-  // the ceiling fails as a sampler bug. EP runs only with CapCavityMoments.
-  // Extend the table to add CapPointDerivs families or extra θ settings.
+  // Easy rows keep absolute MAE bands. Hard-regime rows (separable probit,
+  // low-count Poisson, Student-t outliers, skew-Gaussian) gate mean on
+  // |Δμ|/sd_ess and variance on |Δv|/v_ess so scale does not hide failure.
+  // Past the band = unexpected approx gap; past the ceiling = sampler bug.
+  // EP runs only with CapCavityMoments (skew skips). Bands include short-chain
+  // MC slack vs the long-chain maintainer study.
   {
+    const ApproxBands easyL = {0.45, 1.25, 0.55, 1.50, 0.12, 0.40};
+    const ApproxBands easyLiw05 = {0.50, 1.35, 0.60, 1.60, 0.14, 0.45};
+    const ApproxBands easyPois = {0.55, 1.50, 0.70, 2.00, 0.80, 2.50};
+    const ApproxBands easyPois06 = {0.60, 1.60, 0.80, 2.20, 0.90, 2.80};
+    const ApproxBands easySt = {0.55, 1.50, 0.70, 2.00, 0.45, 1.40};
+    const ApproxBands easySt06 = {0.60, 1.60, 0.80, 2.20, 0.50, 1.50};
+    // Hard: Laplace mean can approach ~1 SD; EP means much tighter on separable.
+    // Vars under-estimate (~0.2–0.4 relative) for both on hard designs.
+    const ApproxBands hardSepL = {1.20, 3.00, 0.55, 1.50, 0.28, 0.70};
+    const ApproxBands hardSepE = {0.45, 2.00, 0.55, 1.50, 0.20, 0.55};
+    const ApproxBands hardLowL = {0.70, 2.50, 0.50, 1.50, 0.55, 1.80};
+    const ApproxBands hardLowE = {0.70, 2.50, 0.50, 1.50, 0.55, 1.80};
+    const ApproxBands hardOutL = {0.60, 2.50, 0.70, 1.80, 0.80, 2.50};
+    const ApproxBands hardOutE = {0.60, 2.50, 0.70, 1.80, 0.80, 2.50};
+    const ApproxBands hardSkewL = {0.80, 2.50, 0.60, 1.60, 0.90, 2.80};
+    const ApproxBands hardSkewE = {0.80, 2.50, 0.60, 1.60, 0.90, 2.80}; // unused (SKIP EP)
+
     const ApproxRow rows[] = {
-      // name, lik, kernVar, iw, n, burn, samples, meanBand/Bug, varBand/Bug, predBand/Bug
-      {"probit iw=2.0", ApproxProbit, 1.0, 2.0, 10, 300, 1500,
-       0.45, 1.25, 0.55, 1.50, 0.12, 0.40},
-      {"probit iw=0.5", ApproxProbit, 1.0, 0.5, 10, 300, 1500,
-       0.50, 1.35, 0.60, 1.60, 0.14, 0.45},
-      {"poisson iw=1.5", ApproxPoisson, 1.0, 1.5, 8, 250, 1200,
-       0.55, 1.50, 0.70, 2.00, 0.80, 2.50},
-      {"poisson iw=0.6", ApproxPoisson, 1.0, 0.6, 8, 250, 1200,
-       0.60, 1.60, 0.80, 2.20, 0.90, 2.80},
-      {"student-t iw=1.5", ApproxStudentT, 1.0, 1.5, 8, 250, 1200,
-       0.55, 1.50, 0.70, 2.00, 0.45, 1.40},
-      {"student-t iw=0.6", ApproxStudentT, 1.0, 0.6, 8, 250, 1200,
-       0.60, 1.60, 0.80, 2.20, 0.50, 1.50},
+      {"probit iw=2.0", ApproxProbit, DesignDefault, 1.0, 2.0, 10, 300, 1500,
+       false, easyL, easyL},
+      {"probit iw=0.5", ApproxProbit, DesignDefault, 1.0, 0.5, 10, 300, 1500,
+       false, easyLiw05, easyLiw05},
+      {"poisson iw=1.5", ApproxPoisson, DesignDefault, 1.0, 1.5, 8, 250, 1200,
+       false, easyPois, easyPois},
+      {"poisson iw=0.6", ApproxPoisson, DesignDefault, 1.0, 0.6, 8, 250, 1200,
+       false, easyPois06, easyPois06},
+      {"student-t iw=1.5", ApproxStudentT, DesignDefault, 1.0, 1.5, 8, 250, 1200,
+       false, easySt, easySt},
+      {"student-t iw=0.6", ApproxStudentT, DesignDefault, 1.0, 0.6, 8, 250, 1200,
+       false, easySt06, easySt06},
+      // Hard regime (SD / relative gates; fewer draws keep CI bounded).
+      {"hard separable probit", ApproxProbit, DesignSeparable, 25.0, 1.0, 12, 200, 900,
+       true, hardSepL, hardSepE},
+      {"hard low-count poisson", ApproxPoisson, DesignLowCount, 1.0, 1.0, 10, 200, 900,
+       true, hardLowL, hardLowE},
+      {"hard student-t outliers", ApproxStudentT, DesignOutliers, 1.0, 1.0, 10, 200, 900,
+       true, hardOutL, hardOutE},
+      {"hard skew-gaussian", ApproxSkewGaussian, DesignSkew, 1.0, 1.0, 10, 200, 900,
+       true, hardSkewL, hardSkewE},
     };
     const unsigned int nRows = sizeof(rows) / sizeof(rows[0]);
-    cout << "CIP-0058 approx harness: " << nRows << " rows" << endl;
+    cout << "CIP-0058 approx harness: " << nRows << " rows (incl. hard regime)"
+         << endl;
     for(unsigned int r = 0; r < nRows; r++)
       fail += runApproxRow(rows[r]);
   }

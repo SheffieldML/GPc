@@ -1,7 +1,7 @@
 ---
 id: "2026-12-07_cip0058-hard-regime-harness"
 title: "CIP-0058 follow-on: hard-regime ESS vs Laplace/EP rows + SD-scaled gates"
-status: "Proposed"
+status: "Completed"
 priority: "High"
 created: "2026-12-07"
 last_updated: "2026-12-07"
@@ -37,10 +37,10 @@ Caveats: single fixed θ (not fitted); Student-t outliers stayed unimodal under 
 
 ## Acceptance Criteria
 
-- [ ] Add at least: separable probit; low-count Poisson; Student-t with outliers; skew-Gaussian (CapPointDerivs; EP only if `CapCavityMoments`)
-- [ ] Gate on gap / posterior SD (or gap / MC SE), not only loose absolute MAE bands; keep a sampler-bug ceiling
-- [ ] CI smoke stays bounded (hard rows may use fewer draws + wider SD-scaled tolerance, or a longer optional target)
-- [ ] Document the study conclusions in `docs/optimisers.md` (or a short tutorial note) with pointer to metric choice
+- [x] Add at least: separable probit; low-count Poisson; Student-t with outliers; skew-Gaussian (CapPointDerivs; EP only if `CapCavityMoments`)
+- [x] Gate on gap / posterior SD (or gap / MC SE), not only loose absolute MAE bands; keep a sampler-bug ceiling
+- [x] CI smoke stays bounded (hard rows may use fewer draws + wider SD-scaled tolerance, or a longer optional target)
+- [x] Document the study conclusions in `docs/optimisers.md` (or a short tutorial note) with pointer to metric choice
 - [ ] Optional: ship/check in `results.csv` protocol as a maintainer script under `tools/` (not matio-tests)
 
 ## Implementation Notes
@@ -53,6 +53,14 @@ Prefer extending the `ApproxRow` table in `testEss.cpp` rather than a second bin
 - External: `laplaceStudy.cpp` / `results.csv` (maintainer study; not in-tree yet)
 
 ## Progress Updates
+
+### 2026-12-07 (Complete)
+
+Extended `testEss` §7 with four hard-regime rows and SD/relative gates. Local `./testEss` green (separable probit: Laplace ~0.77 SD mean gap vs EP ~0.08 SD). Docs in `optimisers.md` / `ess_probit.md`. Optional `tools/` study importer left open.
+
+### 2026-12-07 (Accept)
+
+Accepted. Status → In Progress. Branch `cip0058-hard-regime-harness`.
 
 ### 2026-12-07
 

@@ -34,7 +34,7 @@ void halveOffDiagSymmetric(CMatrix& S)
 } // namespace
 
 CWhitenedJointTarget::CWhitenedJointTarget(CGp& model)
-  : gp(model), N(model.getNumData()), nHyper(0),
+  : gp(model), N(model.getNumData()), nHyper(0), freezeHyper(false),
     etaState(model.getNumData(), 1),
     U(model.getNumData(), model.getNumData()),
     mean(model.getNumData(), 1),
@@ -136,9 +136,49 @@ void CWhitenedJointTarget::recoverF(CMatrix& f) const
   f.deepCopy(fState);
 }
 
+void CWhitenedJointTarget::setFreezeHyper(bool freeze)
+{
+  freezeHyper = freeze;
+}
+
+void CWhitenedJointTarget::recoverFFromParams(const CMatrix& paramRow, CMatrix& f)
+{
+  // Accept a full joint row or an η-only row (when hypers are frozen).
+  if(paramRow.getRows() == 1 && paramRow.getCols() == getOptNumParams())
+  {
+    setOptParams(paramRow);
+  }
+  else if(paramRow.getRows() == 1 && paramRow.getCols() == N)
+  {
+    CMatrix packed(1, getOptNumParams());
+    for(unsigned int i = 0; i < N; i++)
+      packed.setVal(paramRow.getVal(i), i);
+    if(!freezeHyper && nHyper > 0)
+    {
+      hyperScratch.resize(1, nHyper);
+      gp.getOptParams(hyperScratch);
+      for(unsigned int j = 0; j < nHyper; j++)
+        packed.setVal(hyperScratch.getVal(j), N + j);
+    }
+    setOptParams(packed);
+  }
+  else if(paramRow.getRows() == N && paramRow.getCols() == 1)
+  {
+    CMatrix row(1, N);
+    for(unsigned int i = 0; i < N; i++)
+      row.setVal(paramRow.getVal(i), i);
+    recoverFFromParams(row, f);
+    return;
+  }
+  else
+    throw ndlexceptions::Error(
+        "CWhitenedJointTarget::recoverFFromParams: expected 1xP or Nx1.");
+  recoverF(f);
+}
+
 unsigned int CWhitenedJointTarget::getOptNumParams() const
 {
-  return N + nHyper;
+  return freezeHyper ? N : (N + nHyper);
 }
 
 void CWhitenedJointTarget::getOptParams(CMatrix& param) const
@@ -147,7 +187,7 @@ void CWhitenedJointTarget::getOptParams(CMatrix& param) const
   DIMENSIONMATCH(param.getCols() == getOptNumParams());
   for(unsigned int i = 0; i < N; i++)
     param.setVal(etaState.getVal(i), i);
-  if(nHyper > 0)
+  if(!freezeHyper && nHyper > 0)
   {
     hyperScratch.resize(1, nHyper);
     gp.getOptParams(hyperScratch);
@@ -162,21 +202,28 @@ void CWhitenedJointTarget::setOptParams(const CMatrix& param)
   DIMENSIONMATCH(param.getCols() == getOptNumParams());
   for(unsigned int i = 0; i < N; i++)
     etaState.setVal(param.getVal(i), i);
-  if(nHyper > 0)
+  if(!freezeHyper && nHyper > 0)
   {
     hyperScratch.resize(1, nHyper);
     for(unsigned int j = 0; j < nHyper; j++)
       hyperScratch.setVal(param.getVal(N + j), j);
     gp.setOptParams(hyperScratch);
+    factorFresh = false;
   }
-  factorFresh = false;
-  syncFFromEta();
+  // Frozen θ: U is unchanged; only η moved.
+  if(freezeHyper)
+    syncFFromEta();
+  else
+  {
+    factorFresh = false;
+    syncFFromEta();
+  }
 }
 
 void CWhitenedJointTarget::sampledParams(vector<SampledParam>& params) const
 {
   params.clear();
-  params.reserve(N + nHyper);
+  params.reserve(getOptNumParams());
   for(unsigned int i = 0; i < N; i++)
   {
     SampledParam sp;
@@ -186,6 +233,8 @@ void CWhitenedJointTarget::sampledParams(vector<SampledParam>& params) const
     sp.constrainedValue = etaState.getVal(i);
     params.push_back(sp);
   }
+  if(freezeHyper)
+    return;
   vector<SampledParam> hyper;
   gp.sampledParams(hyper);
   for(size_t j = 0; j < hyper.size(); j++)
@@ -267,7 +316,7 @@ double CWhitenedJointTarget::computeObjectiveGradParams(CMatrix& g) const
     gp.getKernel()->getGradTransParams(gKern, *gp.pX, Kbar, true);
 
   // Pack into hyper slice in CGp::getOptParams order (fixed/tied skipped).
-  if(nHyper > 0)
+  if(!freezeHyper && nHyper > 0)
   {
     hyperScratch.resize(1, nHyper);
     hyperScratch.zeros();

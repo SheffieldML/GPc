@@ -23,9 +23,16 @@ class CWhitenedJointTarget : public COptimisable, public CPosteriorTarget
 
   // Recover f = μ + U^T η at the current state (N x 1).
   void recoverF(CMatrix& f) const;
+  // Map a packed optimiser row (η, or η|θ) to f. Used when decoding CHmc draws.
+  void recoverFFromParams(const CMatrix& paramRow, CMatrix& f);
   const CMatrix& eta() const { return etaState; }
   unsigned int latentDim() const { return N; }
   unsigned int hyperDim() const { return nHyper; }
+
+  // Hold θ at its current value and sample only η (conditional p(η|y,θ)).
+  // Used for ESS cross-checks at a held hyperparameter draw.
+  void setFreezeHyper(bool freeze);
+  bool getFreezeHyper() const { return freezeHyper; }
 
   // CPosteriorTarget
   void sampledParams(std::vector<SampledParam>& params) const;
@@ -49,6 +56,7 @@ class CWhitenedJointTarget : public COptimisable, public CPosteriorTarget
   CGp& gp;
   unsigned int N;
   unsigned int nHyper;
+  bool freezeHyper;
   CMatrix etaState;           // N x 1
   mutable CMatrix U;          // N x N upper Cholesky
   mutable CMatrix mean;       // N x 1

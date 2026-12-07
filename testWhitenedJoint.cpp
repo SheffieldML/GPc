@@ -2,13 +2,16 @@
    1. Finite-difference grads for η and θ on a tiny probit design.
    2. Sparse / block refusals.
    3. Seed reproducibility of a short CHmc chain.
-   4. Rejection restores parameters. */
+   4. Rejection restores parameters.
+   5. Conditional @ held θ: whitened HMC vs analytic Gaussian and vs ESS (probit). */
 #include <cmath>
 #include <iostream>
 #include <memory>
 #include <string>
 #include <vector>
+#include <algorithm>
 #include "CWhitenedJointTarget.h"
+#include "CEss.h"
 #include "CHmc.h"
 #include "CGp.h"
 #include "CKern.h"
@@ -32,6 +35,62 @@ int checkClose(const string& what, double a, double b, double tol)
   }
   cout << "PASS " << what << ": " << a << " vs " << b << endl;
   return 0;
+}
+
+double effectiveSampleSize(const vector<double>& x)
+{
+  const size_t n = x.size();
+  double mean = 0.0;
+  for(size_t i = 0; i < n; i++) mean += x[i];
+  mean /= (double)n;
+  double c0 = 0.0;
+  for(size_t i = 0; i < n; i++) c0 += (x[i] - mean) * (x[i] - mean);
+  c0 /= (double)n;
+  if(!(c0 > 0.0))
+    return (double)n;
+  double tau = 1.0;
+  for(size_t lag = 1; lag < n / 2; lag++)
+  {
+    double c = 0.0;
+    for(size_t i = 0; i + lag < n; i++)
+      c += (x[i] - mean) * (x[i + lag] - mean);
+    c /= (double)n;
+    const double rho = c / c0;
+    if(rho <= 0.0) break;
+    tau += 2.0 * rho;
+  }
+  return (double)n / tau;
+}
+
+int checkMoment(const string& what, double estimate, double truth, double se)
+{
+  if(fabs(estimate - truth) > 4.5 * se)
+  {
+    cout << "FAIL " << what << ": estimate " << estimate << " truth " << truth
+         << " (4.5 se = " << 4.5 * se << ")" << endl;
+    return 1;
+  }
+  cout << "PASS " << what << ": " << estimate << " vs " << truth
+       << " (se " << se << ")" << endl;
+  return 0;
+}
+
+void sampleMoments(const CMatrix& S, unsigned int dim,
+                   double& mean, double& var, double& essN)
+{
+  vector<double> x(S.getRows());
+  mean = 0.0;
+  for(unsigned int i = 0; i < S.getRows(); i++)
+  {
+    x[i] = S.getVal(i, dim);
+    mean += x[i];
+  }
+  mean /= (double)S.getRows();
+  var = 0.0;
+  for(unsigned int i = 0; i < S.getRows(); i++)
+    var += (x[i] - mean) * (x[i] - mean);
+  var /= (double)S.getRows();
+  essN = effectiveSampleSize(x);
 }
 
 } // namespace
@@ -233,6 +292,159 @@ int main()
     }
     else
       cout << "PASS rejection restores parameters (" << rejected << " rejects)" << endl;
+  }
+
+  // 5a. Gaussian conditional @ held θ: whitened HMC (η only) vs analytic posterior.
+  {
+    const unsigned int N = 2;
+    CMatrix X(N, 1), Y(N, 1);
+    X.setVal(0.0, 0); X.setVal(1.0, 1);
+    Y.setVal(0.5, 0); Y.setVal(-1.0, 1);
+    CRbfKern kern(X);
+    kern.setVariance(1.5);
+    kern.setInverseWidth(0.8);
+    CGaussianNoise noise(&Y);
+    noise.setVariance(0.25);
+    noise.setBiasVal(0.0, 0);
+    CGp gp(&kern, &noise, &X, CGp::FTC, 0, 0);
+    gp.fixLikelihoodVariance(true);
+    for(unsigned int j = 0; j < kern.getNumParams(); j++)
+      gp.fixKernParam(j);
+
+    // Analytic p(f|y,θ): Precision = K^{-1} + σ^{-2} I.
+    CMatrix K(N, N);
+    kern.compute(K, X);
+    K.setSymmetric(true);
+    CMatrix Kinv(N, N);
+    const double a = K.getVal(0, 0), b = K.getVal(1, 1), c = K.getVal(0, 1);
+    const double det = a * b - c * c;
+    Kinv.setVal(b / det, 0, 0); Kinv.setVal(-c / det, 0, 1);
+    Kinv.setVal(-c / det, 1, 0); Kinv.setVal(a / det, 1, 1);
+    const double prec = 1.0 / 0.25;
+    CMatrix Sigma(N, N), mu(N, 1);
+    CMatrix P(N, N);
+    for(unsigned int i = 0; i < N; i++)
+      for(unsigned int j = 0; j < N; j++)
+        P.setVal(Kinv.getVal(i, j) + (i == j ? prec : 0.0), i, j);
+    const double pdet = P.getVal(0, 0) * P.getVal(1, 1) - P.getVal(0, 1) * P.getVal(1, 0);
+    Sigma.setVal(P.getVal(1, 1) / pdet, 0, 0);
+    Sigma.setVal(-P.getVal(0, 1) / pdet, 0, 1);
+    Sigma.setVal(-P.getVal(1, 0) / pdet, 1, 0);
+    Sigma.setVal(P.getVal(0, 0) / pdet, 1, 1);
+    mu.setVal(prec * (Sigma.getVal(0, 0) * Y.getVal(0) + Sigma.getVal(0, 1) * Y.getVal(1)), 0);
+    mu.setVal(prec * (Sigma.getVal(1, 0) * Y.getVal(0) + Sigma.getVal(1, 1) * Y.getVal(1)), 1);
+
+    CWhitenedJointTarget target(gp);
+    if(target.hyperDim() != 0 || target.getOptNumParams() != N)
+    {
+      cout << "FAIL expected η-only target, hyperDim=" << target.hyperDim()
+           << " P=" << target.getOptNumParams() << endl;
+      fail++;
+    }
+    else
+    {
+      CHmc hmc(target, target, 17);
+      hmc.setStepSize(0.2);
+      hmc.setNumLeapfrog(8);
+      hmc.adaptStepSize(400);
+      for(unsigned int i = 0; i < 400; i++)
+        hmc.step();
+      CMatrix Seta, lp;
+      hmc.sample(5000, Seta, lp);
+      CMatrix Sf(Seta.getRows(), N);
+      CMatrix row(1, N), f(N, 1);
+      for(unsigned int s = 0; s < Seta.getRows(); s++)
+      {
+        for(unsigned int j = 0; j < N; j++)
+          row.setVal(Seta.getVal(s, j), j);
+        target.recoverFFromParams(row, f);
+        for(unsigned int j = 0; j < N; j++)
+          Sf.setVal(f.getVal(j), s, j);
+      }
+      cout << "Gaussian conditional HMC accept " << hmc.acceptRate()
+           << " step " << hmc.getStepSize() << endl;
+      for(unsigned int d = 0; d < N; d++)
+      {
+        double m = 0.0, v = 0.0, essN = 0.0;
+        sampleMoments(Sf, d, m, v, essN);
+        fail += checkMoment("whitened|θ Gaussian mean dim " + ndlstrutil::itoa(d),
+                            m, mu.getVal(d), sqrt(Sigma.getVal(d, d) / essN));
+        vector<double> x2(Sf.getRows());
+        for(unsigned int i = 0; i < Sf.getRows(); i++)
+          x2[i] = (Sf.getVal(i, d) - mu.getVal(d)) * (Sf.getVal(i, d) - mu.getVal(d));
+        const double ess2 = effectiveSampleSize(x2);
+        const double trueVar = Sigma.getVal(d, d);
+        fail += checkMoment("whitened|θ Gaussian var dim " + ndlstrutil::itoa(d),
+                            v, trueVar, sqrt(2.0 * trueVar * trueVar / ess2));
+      }
+    }
+  }
+
+  // 5b. Probit conditional @ held θ: ESS vs whitened HMC on recovered f.
+  {
+    const unsigned int N = 3;
+    CMatrix X(N, 1), Y(N, 1);
+    for(unsigned int i = 0; i < N; i++)
+    {
+      X.setVal(-0.6 + 0.6 * i, i);
+      Y.setVal((i % 2 == 0) ? 1.0 : 0.0, i);
+    }
+    CRbfKern kern(X);
+    kern.setVariance(1.2);
+    kern.setInverseWidth(1.0);
+    CProbitNoise noise(&Y);
+    noise.setGpyMode(true);
+    CGp gp(&kern, &noise, &X, CGp::FTC, 0, 0);
+    for(unsigned int j = 0; j < kern.getNumParams(); j++)
+      gp.fixKernParam(j);
+
+    CMatrix U, mean, f0;
+    gp.prepareEssPrior(U, mean, f0);
+    CEss ess(U, Y, noise, &mean, 31);
+    ess.setState(f0);
+    for(unsigned int i = 0; i < 800; i++)
+      ess.step();
+    CMatrix Sess, Lless;
+    ess.sample(6000, Sess, Lless);
+
+    CWhitenedJointTarget target(gp);
+    target.setFreezeHyper(true);
+    CHmc hmc(target, target, 37);
+    hmc.setStepSize(0.15);
+    hmc.setNumLeapfrog(6);
+    hmc.adaptStepSize(500);
+    for(unsigned int i = 0; i < 500; i++)
+      hmc.step();
+    CMatrix Seta, lp;
+    hmc.sample(6000, Seta, lp);
+    CMatrix Shmc(Seta.getRows(), N);
+    CMatrix row(1, N), f(N, 1);
+    for(unsigned int s = 0; s < Seta.getRows(); s++)
+    {
+      for(unsigned int j = 0; j < N; j++)
+        row.setVal(Seta.getVal(s, j), j);
+      target.recoverFFromParams(row, f);
+      for(unsigned int j = 0; j < N; j++)
+        Shmc.setVal(f.getVal(j), s, j);
+    }
+    cout << "Probit conditional HMC accept " << hmc.acceptRate()
+         << " step " << hmc.getStepSize() << endl;
+
+    for(unsigned int d = 0; d < N; d++)
+    {
+      double mEss = 0.0, vEss = 0.0, essEss = 0.0;
+      double mHmc = 0.0, vHmc = 0.0, essHmc = 0.0;
+      sampleMoments(Sess, d, mEss, vEss, essEss);
+      sampleMoments(Shmc, d, mHmc, vHmc, essHmc);
+      // Difference of means vs pooled Monte Carlo SE (ESS-scaled).
+      const double seMean = sqrt(vEss / essEss + vHmc / essHmc);
+      fail += checkMoment("ESS vs whitened mean dim " + ndlstrutil::itoa(d),
+                          mHmc, mEss, seMean);
+      // Variances: compare HMC var to ESS var with SE from HMC's ESS.
+      const double seVar = sqrt(2.0 * vEss * vEss / essEss + 2.0 * vHmc * vHmc / essHmc);
+      fail += checkMoment("ESS vs whitened var dim " + ndlstrutil::itoa(d),
+                          vHmc, vEss, seVar);
+    }
   }
 
   if(fail == 0)

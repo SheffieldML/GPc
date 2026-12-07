@@ -259,8 +259,8 @@ int main()
     checkOne("ordered", P | E | C);
     checkOne("skew_gaussian", P | E | L);
     checkOne("skew_exponential", P | E | L);
-    checkOne("student_t", P | E | L);
-    checkOne("poisson", P | E | L);
+    checkOne("student_t", P | E | L | C); // CIP-0059 CapCavityMoments
+    checkOne("poisson", P | E | L | C);   // CIP-0059 CapCavityMoments
     checkOne("binomial", P | E | L);
     checkOne("exponential", P | E | L);
     checkOne("gamma", P | E | L);

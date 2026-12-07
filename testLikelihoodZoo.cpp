@@ -302,6 +302,97 @@ static int testPhase5VeAndLaplace()
   return fail;
 }
 
+// CIP-0059: cavity logZ FD + EP smoke for Poisson / Student-t.
+static int testCavityMomentsFD(CNoise& noise, double y, double mu, double var)
+{
+  int fail = 0;
+  double gmu = 0.0, gvs = 0.0;
+  noise.cavityMomentsElement(y, mu, var, 0, gmu, gvs);
+  const double Z0 = noise.logZElement(y, mu, var, 0);
+  fail += checkClose("cavity logZ finite", std::isfinite(Z0) ? 1.0 : 0.0, 1.0, 0.0);
+  const double h = 1e-5;
+  const double Zp = noise.logZElement(y, mu + h, var, 0);
+  const double Zm = noise.logZElement(y, mu - h, var, 0);
+  fail += checkClose("cavity gmu vs FD", gmu, 0.5 * (Zp - Zm) / h, 5e-4);
+  const double Vp = noise.logZElement(y, mu, var + h, 0);
+  const double Vm = noise.logZElement(y, mu, max(var - h, 1e-8), 0);
+  fail += checkClose("cavity gvs vs FD", gvs, 0.5 * (Vp - Vm) / h, 5e-3);
+  return fail;
+}
+
+static int testCip0059CavityAndEp()
+{
+  int fail = 0;
+  CMatrix Yp(1, 1);
+  Yp.setVal(2.0, 0, 0);
+  CPoissonNoise poisson(&Yp);
+  fail += checkClose("Poisson CapCavityMoments",
+                     (poisson.capabilities() & CNoise::CapCavityMoments) ? 1.0 : 0.0,
+                     1.0, 0.0);
+  fail += testCavityMomentsFD(poisson, 2.0, 0.3, 0.4);
+
+  CMatrix Yt(1, 1);
+  Yt.setVal(0.5, 0, 0);
+  CStudentTNoise student(&Yt);
+  student.setVariance(0.5);
+  student.setDegFree(5.0);
+  fail += checkClose("StudentT CapCavityMoments",
+                     (student.capabilities() & CNoise::CapCavityMoments) ? 1.0 : 0.0,
+                     1.0, 0.0);
+  fail += testCavityMomentsFD(student, 0.5, 0.1, 0.3);
+
+  const unsigned int n = 8;
+  CMatrix X(n, 1), Ypo(n, 1), Yst(n, 1);
+  for(unsigned int i = 0; i < n; i++)
+  {
+    const double x = -1.2 + 2.4 * (double)i / (double)(n - 1);
+    X.setVal(x, i, 0);
+    Ypo.setVal((double)((i + 1) % 4), i, 0);
+    Yst.setVal(0.3 * x + 0.1 * ((i % 2) ? 1.0 : -1.0), i, 0);
+  }
+  {
+    CRbfKern kern(X);
+    kern.setVariance(1.0);
+    kern.setLengthScale(0.9);
+    CPoissonNoise noise(&Ypo);
+    CGp model(&kern, &noise, &X, CGp::FTC, 0, 0);
+    model.setEpInference(true);
+    model.setVerbosity(0);
+    const double L = model.logLikelihood();
+    fail += checkClose("CGp Poisson EP LL finite",
+                       std::isfinite(L) ? 1.0 : 0.0, 1.0, 0.0);
+    CMatrix mu, var;
+    model.epLatentMeanVar(mu, var, X);
+    fail += checkClose("CGp Poisson EP latent finite",
+                       (std::isfinite(mu.getVal(0)) && std::isfinite(var.getVal(0))
+                        && var.getVal(0) > 0.0) ? 1.0 : 0.0,
+                       1.0, 0.0);
+    cout << "  CGp Poisson EP L=" << L << endl;
+  }
+  {
+    CRbfKern kern(X);
+    kern.setVariance(1.0);
+    kern.setLengthScale(0.9);
+    CStudentTNoise noise(&Yst);
+    noise.setVariance(0.25);
+    noise.setDegFree(6.0);
+    CGp model(&kern, &noise, &X, CGp::FTC, 0, 0);
+    model.setEpInference(true);
+    model.setVerbosity(0);
+    const double L = model.logLikelihood();
+    fail += checkClose("CGp StudentT EP LL finite",
+                       std::isfinite(L) ? 1.0 : 0.0, 1.0, 0.0);
+    CMatrix mu, var;
+    model.epLatentMeanVar(mu, var, X);
+    fail += checkClose("CGp StudentT EP latent finite",
+                       (std::isfinite(mu.getVal(0)) && std::isfinite(var.getVal(0))
+                        && var.getVal(0) > 0.0) ? 1.0 : 0.0,
+                       1.0, 0.0);
+    cout << "  CGp StudentT EP L=" << L << endl;
+  }
+  return fail;
+}
+
 int main()
 {
   int fail = 0;
@@ -311,6 +402,7 @@ int main()
   fail += testExponential();
   fail += testGamma();
   fail += testPhase5VeAndLaplace();
+  fail += testCip0059CavityAndEp();
   if(fail)
   {
     cout << "testLikelihoodZoo: " << fail << " failure(s)." << endl;

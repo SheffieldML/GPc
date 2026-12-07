@@ -1,7 +1,9 @@
 
 #include "CNoise.h"
 #include <algorithm>
+#include <cmath>
 #include <iomanip>
+#include <limits>
 #include <sstream>
 
 using namespace std;
@@ -769,9 +771,10 @@ unsigned int CNoise::capabilities() const
      || t == "exponential" || t == "gamma" || t == "skew_gaussian"
      || t == "skew_exponential")
     caps |= CapPointDerivs;
-  // Exact cavity (moment-matching) derivatives. The zoo likelihoods' getGradInputs
-  // is a Laplace-point approximation, so they do not claim this capability.
-  if(t == "gaussian" || t == "probit" || t == "ncnm" || t == "ordered")
+  // Exact / quadrature cavity (moment-matching) derivatives.
+  // CIP-0059: Poisson and Student-t use Gauss–Hermite on p(y|f) under the cavity.
+  if(t == "gaussian" || t == "probit" || t == "ncnm" || t == "ordered"
+     || t == "poisson" || t == "student_t")
     caps |= CapCavityMoments;
   return caps;
 }
@@ -3459,6 +3462,74 @@ double poissonLogLikPrime(double f, void* vctx)
   ndlnoise::poissonLogLaplaceDerivs(logp, d1, W, dW, c->y, f);
   return d1;
 }
+
+// CIP-0059: Z = E_{N(μ,v)}[p(y|f)], gμ = ∂logZ/∂μ, gv = ∂logZ/∂v via Gauss–Hermite.
+typedef void (*CavitySiteLogpFn)(double f, void* ctx, double& logp, double& d1);
+void cavityMomentsFromSiteDensity(double mu, double var, unsigned int nQuad,
+                                  CavitySiteLogpFn site, void* ctx,
+                                  double& gmu, double& gvs, double& logZ)
+{
+  if(!(var >= 0.0) || !std::isfinite(mu) || !std::isfinite(var))
+    throw ndlexceptions::Error("cavityMomentsFromSiteDensity: non-finite cavity");
+  vector<double> x, w;
+  ndlutil::gaussHermite(nQuad, x, w);
+  const double scale = sqrt(2.0 * var);
+  const double invSqrtPi = 1.0 / sqrt(M_PI);
+  // Log-sum-exp over nodes for Z = Σ wi p(y|fi).
+  double maxLog = -std::numeric_limits<double>::infinity();
+  vector<double> logTerm(nQuad), d1Term(nQuad);
+  for(unsigned int i = 0; i < nQuad; i++)
+  {
+    const double fi = mu + scale * x[i];
+    double logp = 0.0, d1 = 0.0;
+    site(fi, ctx, logp, d1);
+    const double lt = log(w[i] * invSqrtPi) + logp;
+    logTerm[i] = lt;
+    d1Term[i] = d1;
+    if(std::isfinite(lt) && lt > maxLog)
+      maxLog = lt;
+  }
+  if(!(maxLog > -std::numeric_limits<double>::infinity()))
+  {
+    logZ = -std::numeric_limits<double>::infinity();
+    gmu = 0.0;
+    gvs = 0.0;
+    return;
+  }
+  double Zscaled = 0.0, dMuScaled = 0.0, dVarScaled = 0.0;
+  for(unsigned int i = 0; i < nQuad; i++)
+  {
+    if(!std::isfinite(logTerm[i]))
+      continue;
+    const double a = exp(logTerm[i] - maxLog);
+    Zscaled += a;
+    dMuScaled += a * d1Term[i];
+    if(scale > 0.0)
+      dVarScaled += a * d1Term[i] * (x[i] / scale);
+  }
+  if(!(Zscaled > 0.0))
+  {
+    logZ = -std::numeric_limits<double>::infinity();
+    gmu = 0.0;
+    gvs = 0.0;
+    return;
+  }
+  logZ = maxLog + log(Zscaled);
+  gmu = dMuScaled / Zscaled;
+  gvs = dVarScaled / Zscaled;
+}
+void studentTSiteLogp(double f, void* vctx, double& logp, double& d1)
+{
+  const StudentTEllCtx* c = static_cast<const StudentTEllCtx*>(vctx);
+  double W = 0.0, dW = 0.0;
+  ndlnoise::studentTLaplaceDerivs(logp, d1, W, dW, c->y, f, c->variance, c->degFree);
+}
+void poissonSiteLogp(double f, void* vctx, double& logp, double& d1)
+{
+  const PoissonEllCtx* c = static_cast<const PoissonEllCtx*>(vctx);
+  double W = 0.0, dW = 0.0;
+  ndlnoise::poissonLogLaplaceDerivs(logp, d1, W, dW, c->y, f);
+}
 struct BinomialEllCtx {
   double y;
   double numTrials;
@@ -3560,14 +3631,32 @@ void CStudentTNoise::getGradParams(CMatrix& g) const
   g.setVal(gVar, 0);
   g.setVal(gNu, 1);
 }
+void CStudentTNoise::cavityMomentsElement(double y, double mu, double var,
+                                          unsigned int /*j*/,
+                                          double& gmu, double& gvs) const
+{
+  StudentTEllCtx ctx;
+  ctx.y = y;
+  ctx.variance = variance;
+  ctx.degFree = degFree;
+  double logZ = 0.0;
+  cavityMomentsFromSiteDensity(mu, var, 20, studentTSiteLogp, &ctx, gmu, gvs, logZ);
+}
+double CStudentTNoise::logZElement(double y, double mu, double var,
+                                   unsigned int /*j*/) const
+{
+  StudentTEllCtx ctx;
+  ctx.y = y;
+  ctx.variance = variance;
+  ctx.degFree = degFree;
+  double gmu = 0.0, gvs = 0.0, logZ = 0.0;
+  cavityMomentsFromSiteDensity(mu, var, 20, studentTSiteLogp, &ctx, gmu, gvs, logZ);
+  return logZ;
+}
 void CStudentTNoise::getGradInputs(double& gmu, double& gvs,
                                    unsigned int i, unsigned int j) const
 {
-  double logp = 0.0, d1 = 0.0, W = 0.0, dW = 0.0;
-  ndlnoise::studentTLaplaceDerivs(logp, d1, W, dW,
-                                  getTarget(i, j), getMu(i, j), variance, degFree);
-  gmu = d1;
-  gvs = -0.5 * W;
+  cavityMomentsElement(getTarget(i, j), getMu(i, j), getVarSigma(i, j), j, gmu, gvs);
 }
 void CStudentTNoise::test(const CMatrix& muout, const CMatrix& varSigmaOut,
                           const CMatrix& yTest) const
@@ -3687,13 +3776,28 @@ void CPoissonNoise::getGradParams(CMatrix& g) const
 {
   DIMENSIONMATCH(g.getCols() == 0 || getNumParams() == 0);
 }
+void CPoissonNoise::cavityMomentsElement(double y, double mu, double var,
+                                         unsigned int /*j*/,
+                                         double& gmu, double& gvs) const
+{
+  PoissonEllCtx ctx;
+  ctx.y = y;
+  double logZ = 0.0;
+  cavityMomentsFromSiteDensity(mu, var, 20, poissonSiteLogp, &ctx, gmu, gvs, logZ);
+}
+double CPoissonNoise::logZElement(double y, double mu, double var,
+                                  unsigned int /*j*/) const
+{
+  PoissonEllCtx ctx;
+  ctx.y = y;
+  double gmu = 0.0, gvs = 0.0, logZ = 0.0;
+  cavityMomentsFromSiteDensity(mu, var, 20, poissonSiteLogp, &ctx, gmu, gvs, logZ);
+  return logZ;
+}
 void CPoissonNoise::getGradInputs(double& gmu, double& gvs,
                                   unsigned int i, unsigned int j) const
 {
-  double logp = 0.0, d1 = 0.0, W = 0.0, dW = 0.0;
-  ndlnoise::poissonLogLaplaceDerivs(logp, d1, W, dW, getTarget(i, j), getMu(i, j));
-  gmu = d1;
-  gvs = -0.5 * W;
+  cavityMomentsElement(getTarget(i, j), getMu(i, j), getVarSigma(i, j), j, gmu, gvs);
 }
 void CPoissonNoise::test(const CMatrix& muout, const CMatrix& varSigmaOut,
                          const CMatrix& yTest) const

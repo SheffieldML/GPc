@@ -1,7 +1,7 @@
 ---
 id: "0023"
 title: "EP cavity moments exist for the CapPointDerivs elementwise likelihood zoo"
-status: "Proposed"
+status: "Validated"
 priority: "Medium"
 created: "2026-12-07"
 last_updated: "2026-12-07"
@@ -24,11 +24,11 @@ Today EP on `CGp` requires cavity moments; ESS and Laplace require point derivat
 
 ## Acceptance Criteria
 
-- [ ] Student-t and Poisson advertise `CapCavityMoments` with documented moment oracles (analytic or quadrature) verified against FD / high-precision references
-- [ ] `CGp::setEpInference(true)` accepts those families on dense FTC; EP train / latent predictive smoke passes
-- [ ] At least one ESS-or-Laplace cross-check exists per new family (or the CIP-0058 harness gains EP columns once moments ship)
-- [ ] Families that remain without cavity moments (e.g. ordered / ncnm if still unsupported for ESS) stay explicitly refused
-- [ ] Non-goals: multi-class block EP redesign; power-EP / damping knobs on `CGp` (separate backlog); replacing Laplace or ESS defaults
+- [x] Student-t and Poisson advertise `CapCavityMoments` with documented moment oracles (analytic or quadrature) verified against FD / high-precision references
+- [x] `CGp::setEpInference(true)` accepts those families on dense FTC; EP train / latent predictive smoke passes
+- [x] At least one ESS-or-Laplace cross-check exists per new family (or the CIP-0058 harness gains EP columns once moments ship)
+- [x] Families that remain without cavity moments (e.g. ordered / ncnm if still unsupported for ESS) stay explicitly refused
+- [x] Non-goals: multi-class block EP redesign; power-EP / damping knobs on `CGp` (separate backlog); replacing Laplace or ESS defaults
 
 ## Notes (Optional)
 
@@ -40,6 +40,12 @@ HOW is [CIP-0059](../cip/cip0059.md). Extends [REQ-0019](./req0019_nonconjugate-
 - **External Links**: Zoeter / Minka EP for counts; GPy likelihoods with EP moments
 
 ## Progress Updates
+
+### 2026-12-07
+CIP-0059 Closed. Status → Validated.
+
+### 2026-12-07
+CIP-0059 Accepted. Status → In Progress.
 
 ### 2026-12-07
 Drafted from CIP-0053 close-out review: EP ∩ ESS is probit-only today.

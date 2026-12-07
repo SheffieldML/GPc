@@ -206,11 +206,12 @@ static int testCGpBlockEpGaussian()
   }
 
   // Refusal: a likelihood without cavity moments cannot drive multi-output EP.
+  // CIP-0059: Student-t now has CapCavityMoments; use skew_gaussian as the refusee.
   CMatrix Yb(n, 2);
   for(unsigned int i = 0; i < n; i++) { Yb.setVal(1.0, i, 0); Yb.setVal(0.5, i, 1); }
   CRbfKern kC(X);
-  CStudentTNoise st(&Yb);
-  CGp bad(&kC, &st, &X, CGp::FTC, 0, 0);
+  CSkewGaussianNoise skew(&Yb);
+  CGp bad(&kC, &skew, &X, CGp::FTC, 0, 0);
   bool threw = false;
   try { bad.setEpInference(true); }
   catch(ndlexceptions::Error&) { threw = true; }

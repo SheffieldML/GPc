@@ -2,13 +2,13 @@
 
 Maintainer decisions for the NumPy-facing wrapper. Install and API recipes live in [`python/README.md`](../python/README.md); this page records why the surface looks the way it does.
 
-**Design**: [CIP-001D](../cip/cip001D.md) · [CIP-002F](../cip/cip002F.md) · [CIP-0020](../cip/cip0020.md) · [CIP-002C](../cip/cip002C.md) · [CIP-0033](../cip/cip0033.md) · [CIP-0034](../cip/cip0034.md) · [CIP-0036](../cip/cip0036.md) · [CIP-0038](../cip/cip0038.md) · [CIP-003A](../cip/cip003A.md) · [CIP-002A](../cip/cip002A.md) · [CIP-004C](../cip/cip004C.md)–[CIP-0052](../cip/cip0052.md)  
+**Design**: [CIP-001D](../cip/cip001D.md) · [CIP-002F](../cip/cip002F.md) · [CIP-0020](../cip/cip0020.md) · [CIP-002C](../cip/cip002C.md) · [CIP-0033](../cip/cip0033.md) · [CIP-0034](../cip/cip0034.md) · [CIP-0036](../cip/cip0036.md) · [CIP-0038](../cip/cip0038.md) · [CIP-003A](../cip/cip003A.md) · [CIP-002A](../cip/cip002A.md) · [CIP-004B](../cip/cip004B.md) · [CIP-004C](../cip/cip004C.md)–[CIP-0052](../cip/cip0052.md)  
 **Requirements**: [REQ-000E](../requirements/req000E_gpy-facing-python-facade.md) · [REQ-0017](../requirements/req0017_python-facade-help-docstrings.md) · [REQ-0019](../requirements/req0019_nonconjugate-inference-ep-laplace.md) · [REQ-001B](../requirements/req001B_gpy-aligned-likelihood-zoo.md)  
 **Compression**: [compression-checklist-000A-0052.md](./compression-checklist-000A-0052.md)
 
 ## Role
 
-`gpc` is an ease-of-use boundary for GPy users: NumPy in/out, familiar constructors (`GPRegression`, `gpc.kern.*`), path get/set, `optimize` / `predict`. SCG, kernels, and sparse algebra stay in C++. It is **not** a paramz clone and does not claim GPy API identity. Native CLI/demos remain the primary share format for tutorial parity ([CIP-0015](../cip/cip0015.md)); file interchange is [CIP-0016](../cip/cip0016.md) (orthogonal).
+`gpc` is an ease-of-use boundary for GPy users: NumPy in/out, familiar constructors (`GPRegression`, `gpc.kern.*`), path get/set, `optimize` / `predict`. SCG, kernels, and sparse algebra stay in C++. It is **not** a paramz clone and does not claim GPy API identity. Native CLI/demos remain the primary share format for tutorial parity ([CIP-0015](../cip/cip0015.md)); file interchange is [CIP-0016](../cip/cip0016.md) (**Closed** on the GPc adapter — `gpc.interchange` / `CInterchange` / `gp import|export`; GPy `to_wire` and peer-toolbox adapters live in `gp-scuderia`).
 
 ## Concurrency ([CIP-001F](../cip/cip001F.md) / [REQ-0010](../requirements/req0010_documented-concurrency-contract.md))
 
@@ -21,7 +21,7 @@ One wrapped model is **not free-threaded**. Do not share a live model across thr
 3. **Ergonomics ≈ GPy recipes**, not Parameterized/`__setattr__` magic. Paths use the CIP-0014 grammar; optional `m['rbf.lengthscale']` sugar delegates to it.
 4. **NumPy at the boundary only.** No Python callbacks inside objective, gradient, kernel compute, or sparse factorisation. Outer-iteration observers ([CIP-001E](../cip/cip001E.md)) are allowed; opt-out is free.
 5. **Same modelling subset as native tutorials** first (FTC, sparse DTCVAR, MLP/arccos, GPy-form `kern` / compound `+`). Loud errors on shape/path mistakes.
-6. **Build:** day-to-day editable via `python/Makefile` against root `libgp`; wheels via scikit-build-core + thin CMake ([CIP-0020](../cip/cip0020.md) / [CIP-002C](../cip/cip002C.md)). Make remains the blessed native/CI path.
+6. **Build:** day-to-day editable via `python/Makefile` against root `libgp`; **Linux/macOS wheels** via scikit-build-core + thin CMake ([CIP-0020](../cip/cip0020.md) / [CIP-002C](../cip/cip002C.md) Closed). **Windows wheels** → [CIP-0055](../cip/cip0055.md). Make remains the blessed native/CI path. PyPI production publish is maintainer sign-off after TestPyPI smoke.
 
 Deferred from 001D close: richer CIP-001E optimiser/model display landed with [CIP-001E](../cip/cip001E.md). Remaining notebook / sparse-EP gaps stay in [`python/docs/subset_checklist.md`](../python/docs/subset_checklist.md).
 
@@ -33,6 +33,7 @@ Deferred from 001D close: richer CIP-001E optimiser/model display landed with [C
 - **Aliases / restarts:** CIP-004C (`optimize_restarts`); warped / TP: CIP-0052; mixed noise: CIP-004F.
 - **Priors / bounds / ties:** CIP-004D (`constrain_bounded`, expanded `gpc.priors`); CIP-0050 path-based `tie` / `untie` / `ties` at the `COptimisable` boundary (not `paramz` `tie_to`).
 - **Kern catalogue:** CIP-0038 + CIP-004A (GPy 1.16rc remainder); ReLU CIP-0043; SIM/LFM CIP-0048; mean functions [mean-functions.md](./mean-functions.md).
+- **State-space / SDE ([CIP-004B](../cip/cip004B.md)):** `gpc.kern.sde_*` Markov forms (`sde_Exponential`, `sde_Matern32`, `sde_Matern52`, …), `Kern.sde()` where defined, and `gpc.models.StateSpace` for \(O(N)\) Kalman/RTS inference. Exact Markov kernels match dense `CGp` to `MATCHTOL`; composed / Padé forms (`sde_RBF`, `sde_StdPeriodic`) are approximate; `sde_RatQuad` refuses like GPy. Parity: `testSdeKern` / `testStateSpace` / `testSdePhase3` and `python/tests/test_cip004B_phase4_statespace.py`.
 
 ## Classification ([CIP-0033](../cip/cip0033.md) / [CIP-0034](../cip/cip0034.md) / [CIP-0036](../cip/cip0036.md))
 

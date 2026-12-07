@@ -2,9 +2,9 @@
 author: "Neil Lawrence"
 created: "2026-11-30"
 id: "004B"
-last_updated: "2026-12-06"
-status: "Implemented"
-compressed: false
+last_updated: "2026-12-07"
+status: "Closed"
+compressed: true
 related_requirements: ["0005", "000E", "0008"]
 related_cips: ["004A", "0038", "001D"]
 tags:
@@ -27,7 +27,7 @@ title: "State-space GP inference (Kalman/RTS) and GPy sde_* kernels"
 - [x] Accepted - Approved, ready to start work (2026-12-06)
 - [x] In Progress - Actively being implemented (2026-12-06, branch `cip004B-state-space-sde-kernels`)
 - [x] Implemented - Work complete, awaiting verification (2026-12-06)
-- [ ] Closed - Verified and complete
+- [x] Closed - Verified and complete (2026-12-07)
 - [ ] Rejected - Will not be implemented
 - [ ] Deferred - Postponed
 
@@ -117,6 +117,7 @@ Note: GPy `v1.16.0rc2` `sde_RatQuad.sde()` raises `AssertionError("Not Implement
 - [x] Phase 2: Kalman filter + RTS smoother + `COptimisable` (`CStateSpace`, `testStateSpace` green 2026-12-06 — Exp/Matern32/Matern52 vs dense `CGp` + gradients)
 - [x] Phase 3: Composition (`CCmpndKern` block-diag / `CTensorKern` Kronecker) & approximated `sde_RBF` / `sde_StdPeriodic`; `sde_RatQuad` refuses like GPy (`testSdePhase3` green 2026-12-06)
 - [x] Phase 4: Python façade (`gpc.kern.sde_*`, `Kern.sde()`, `gpc.models.StateSpace`) with OptimiserEvent/`describe`/`predict`(+noise) and GPy matrix/LL/grad/predict parity (`test_cip004B_phase4_statespace.py` 29 passed 2026-12-06)
+- [x] Close verification 2026-12-07: `testSdeKern`, `testStateSpace`, `testSdePhase3` green; Python Phase 4 29 passed; compressed into [docs/python-facade.md](../docs/python-facade.md)
 
 ## References
 

@@ -2,6 +2,8 @@
 
 Short porting map for the first subset: FTC Gaussian regression with a compound kernel. Native CLI/demos remain the primary tutorial share format ([CIP-0015](../../cip/cip0015.md) / [`docs/tutorials/regression_1d.md`](../../docs/tutorials/regression_1d.md)); this page is for GPy users calling the Python façade.
 
+**Living gap list** (sparse EP, IVM wrapper, Windows wheels, `paramz` non-goals, …): [docs/python-facade.md — Gaps vs GPy](../../docs/python-facade.md#gaps-vs-gpy-010a14). Tutorial coverage matrix: [subset_checklist.md](./subset_checklist.md).
+
 ## Toy 1-D (`basic_gp` / `toy_rbf_1d`)
 
 **GPy**

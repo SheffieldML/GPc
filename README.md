@@ -17,7 +17,7 @@ Gaussian process code in C++ including some implementations of GP-LVM and IVM.
 
 **Verification:** reference fixtures under `matfiles/` load through **libmatio** — MATLAB is not required to build or run the test gate (`make USE_MATIO=1 run-matio-tests`). Optional object-level MATLAB I/O remains behind `_NDLMATLAB`.
 
-**Release:** there is no numbered product release and no git tag yet. Treat `main` as the living source of truth; the Status badges above reflect CI on that branch.
+**Release:** PyPI ships pre-release **`GPyc`** wheels (`import gpc`; lineage through `0.1.0a14`). There is no numbered final `0.1.0` tag yet. Treat `main` as the living source of truth; GPy façade gaps are listed in [`docs/python-facade.md`](docs/python-facade.md#gaps-vs-gpy-010a14). The Status badges above reflect CI on `main`.
 
 Maintainer notes (build/CI rationale, numerics policy, planning workflow) live under [`docs/`](docs/). Concurrency (one model / one thread; multi-instance + `thread_local` RNG + BLAS nesting): [`docs/numerics.md`](docs/numerics.md#concurrency-contract-cip-001f--req-0010) ([CIP-001F](cip/cip001F.md) / [REQ-0010](requirements/req0010_documented-concurrency-contract.md)). The target architecture shared with a future JAX-based GPy2 is in [`docs/target-architecture.md`](docs/target-architecture.md).
 

@@ -23,7 +23,24 @@ One wrapped model is **not free-threaded**. Do not share a live model across thr
 5. **Same modelling subset as native tutorials** first (FTC, sparse DTCVAR, MLP/arccos, GPy-form `kern` / compound `+`). Loud errors on shape/path mistakes.
 6. **Build:** day-to-day editable via `python/Makefile` against root `libgp`; **Linux/macOS wheels** via scikit-build-core + thin CMake ([CIP-0020](../cip/cip0020.md) / [CIP-002C](../cip/cip002C.md) Closed). **Windows wheels** → [CIP-0055](../cip/cip0055.md). Make remains the blessed native/CI path. PyPI production publish is maintainer sign-off after TestPyPI smoke.
 
-Deferred from 001D close: richer CIP-001E optimiser/model display landed with [CIP-001E](../cip/cip001E.md). Remaining notebook / sparse-EP gaps stay in [`python/docs/subset_checklist.md`](../python/docs/subset_checklist.md).
+Deferred from 001D close: richer CIP-001E optimiser/model display landed with [CIP-001E](../cip/cip001E.md). Living checklist: [`python/docs/subset_checklist.md`](../python/docs/subset_checklist.md).
+
+## Gaps vs GPy (`0.1.0a14`)
+
+`gpc` aims at **GPy recipes**, not API identity ([REQ-000E](../requirements/req000E_gpy-facing-python-facade.md)). Against GPy `v1.16.0rc2`-shaped surfaces the façade is broad (regression, sparse DTCVAR, dense EP/Laplace classification, likelihood zoo, GPLVM/MRD/DeepGP, warped/TP, state-space, HMC/ESS/joint HMC). The remaining product gaps that still bite when porting are:
+
+| Gap | GPy expectation | `gpc` today | Track |
+|---|---|---|---|
+| Sparse EP / EPDTC | Sparse Bernoulli EP classifiers | Dense FTC EP/Laplace only | [CIP-0036](../cip/cip0036.md) Defer |
+| IVM classifier | Active-set large-\(N\) path in GPc native | CLI/tutorial only; no `gpc.IVM` | [ivm_unitsquare](./tutorials/ivm_unitsquare.md) |
+| Uncollapsed SVGP API | `GPy.core.SVGP` / paramz graph | `gpc.models.CSvgp` thin hook; name `SVGP` is **collapsed** DTCVAR alias | [CIP-002A](../cip/cip002A.md) / [CIP-004C](../cip/cip004C.md) |
+| SVI Bayesian GPLVM | Minibatch BGPLVM in Python | Native CLI first; façade polish backlog Ready | [`2026-11-20_cip0030-phase4b-python-facade`](../backlog/features/2026-11-20_cip0030-phase4b-python-facade.md) |
+| Multi-class latent ESS | Block softmax / robust-max slice | Elementwise ESS only | [CIP-005A](../cip/cip005A.md) |
+| EP/Laplace knobs | `eta` / `delta` / iteration controls on the model | C++ defaults; not yet first-class on `CGp` / Python | [`2026-12-07_cip0033-expose-ep-laplace-knobs`](../backlog/features/2026-12-07_cip0033-expose-ep-laplace-knobs.md) |
+| Windows `pip install` | Wheel on Win | Linux/macOS wheels only | [CIP-0055](../cip/cip0055.md) |
+| `paramz` graph | Attribute/`__setattr__` / regex indexing | Path get/set + optional `m['…']` sugar | REQ-000E non-goal |
+
+Porting map for the common cookbook: [`python/docs/gpy_side_by_side.md`](../python/docs/gpy_side_by_side.md). Tutorial ↔ façade matrix: [`python/docs/subset_checklist.md`](../python/docs/subset_checklist.md).
 
 ## Models and naming
 
@@ -65,6 +82,7 @@ Interactive discoverability is a **separate** requirement from the porting narra
 |---|---|
 | Install (wheel / editable / Colab TestPyPI) | [`python/README.md`](../python/README.md) |
 | GPy porting map | [`python/docs/gpy_side_by_side.md`](../python/docs/gpy_side_by_side.md) |
+| Gaps vs GPy (living) | [Gaps vs GPy (`0.1.0a14`)](#gaps-vs-gpy-010a14) · [`python/docs/subset_checklist.md`](../python/docs/subset_checklist.md) |
 | Subset checklist | [`python/docs/subset_checklist.md`](../python/docs/subset_checklist.md) |
 | Classification tutorial | [tutorials/cgp_ep_classification.md](./tutorials/cgp_ep_classification.md) |
 | Architecture (likelihood / sites) | [target-architecture.md](./target-architecture.md) |

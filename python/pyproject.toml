@@ -12,7 +12,7 @@ build-backend = "scikit_build_core.build"
 # CIP-002C Phase C: distribution name `GPyc` on PyPI (import package remains `gpc`).
 # `gpc` was unavailable on PyPI; project registered as GPyc/gpyc (2026-12-05).
 name = "GPyc"
-version = "0.1.0a13"
+version = "0.1.0a14"
 description = "Light Python façade over SheffieldML GPc (CIP-001D)"
 readme = "README.md"
 requires-python = ">=3.10"

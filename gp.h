@@ -20,6 +20,7 @@ class CClgp : public CClctrl {
   void learn();
   void relearn();
   void sample();
+  void ess();   // CIP-0053: elliptical slice samples of training latents at fixed θ.
   void inla();  // CIP-0044: INLA-style hyperparameter integration (Laplace CGp).
   void display();
   void gnuplot();

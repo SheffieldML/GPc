@@ -12,16 +12,76 @@ namespace {
 #endif
 const double TWO_PI = 2.0 * M_PI;
 
-bool isSupportedEssNoise(const CNoise& noise)
+void requireEssNoise(const CNoise& noise)
 {
   if(noise.blockSize() != 1)
-    return false;
+    throw ndlexceptions::Error(
+        "CEss: multi-class / block likelihoods (blockSize="
+        + ndlstrutil::itoa(noise.blockSize()) + ", type '" + noise.getType()
+        + "') are out of scope for the first delivery.");
   if(noise.getType() == "gaussian")
-    return true;
-  return (noise.capabilities() & CNoise::CapPointDerivs) != 0;
+    return;
+  if((noise.capabilities() & CNoise::CapPointDerivs) == 0)
+    throw ndlexceptions::Error(
+        "CEss: unsupported noise type '" + noise.getType()
+        + "' (need gaussian or CapPointDerivs elementwise likelihood).");
 }
 
 } // namespace
+
+double essLogLikelihood(const CNoise& noise, const CMatrix& y, const CMatrix& f,
+                        CMatrix& logDensScratch, CMatrix& hessScratch)
+{
+  DIMENSIONMATCH(y.dimensionsMatch(f));
+  requireEssNoise(noise);
+  const std::string t = noise.getType();
+  if(t == "gaussian")
+  {
+    const CGaussianNoise& gn = dynamic_cast<const CGaussianNoise&>(noise);
+    logDensScratch.resize(y.getRows(), y.getCols());
+    const double* biasPtr = 0;
+    // Single-output bias; gaussianLogDensity expects one entry per column.
+    // Multi-column Gaussian is not the first-delivery ESS state (N x 1).
+    double biasVal = 0.0;
+    if(y.getCols() == 1 && gn.getOutputDim() >= 1)
+    {
+      biasVal = gn.getBiasVal(0);
+      biasPtr = &biasVal;
+    }
+    ndlnoise::gaussianLogDensity(logDensScratch, y, f, gn.getVariance(), biasPtr);
+    double total = 0.0;
+    for(unsigned int i = 0; i < y.getRows(); i++)
+      for(unsigned int j = 0; j < y.getCols(); j++)
+        total += logDensScratch.getVal(i, j);
+    if(!std::isfinite(total))
+      return -std::numeric_limits<double>::infinity();
+    return total;
+  }
+
+  double total = 0.0;
+  double g = 0.0;
+  hessScratch.resize(1, 1);
+  for(unsigned int i = 0; i < y.getRows(); i++)
+  {
+    for(unsigned int j = 0; j < y.getCols(); j++)
+    {
+      double lp = 0.0;
+      const double yi = y.getVal(i, j);
+      double fEff = f.getVal(i, j);
+      if(t == "probit")
+      {
+        const CProbitNoise& pn = dynamic_cast<const CProbitNoise&>(noise);
+        if(j < pn.getOutputDim())
+          fEff += pn.getBiasVal(j);
+      }
+      noise.pointDerivsBlock(&yi, &fEff, 0, &lp, &g, hessScratch, 0);
+      if(!std::isfinite(lp))
+        return -std::numeric_limits<double>::infinity();
+      total += lp;
+    }
+  }
+  return total;
+}
 
 CEss::CEss(const CMatrix& Uchol, const CMatrix& yin, const CNoise& n,
            const CMatrix* meanOrNull, unsigned long seed)
@@ -32,18 +92,10 @@ CEss::CEss(const CMatrix& Uchol, const CMatrix& yin, const CNoise& n,
     logDensScratch(yin.getRows(), 1), hessScratch(1, 1),
     currentLogLik(0.0), nLikEvals(0), haveState(false)
 {
+  requireEssNoise(noise);
   DIMENSIONMATCH(yin.getCols() == 1);
   DIMENSIONMATCH(Uchol.getRows() == N);
   DIMENSIONMATCH(Uchol.getCols() == N);
-  if(noise.blockSize() != 1)
-    throw ndlexceptions::Error(
-        "CEss: multi-class / block likelihoods (blockSize="
-        + ndlstrutil::itoa(noise.blockSize()) + ", type '" + noise.getType()
-        + "') are out of scope for the first delivery.");
-  if(!isSupportedEssNoise(noise))
-    throw ndlexceptions::Error(
-        "CEss: unsupported noise type '" + noise.getType()
-        + "' (need gaussian or CapPointDerivs elementwise likelihood).");
   if(meanOrNull != 0)
   {
     DIMENSIONMATCH(meanOrNull->getRows() == N);
@@ -82,53 +134,7 @@ void CEss::stateFromCentred()
 double CEss::evalLogLik(const CMatrix& f)
 {
   nLikEvals++;
-  const std::string t = noise.getType();
-  if(t == "gaussian")
-  {
-    const CGaussianNoise& gn = dynamic_cast<const CGaussianNoise&>(noise);
-    const double* biasPtr = 0;
-    double biasVal = 0.0;
-    // Single-output bias if present; gaussianLogDensity expects length = cols.
-    if(gn.getOutputDim() >= 1)
-    {
-      biasVal = gn.getBiasVal(0);
-      biasPtr = &biasVal;
-    }
-    ndlnoise::gaussianLogDensity(logDensScratch, y, f, gn.getVariance(), biasPtr);
-    double total = 0.0;
-    for(unsigned int i = 0; i < N; i++)
-      total += logDensScratch.getVal(i);
-    if(!std::isfinite(total))
-      return -std::numeric_limits<double>::infinity();
-    return total;
-  }
-
-  noise.requireCapability(CNoise::CapPointDerivs, "CEss");
-  double total = 0.0;
-  double g = 0.0;
-  for(unsigned int i = 0; i < N; i++)
-  {
-    double lp = 0.0;
-    const double yi = y.getVal(i);
-    const double fi = f.getVal(i);
-    // Bias for probit / ordered: fold into the latent passed to the oracle.
-    double fEff = fi;
-    if(t == "probit")
-    {
-      const CProbitNoise& pn = dynamic_cast<const CProbitNoise&>(noise);
-      fEff = fi + pn.getBiasVal(0);
-    }
-    else if(t == "ordered")
-    {
-      const COrderedNoise& on = dynamic_cast<const COrderedNoise&>(noise);
-      fEff = fi + on.getBiasVal(0);
-    }
-    noise.pointDerivsBlock(&yi, &fEff, 0, &lp, &g, hessScratch, 0);
-    if(!std::isfinite(lp))
-      return -std::numeric_limits<double>::infinity();
-    total += lp;
-  }
-  return total;
+  return essLogLikelihood(noise, y, f, logDensScratch, hessScratch);
 }
 
 void CEss::drawPriorEllipse()

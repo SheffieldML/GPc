@@ -12,6 +12,16 @@
 #include "CMatrix.h"
 #include "CNoise.h"
 
+// Sum of site log p(y_i | f_i) for elementwise likelihoods (CIP-0053).
+// Gaussian uses ndlnoise::gaussianLogDensity; other Phase-1 families use
+// pointDerivsBlock (logp only). logDensScratch must be writable; it is resized
+// to y when the Gaussian path runs (no-op when the shape already matches).
+// hessScratch is the 1x1 negative-Hessian slot for pointDerivsBlock.
+// Throws a typed error for block / unsupported noise. Dimension checks run
+// before any site evaluation.
+double essLogLikelihood(const CNoise& noise, const CMatrix& y, const CMatrix& f,
+                        CMatrix& logDensScratch, CMatrix& hessScratch);
+
 class CEss
 {
  public:

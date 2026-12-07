@@ -1,4 +1,5 @@
 #include "CGp.h"
+#include "CEss.h"
 #include "CCholAdjoint.h"
 #include "CLQAdjoint.h"
 #include <cmath>
@@ -397,6 +398,106 @@ double CGp::laplaceLogLikelihood() const
   }
   laplaceUpToDate = true;
   return laplaceLogMarginalCache + pkern->priorLogProb();
+}
+
+void CGp::assertEssKernelOnlyGram(const CMatrix& K) const
+{
+  const unsigned int n = getNumData();
+  DIMENSIONMATCH(K.getRows() == n && K.getCols() == n);
+  if(!addsLikelihoodVarianceToGram())
+    return;
+  const double sigma2 = getLikelihoodVariance();
+  // Noise-augmented FTC Gram has diag(K_kern) + σ². Kernel-only does not.
+  bool looksNoisy = true;
+  for(unsigned int i = 0; i < n; i++)
+  {
+    const double kii = pkern->diagComputeElement(*pX, i);
+    const double noisy = kii + sigma2;
+    const double scale = 1.0 + fabs(noisy);
+    if(fabs(K.getVal(i, i) - noisy) > 1e-8 * scale)
+    {
+      looksNoisy = false;
+      break;
+    }
+  }
+  if(looksNoisy)
+    throw ndlexceptions::Error(
+        "CGp ESS prior: Gram includes likelihood variance on the diagonal; "
+        "ESS needs the kernel Gram only.");
+}
+
+void CGp::prepareEssPrior(CMatrix& Uchol, CMatrix& mean, CMatrix& f0) const
+{
+  if(isSparseApproximation() || getApproximationType() != FTC)
+    throw ndlexceptions::Error(
+        "CGp::prepareEssPrior: ESS requires a dense FTC prior (got "
+        + getApproximationStr() + ").");
+  if(getOutputDim() != 1)
+    throw ndlexceptions::Error(
+        "CGp::prepareEssPrior: first delivery is single-output.");
+  if(pnoise->blockSize() != 1)
+    throw ndlexceptions::Error(
+        "CGp::prepareEssPrior: block likelihood type '" + pnoise->getType()
+        + "' is not supported.");
+  const unsigned int n = getNumData();
+  CMatrix K(n, n);
+  pkern->compute(K, *pX);
+  K.setSymmetric(true);
+  assertEssKernelOnlyGram(K);
+  Uchol.resize(n, n);
+  Uchol.jitChol(K);
+  mean.resize(n, 1);
+  if(pmean)
+    pmean->compute(mean, *pX);
+  else
+    mean.zeros();
+  // Initial f: Laplace mode, else prior mean (zeros when no CMean). Not Alpha.
+  if(isLaplaceInference())
+  {
+    if(!laplaceUpToDate)
+      (void)logLikelihood();
+    if(laplaceFhat.getRows() == n && laplaceFhat.getCols() >= 1)
+    {
+      f0.resize(n, 1);
+      for(unsigned int i = 0; i < n; i++)
+        f0.setVal(laplaceFhat.getVal(i, 0), i);
+      return;
+    }
+  }
+  f0.deepCopy(mean);
+}
+
+void CGp::ellipticalSlice(unsigned int numSamples, unsigned int burnIn, unsigned int thin,
+                          unsigned long seed, CMatrix& samples, CMatrix& logLik) const
+{
+  if(numSamples == 0)
+    throw ndlexceptions::Error("CGp::ellipticalSlice: numSamples must be positive.");
+  if(thin == 0)
+    throw ndlexceptions::Error("CGp::ellipticalSlice: thin must be at least 1.");
+  if(py == 0 || pnoise == 0)
+    throw ndlexceptions::Error("CGp::ellipticalSlice: model has no observations.");
+  CMatrix U, mean, f0;
+  prepareEssPrior(U, mean, f0);
+  CEss ess(U, *py, *pnoise, &mean, seed);
+  ess.setState(f0);
+  for(unsigned int i = 0; i < burnIn; i++)
+    ess.step();
+  if(thin == 1)
+  {
+    ess.sample(numSamples, samples, logLik);
+    return;
+  }
+  CMatrix all, allLl;
+  ess.sample(numSamples * thin, all, allLl);
+  samples.resize(numSamples, all.getCols());
+  logLik.resize(numSamples, 1);
+  for(unsigned int s = 0; s < numSamples; s++)
+  {
+    const unsigned int src = (s + 1) * thin - 1;
+    for(unsigned int j = 0; j < all.getCols(); j++)
+      samples.setVal(all.getVal(src, j), s, j);
+    logLik.setVal(allLl.getVal(src), s);
+  }
 }
 
 CGp::~CGp()

@@ -1,7 +1,7 @@
 ---
 id: "2026-12-07_cip0053-python-facade"
 title: "CIP-0053: gpc.inference.elliptical_slice + refusal tests"
-status: "Ready"
+status: "Completed"
 priority: "Medium"
 created: "2026-12-07"
 last_updated: "2026-12-07"
@@ -23,10 +23,10 @@ Expose ESS through the Python façade as `gpc.inference.elliptical_slice(model, 
 
 ## Acceptance Criteria
 
-- [ ] `gpc.inference.elliptical_slice` returns samples + log-lik trace with CSV export
-- [ ] Seed / burn-in / thin (or equivalent) controls documented
-- [ ] Refusal tests for SVGP, sparse, and unsupported shapes
-- [ ] At least one Python test covering a small dense non-Gaussian model
+- [x] `gpc.inference.elliptical_slice` returns samples + log-lik trace with CSV export
+- [x] Seed / burn-in / thin (or equivalent) controls documented
+- [x] Refusal tests for SVGP, sparse, and unsupported shapes
+- [x] At least one Python test covering a small dense non-Gaussian model
 
 ## Implementation Notes
 
@@ -38,6 +38,10 @@ Mirror the CIP-003B `hmc` pattern: sampling stays in C++; NumPy crosses the boun
 - Related: `backlog/features/2026-11-25_cip003b-python-hmc.md`
 
 ## Progress Updates
+
+### 2026-12-07
+
+`gpc.inference.elliptical_slice` wraps `CGp::ellipticalSlice`. `python/tests/test_ess.py`: dense probit shape and CSV, seed match, sparse and SVGP alias `GpcError` (not FTC), `CSvgp` and `DeepGP` `TypeError`. Five tests passed.
 
 ### 2026-12-07
 

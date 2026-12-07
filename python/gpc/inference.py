@@ -1,7 +1,8 @@
-"""Posterior sampling and INLA-style hyperparameter integration (CIP-003B / CIP-0044).
+"""Posterior sampling and INLA-style hyperparameter integration (CIP-003B / CIP-0044 / CIP-0053).
 
-Thin façade over the C++ ``CHmc`` sampler and ``CInlaHyperparameters`` driver.
-Sampling and INLA run in C++; NumPy arrays cross the boundary once::
+Thin façade over the C++ ``CHmc`` sampler, ``CEss`` elliptical slice sampler, and
+``CInlaHyperparameters`` driver. Sampling and INLA run in C++; NumPy arrays
+cross the boundary once::
 
     import gpc
     m = gpc.models.GPRegression(X, Y, kernel=gpc.kern.RBF(1))
@@ -15,6 +16,9 @@ Sampling and INLA run in C++; NumPy arrays cross the boundary once::
     gpc.inference.set_prior(clf, "rbf.variance", "gamma", 2.0, 1.0)
     inla = gpc.inference.inla(clf, Xtest)
     mu, var = inla.mean, inla.variance
+
+    ess = gpc.inference.elliptical_slice(clf, num_samples=500, burn_in=100, seed=1)
+    ess.to_csv("latent_samples.csv")
 
 Priors sit on the natural (constrained) value of a parameter, as in GPy. Unlike
 GPy, the HMC target includes the change-of-variables Jacobian by default
@@ -112,6 +116,80 @@ class HmcResult:
     def mean(self) -> dict[str, float]:
         """Posterior mean of each parameter."""
         return {n: float(self.samples[:, j].mean()) for j, n in enumerate(self.names)}
+
+
+@dataclass
+class EssResult:
+    """Output of :func:`elliptical_slice`.
+
+    ``samples`` has one row per retained draw and one column per training latent
+    (``f[0]`` … ``f[N-1]``). ``log_likelihood`` is the site log-density
+    ``log p(y|f)``, not the marginal likelihood.
+    """
+
+    names: list[str]
+    samples: np.ndarray
+    log_likelihood: np.ndarray
+
+    def to_csv(self, path: str) -> None:
+        """Write ``iteration,log_likelihood,<names>``."""
+        header = ",".join(["iteration", "log_likelihood", *self.names])
+        rows = np.column_stack(
+            [
+                np.arange(self.samples.shape[0]),
+                self.log_likelihood.reshape(-1),
+                self.samples,
+            ]
+        )
+        np.savetxt(path, rows, delimiter=",", header=header, comments="", fmt="%.17g")
+
+    def mean(self) -> dict[str, float]:
+        """Mean of each training latent across retained draws."""
+        return {n: float(self.samples[:, j].mean()) for j, n in enumerate(self.names)}
+
+
+def elliptical_slice(
+    model: Any,
+    num_samples: int = 1000,
+    burn_in: int = 200,
+    thin: int = 1,
+    seed: int = 1,
+) -> EssResult:
+    """Sample training latents ``f`` at the model's current hyperparameters.
+
+    Elliptical slice sampling (Murray, Adams and MacKay, 2010) targets
+    ``p(f | y, theta)`` for a dense FTC Gaussian process. ``theta`` stays
+    fixed: this is a conditional latent reference for Laplace and EP, not a
+    joint posterior over ``(f, theta)``. ``burn_in`` draws are discarded;
+    ``thin`` keeps every thin-th state afterwards.
+
+    Refuses sparse approximations, SVGP, DeepGP, and models without a dense
+    single-output prior on the training latents. Raises :class:`gpc.GpcError`
+    when the C++ model exists but the prior is not FTC, and :class:`TypeError`
+    when the model has no elliptical-slice method.
+    """
+    if thin < 1:
+        raise ValueError("thin must be at least 1")
+    if num_samples < 1:
+        raise ValueError("num_samples must be positive")
+    if not hasattr(model, "elliptical_slice"):
+        raise TypeError(
+            f"{type(model).__name__} does not support elliptical slice sampling. "
+            "Use a dense FTC model (GPRegression or GPClassification). Sparse "
+            "approximations, SVGP, CSvgp and DeepGP have no exact N x N prior "
+            "on the training latents."
+        )
+    raw = model.elliptical_slice(
+        num_samples=num_samples,
+        burn_in=burn_in,
+        thin=thin,
+        seed=seed,
+    )
+    return EssResult(
+        names=list(raw["names"]),
+        samples=np.asarray(raw["samples"]),
+        log_likelihood=np.asarray(raw["log_likelihood"]).reshape(-1),
+    )
 
 
 def hmc(

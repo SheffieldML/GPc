@@ -9,6 +9,9 @@
 #include <vector>
 #include <algorithm>
 #include "CEss.h"
+#include "CGp.h"
+#include "CKern.h"
+#include "CMean.h"
 #include "CNoise.h"
 #include "CMatrix.h"
 #include "ndlutil.h"
@@ -299,6 +302,280 @@ int main()
     {
       cout << "PASS refuse setState dimension mismatch" << endl;
     }
+  }
+
+  // 5. Likelihood adapter: site sum matches oracles; typed refusals; shapes.
+  {
+    CMatrix y(3, 1), f(3, 1);
+    y.setVal(0.0, 0); y.setVal(2.0, 1); y.setVal(1.0, 2);
+    f.setVal(0.2, 0); f.setVal(-0.4, 1); f.setVal(0.7, 2);
+    CPoissonNoise pois(&y);
+    double expect = 0.0;
+    for(unsigned int i = 0; i < 3; i++)
+    {
+      double lp = 0.0, d1 = 0.0, W = 0.0, dW = 0.0;
+      ndlnoise::poissonLogLaplaceDerivs(lp, d1, W, dW, y.getVal(i), f.getVal(i));
+      expect += lp;
+    }
+    CMatrix scratch, hess(1, 1);
+    const double got = essLogLikelihood(pois, y, f, scratch, hess);
+    if(fabs(got - expect) > 1e-12)
+    {
+      cout << "FAIL Poisson essLogLikelihood " << got << " vs " << expect << endl;
+      fail++;
+    }
+    else
+      cout << "PASS Poisson site log-likelihood" << endl;
+
+    CStudentTNoise st(&y);
+    st.setVariance(1.5);
+    st.setDegFree(4.0);
+    expect = 0.0;
+    for(unsigned int i = 0; i < 3; i++)
+    {
+      double lp = 0.0, d1 = 0.0, W = 0.0, dW = 0.0;
+      ndlnoise::studentTLaplaceDerivs(lp, d1, W, dW, y.getVal(i), f.getVal(i),
+                                      st.getVariance(), st.getDegFree());
+      expect += lp;
+    }
+    const double gotSt = essLogLikelihood(st, y, f, scratch, hess);
+    if(fabs(gotSt - expect) > 1e-12)
+    {
+      cout << "FAIL Student-t essLogLikelihood " << gotSt << " vs " << expect << endl;
+      fail++;
+    }
+    else
+      cout << "PASS Student-t site log-likelihood" << endl;
+
+    CMatrix fBad(2, 1);
+    bool threw = false;
+    try { essLogLikelihood(pois, y, fBad, scratch, hess); }
+    catch(...) { threw = true; }
+    if(!threw)
+    {
+      cout << "FAIL expected y/f dimension mismatch" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS refuse y/f dimension mismatch" << endl;
+
+    CMatrix U(3, 3);
+    U.eye();
+    CNcnmNoise ncnm(&y);
+    threw = false;
+    string msg;
+    try { CEss ess(U, y, ncnm, 0, 1); }
+    catch(const ndlexceptions::Error& e) { threw = true; msg = e.getMessage(); }
+    if(!threw || msg.find("ncnm") == string::npos)
+    {
+      cout << "FAIL expected typed ncnm refusal, got '" << msg << "'" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS refuse unsupported noise type ncnm" << endl;
+
+    CMatrix yMc(2, 2);
+    yMc.zeros();
+    yMc.setVal(1.0, 0, 0);
+    yMc.setVal(1.0, 1, 1);
+    CSoftmaxNoise sm(&yMc, 2);
+    CMatrix U2(2, 2);
+    U2.eye();
+    threw = false;
+    msg.clear();
+    try { CEss ess(U2, yMc, sm, 0, 1); }
+    catch(const ndlexceptions::Error& e) { threw = true; msg = e.getMessage(); }
+    if(!threw || msg.find("softmax") == string::npos)
+    {
+      cout << "FAIL expected typed softmax refusal, got '" << msg << "'" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS refuse softmax block likelihood" << endl;
+  }
+
+  // 6. CGp kernel-only prior helper.
+  {
+    const unsigned int n = 5;
+    CMatrix X(n, 1), Y(n, 1);
+    for(unsigned int i = 0; i < n; i++)
+    {
+      X.setVal(0.2 * i, i);
+      Y.setVal((i % 2 == 0) ? 1.0 : 0.0, i);
+    }
+    CRbfKern kern(X);
+    kern.setVariance(1.3);
+    kern.setInverseWidth(1.0);
+    CGaussianNoise gnoise(&Y);
+    gnoise.setVariance(0.05);
+    gnoise.setBiasVal(0.0, 0);
+    CGp gp(&kern, &gnoise, &X, CGp::FTC, 0, 0);
+    CConstantMean cmean(1, 1, 0.4);
+    gp.setMean(cmean);
+
+    CMatrix U, mean, f0;
+    gp.prepareEssPrior(U, mean, f0);
+    for(unsigned int i = 0; i < n; i++)
+    {
+      if(fabs(mean.getVal(i) - 0.4) > 1e-12 || fabs(f0.getVal(i) - 0.4) > 1e-12)
+      {
+        cout << "FAIL prior mean / f0 init at " << i << endl;
+        fail++;
+        break;
+      }
+    }
+    if(fail == 0)
+      cout << "PASS prior mean initialises f0" << endl;
+
+    CMatrix Krec(n, n);
+    Krec.gemm(U, U, 1.0, 0.0, "t", "n");
+    CMatrix Kkern(n, n);
+    kern.compute(Kkern, X);
+    double maxDev = 0.0;
+    for(unsigned int i = 0; i < n; i++)
+      for(unsigned int j = 0; j < n; j++)
+        maxDev = max(maxDev, fabs(Krec.getVal(i, j) - Kkern.getVal(i, j)));
+    // jitChol may add a trace-scaled jitter on the diagonal only.
+    if(maxDev > 1e-4)
+    {
+      cout << "FAIL kernel-only Gram reconstruction dev " << maxDev << endl;
+      fail++;
+    }
+    else
+      cout << "PASS kernel-only Gram (dev " << maxDev << ")" << endl;
+
+    const double sigma2 = gp.getLikelihoodVariance();
+    for(unsigned int i = 0; i < n; i++)
+      Kkern.setVal(Kkern.getVal(i, i) + sigma2, i, i);
+    bool threw = false;
+    try { gp.assertEssKernelOnlyGram(Kkern); }
+    catch(const ndlexceptions::Error&) { threw = true; }
+    if(!threw)
+    {
+      cout << "FAIL expected noise-augmented Gram refusal" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS refuse noise-augmented Gram" << endl;
+
+    CMatrix Xu(2, 1);
+    Xu.setVal(0.0, 0); Xu.setVal(0.8, 1);
+    CGp sparse(&kern, &gnoise, &X, CGp::DTC, 2, 0);
+    sparse.setInducingVals(Xu);
+    threw = false;
+    string msg;
+    try { sparse.prepareEssPrior(U, mean, f0); }
+    catch(const ndlexceptions::Error& e) { threw = true; msg = e.getMessage(); }
+    if(!threw || msg.find("FTC") == string::npos)
+    {
+      cout << "FAIL expected sparse refusal, got '" << msg << "'" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS refuse sparse approximation" << endl;
+
+    CProbitNoise pnoise(&Y);
+    pnoise.setGpyMode(true);
+    CGp classGp(&kern, &pnoise, &X, CGp::FTC, 0, 0);
+    classGp.setLaplaceInference(true);
+    classGp.prepareEssPrior(U, mean, f0);
+    const CMatrix& mode = classGp.laplaceMode();
+    double modeDev = 0.0;
+    for(unsigned int i = 0; i < n; i++)
+      modeDev = max(modeDev, fabs(f0.getVal(i) - mode.getVal(i, 0)));
+    if(modeDev > 1e-12)
+    {
+      cout << "FAIL f0 is not the Laplace mode (dev " << modeDev << ")" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS f0 is the Laplace mode" << endl;
+  }
+
+  // 7. Fixed-θ Laplace / EP comparison.
+  // Bands are Monte Carlo error plus the Laplace/EP discrepancy on this design,
+  // not ndlutil::MATCHTOL. A deviation past the ceiling is reported as a sampler
+  // failure; a deviation past the band but under the ceiling is an approximation gap.
+  {
+    const unsigned int n = 10;
+    CMatrix X(n, 1), Y(n, 1);
+    for(unsigned int i = 0; i < n; i++)
+    {
+      X.setVal(0.15 * i, i);
+      Y.setVal(i < n / 2 ? 0.0 : 1.0, i);
+    }
+    CRbfKern kernL(X), kernE(X);
+    kernL.setVariance(1.0);
+    kernL.setInverseWidth(2.0);
+    kernE.setVariance(1.0);
+    kernE.setInverseWidth(2.0);
+    CProbitNoise noiseL(&Y), noiseE(&Y);
+    CGp lap(&kernL, &noiseL, &X, CGp::FTC, 0, 0);
+    CGp epModel(&kernE, &noiseE, &X, CGp::FTC, 0, 0);
+    lap.setLaplaceInference(true);
+    epModel.setEpInference(true);
+    CMatrix muL, varL, muE, varE;
+    lap.laplaceLatentMeanVar(muL, varL, X);
+    epModel.epLatentMeanVar(muE, varE, X);
+
+    CMatrix samples, logLik;
+    lap.ellipticalSlice(2000, 400, 1, 5, samples, logLik);
+    vector<double> essMean(n, 0.0), essProb(n, 0.0);
+    const double ns = (double)samples.getRows();
+    for(unsigned int s = 0; s < samples.getRows(); s++)
+      for(unsigned int i = 0; i < n; i++)
+      {
+        const double f = samples.getVal(s, i);
+        essMean[i] += f;
+        essProb[i] += ndlutil::cumGaussian(f);
+      }
+    for(unsigned int i = 0; i < n; i++)
+    {
+      essMean[i] /= ns;
+      essProb[i] /= ns;
+    }
+    double devL = 0.0, devE = 0.0, devPL = 0.0, devPE = 0.0;
+    for(unsigned int i = 0; i < n; i++)
+    {
+      devL += fabs(essMean[i] - muL.getVal(i));
+      devE += fabs(essMean[i] - muE.getVal(i));
+      const double sL = sqrt(1.0 + varL.getVal(i));
+      const double sE = sqrt(1.0 + varE.getVal(i));
+      const double pL = ndlutil::cumGaussian(muL.getVal(i) / sL);
+      const double pE = ndlutil::cumGaussian(muE.getVal(i) / sE);
+      devPL += fabs(essProb[i] - pL);
+      devPE += fabs(essProb[i] - pE);
+    }
+    devL /= n;
+    devE /= n;
+    devPL /= n;
+    devPE /= n;
+    const double latentBand = 0.45;
+    const double latentBug = 1.25;
+    const double probBand = 0.12;
+    const double probBug = 0.40;
+    auto judge = [&](const string& what, double dev, double band, double bug) {
+      if(dev > bug)
+      {
+        cout << "FAIL " << what << " sampler: mean abs deviation " << dev
+             << " is past the approximation-gap ceiling " << bug << endl;
+        return 1;
+      }
+      if(dev > band)
+      {
+        cout << "FAIL " << what << " approximation gap " << dev
+             << " exceeds documented band " << band
+             << " (Monte Carlo plus Laplace/EP discrepancy, not MATCHTOL)" << endl;
+        return 1;
+      }
+      cout << "PASS " << what << " within MC+approximation band: " << dev
+           << " (band " << band << ", sampler-bug ceiling " << bug << ")" << endl;
+      return 0;
+    };
+    fail += judge("Laplace latent mean", devL, latentBand, latentBug);
+    fail += judge("EP latent mean", devE, latentBand, latentBug);
+    fail += judge("Laplace predictive probability", devPL, probBand, probBug);
+    fail += judge("EP predictive probability", devPE, probBand, probBug);
   }
 
   if(fail == 0)

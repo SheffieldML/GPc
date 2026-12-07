@@ -23,7 +23,7 @@ Maintainer notes (build/CI rationale, numerics policy, planning workflow) live u
 
 **Tutorials:** step-by-step CLI recipes for the shipped `examples/*.svml` workflows (CIP-0015 Stage 1), plus Bayesian GPLVM / MRD pointers (CIP-0017 / CIP-0018), live under [`docs/tutorials/`](docs/tutorials/). Start at [`docs/tutorials/README.md`](docs/tutorials/README.md).
 
-**Python façade (`gpc`):** NumPy-facing wrapper ([CIP-001D](cip/cip001D.md) / [CIP-002C](cip/cip002C.md)). Users: `pip install GPyc` once published → `import gpc` (see [`python/README.md`](python/README.md)). Contributors: `pip install -e "python/[test]"` with OpenBLAS + gfortran (same page).
+**Python façade (`gpc`):** NumPy-facing wrapper ([CIP-001D](cip/cip001D.md) / [CIP-002C](cip/cip002C.md)). Users: `pip install GPyc` → `import gpc` (see [`python/README.md`](python/README.md)). Contributors: `pip install -e "python/[test]"` with OpenBLAS + gfortran (same page).
 
 **Binaries / demos:** `make gp ivm gplvm bgplvm ppa` (or `make all`). Optional API demos: `make demos` builds `demo_regression_1d`, `demo_sparse_dtcvar`, `demo_bayes_gplvm`, and `demo_mrd`. Optimiser budget semantics for `-#`: [`docs/optimisers.md`](docs/optimisers.md).
 

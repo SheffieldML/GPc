@@ -1,7 +1,7 @@
 ---
 id: "0021"
 title: "Users can obtain verified joint posterior samples of whitened latents and GP hyperparameters"
-status: "In Progress"
+status: "Validated"
 priority: "Medium"
 created: "2026-12-07"
 last_updated: "2026-12-07"
@@ -26,13 +26,13 @@ Sampling must be safe by construction. The kernel Gram (not the noise-augmented 
 
 ## Acceptance Criteria
 
-- [ ] For dense FTC models with supported elementwise likelihoods, users can draw joint samples of whitened latents \(\boldsymbol\eta\) (and recovered \(\mathbf f\)) together with hyperparameters \(\theta\)
-- [ ] The free state is whitened: \(\mathbf f=\boldsymbol\mu+\mathbf U_\theta^\top\boldsymbol\eta\) with \(\boldsymbol\eta\sim\mathcal N(\mathbf 0,\mathbf I)\) a priori; noise-augmented Grams are refused
-- [ ] The implementation reuses the existing HMC leapfrog surface (`CHmc` / `COptimisable`) rather than inventing a parallel sampler; first delivery may use fixed path length (NUTS adaptation is an optional later phase)
-- [ ] Gradients of the joint target w.r.t. \(\boldsymbol\eta\) and \(\theta\) are verified (finite difference / analytic) on at least one small model; Cholesky sensitivity uses the existing adjoint path where applicable
-- [ ] Sample output is verified against at least one reference: analytic or grid joint in low dimension, and/or agreement of conditional \(\mathbf f\mid\theta\) slices with ESS ([REQ-0020](./req0020_posterior-samples-of-latent-functions.md)) at fixed \(\theta\) draws
-- [ ] C++ and `gpc.inference` surfaces exist; samples can be written as dense CSV with named columns (latents and hypers)
-- [ ] Non-goals for the first delivery are explicit: naive Gibbs (ESS + \(\theta\mid\mathbf f\)); Murray–Adams surrogate-data slice as the primary product path; sparse / FITC / DTC / PITC / DTCVAR; SVGP and DeepGP; replacing EP, Laplace, ESS, or hyper-only HMC as defaults; full NUTS (optional later phase); multi-class block likelihoods (optional later phase)
+- [x] For dense FTC models with supported elementwise likelihoods, users can draw joint samples of whitened latents \(\boldsymbol\eta\) (and recovered \(\mathbf f\)) together with hyperparameters \(\theta\)
+- [x] The free state is whitened: \(\mathbf f=\boldsymbol\mu+\mathbf U_\theta^\top\boldsymbol\eta\) with \(\boldsymbol\eta\sim\mathcal N(\mathbf 0,\mathbf I)\) a priori; noise-augmented Grams are refused
+- [x] The implementation reuses the existing HMC leapfrog surface (`CHmc` / `COptimisable`) rather than inventing a parallel sampler; first delivery may use fixed path length (NUTS adaptation is an optional later phase)
+- [x] Gradients of the joint target w.r.t. \(\boldsymbol\eta\) and \(\theta\) are verified (finite difference / analytic) on at least one small model; Cholesky sensitivity uses the existing adjoint path where applicable
+- [x] Sample output is verified against at least one reference: analytic or grid joint in low dimension, and/or agreement of conditional \(\mathbf f\mid\theta\) slices with ESS ([REQ-0020](./req0020_posterior-samples-of-latent-functions.md)) at fixed \(\theta\) draws
+- [x] C++ and `gpc.inference` surfaces exist; samples can be written as dense CSV with named columns (latents and hypers)
+- [x] Non-goals for the first delivery are explicit: naive Gibbs (ESS + \(\theta\mid\mathbf f\)); Murray–Adams surrogate-data slice as the primary product path; sparse / FITC / DTC / PITC / DTCVAR; SVGP and DeepGP; replacing EP, Laplace, ESS, or hyper-only HMC as defaults; full NUTS (optional later phase); multi-class block likelihoods (optional later phase)
 
 ## Notes (Optional)
 
@@ -44,6 +44,9 @@ HOW is [CIP-0057](../cip/cip0057.md). Complements [REQ-0020](./req0020_posterior
 - **External Links**: Murray and Adams (2010), NIPS (whitening / surrogate data); Stan Users Guide, Gaussian Processes (whitened joint HMC); Neal (2011); Hoffman and Gelman (2014) for optional NUTS phase
 
 ## Progress Updates
+
+### 2026-12-07 (Validated)
+CIP-0057 Closed. C++ target + gates, Python `whitened_joint_hmc`, docs/tutorial. NUTS / multi-class deferred.
 
 ### 2026-12-07 (In Progress)
 CIP-0057 Accepted. Backlog spawned for whitened target, HMC/test gates, Python/docs, optional NUTS.

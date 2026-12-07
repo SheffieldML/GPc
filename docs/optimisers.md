@@ -43,9 +43,15 @@ Minibatch Adam (`CAdam`) maximises `CStochasticOptimisable` objectives. `CSvgp` 
 
 ## Elliptical slice sampling ([CIP-0053](../cip/cip0053.md))
 
-`CEss` samples the training latents `f` of a dense FTC model at **fixed** hyperparameters. The target is `p(f | y, theta)`, with prior covariance equal to the kernel Gram (a mean function is passed separately; likelihood variance is not added to that Gram). Surfaces: `gp ess`, Python `gpc.inference.elliptical_slice`. Tutorial: [tutorials/ess_probit.md](./tutorials/ess_probit.md). Follow-on joint path: [CIP-0057](../cip/cip0057.md).
+`CEss` samples the training latents `f` of a dense FTC model at **fixed** hyperparameters. The target is `p(f | y, theta)`, with prior covariance equal to the kernel Gram (a mean function is passed separately; likelihood variance is not added to that Gram). Surfaces: `gp ess`, Python `gpc.inference.elliptical_slice`. Tutorial: [tutorials/ess_probit.md](./tutorials/ess_probit.md).
 
-This is the conditional reference beside Laplace and EP. It is not [HMC](#hmc-cip-003b) over `theta`, and it is not a joint draw of `(f, theta)`. Sparse approximations, SVGP, and DeepGP are refused. Whitened joint HMC / NUTS is [CIP-0057](../cip/cip0057.md). Requirement: [REQ-0020](../requirements/req0020_posterior-samples-of-latent-functions.md).
+This is the conditional reference beside Laplace and EP. It is not [HMC](#hmc-cip-003b) over `theta`, and it is not a joint draw of `(f, theta)`. Sparse approximations, SVGP, and DeepGP are refused. Requirement: [REQ-0020](../requirements/req0020_posterior-samples-of-latent-functions.md).
+
+## Whitened joint HMC ([CIP-0057](../cip/cip0057.md))
+
+`CWhitenedJointTarget` drives `CHmc` on the free state `(eta, theta)` with `f = mu + U^T eta` and kernel-only Cholesky `K = U^T U`. Site scores and a Cholesky VJP supply gradients. Surfaces: Python `gpc.inference.whitened_joint_hmc` (CSV: `eta`, recovered `f`, natural `theta`). Tutorial: [tutorials/whitened_joint_hmc.md](./tutorials/whitened_joint_hmc.md).
+
+This is the Stan-style **joint** reference. It is not ESS at fixed `theta`, and it is not naive Gibbs (ESS then `theta|f`). Sparse / SVGP / DeepGP and block multi-class are refused in the first delivery; NUTS adaptation is deferred. Requirement: [REQ-0021](../requirements/req0021_joint-whitened-posterior-samples.md).
 
 ## Progress observers (CIP-001E)
 

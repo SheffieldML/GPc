@@ -1,7 +1,7 @@
 ---
 id: "2026-12-07_cip0057-optional-nuts"
 title: "CIP-0057: Optional NUTS / multi-class phase"
-status: "Proposed"
+status: "Abandoned"
 priority: "Low"
 created: "2026-12-07"
 last_updated: "2026-12-07"
@@ -24,14 +24,18 @@ If fixed path-length HMC is painful on tutorial models, add dual-averaging / NUT
 
 ## Acceptance Criteria
 
-- [ ] Decision recorded: ship NUTS, defer, or keep fixed leapfrog with documented defaults
-- [ ] If shipped: tests + docs; if deferred: CIP checkbox marked Deferred with rationale
+- [x] Decision recorded: ship NUTS, defer, or keep fixed leapfrog with documented defaults
+- [x] If shipped: tests + docs; if deferred: CIP checkbox marked Deferred with rationale
 
 ## Related
 
 - CIP: 0057
+- Multi-class ESS: CIP-005A
 
 ## Progress Updates
+
+### 2026-12-07 (Abandoned / Deferred)
+Deferred with CIP-0057 Close: keep fixed leapfrog + burn-in dual averaging; NUTS not required for first delivery. Multi-class latents tracked under CIP-005A, not this joint CIP.
 
 ### 2026-12-07
 

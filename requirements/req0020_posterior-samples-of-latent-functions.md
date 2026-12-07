@@ -45,7 +45,7 @@ HOW is [CIP-0053](../cip/cip0053.md) (**Closed**). Complements [REQ-001C](./req0
 ## Progress Updates
 
 ### 2026-12-07 (Validated)
-CIP-0053 Closed. Acceptance criteria met by `CEss` / `testEss`, `gpc.inference.elliptical_slice`, and `gp ess`. Multi-class deferred; joint whitened HMC owned by REQ-0021 / CIP-0057.
+CIP-0053 Closed for elementwise first delivery (`CEss` / `testEss`, `gpc.inference.elliptical_slice`, `gp ess`). Multi-class deferred to [CIP-005A](../cip/cip005A.md). Joint whitened HMC: [REQ-0021](./req0021_joint-whitened-posterior-samples.md) / [CIP-0057](../cip/cip0057.md). ESS vs approx study: [REQ-0022](./req0022_ess-vs-approx-verification.md) / [CIP-0058](../cip/cip0058.md).
 
 ### 2026-12-07
 CIP-0053 Accepted → In Progress. Requirement Ready → In Progress with backlog spawned (core `CEss`, likelihood adapter, `CGp` helper, Laplace/EP harness, Python façade, docs).

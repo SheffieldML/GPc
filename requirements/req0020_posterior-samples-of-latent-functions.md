@@ -1,7 +1,7 @@
 ---
 id: "0020"
 title: "Users can obtain verified posterior samples of latent function values under a GP prior"
-status: "In Progress"
+status: "Validated"
 priority: "Medium"
 created: "2026-12-04"
 last_updated: "2026-12-07"
@@ -26,16 +26,16 @@ A primary use of these samples is **verification**: at a fixed \(\theta\), compa
 
 ## Acceptance Criteria
 
-- [ ] For dense FTC models with fixed hyperparameters, users can draw posterior samples of training latents \(\mathbf f\) under supported elementwise non-Gaussian likelihoods
-- [ ] The prior used by the sampler is the kernel Gram (with mean function handled explicitly); noise-augmented Grams are refused or corrected with an assert
-- [ ] Sample output is verified against at least one analytic Gaussian case and one non-Gaussian 1-D grid / fine reference within Monte Carlo tolerances scaled by effective sample size
-- [ ] At fixed \(\theta\), ESS-based summaries can be compared to Laplace (and EP where applicable) on at least one small non-Gaussian example as a documented verification path
-- [ ] C++ and `gpc.inference` surfaces exist; samples can be written as dense CSV with named columns
-- [ ] Non-goals for the first delivery are explicit: joint sampling of hyperparameters and latents (including naive \(\theta\mid\mathbf f\) Gibbs and whitened joint NUTS); sparse / FITC / DTC / PITC / DTCVAR; SVGP and DeepGP; replacing EP or Laplace as the default non-conjugate path; multi-class block likelihoods (optional later phase)
+- [x] For dense FTC models with fixed hyperparameters, users can draw posterior samples of training latents \(\mathbf f\) under supported elementwise non-Gaussian likelihoods
+- [x] The prior used by the sampler is the kernel Gram (with mean function handled explicitly); noise-augmented Grams are refused or corrected with an assert
+- [x] Sample output is verified against at least one analytic Gaussian case and one non-Gaussian 1-D grid / fine reference within Monte Carlo tolerances scaled by effective sample size
+- [x] At fixed \(\theta\), ESS-based summaries can be compared to Laplace (and EP where applicable) on at least one small non-Gaussian example as a documented verification path
+- [x] C++ and `gpc.inference` surfaces exist; samples can be written as dense CSV with named columns
+- [x] Non-goals for the first delivery are explicit: joint sampling of hyperparameters and latents (including naive \(\theta\mid\mathbf f\) Gibbs and whitened joint NUTS); sparse / FITC / DTC / PITC / DTCVAR; SVGP and DeepGP; replacing EP or Laplace as the default non-conjugate path; multi-class block likelihoods (optional later phase)
 
 ## Notes (Optional)
 
-HOW is [CIP-0053](../cip/cip0053.md). Complements [REQ-001C](./req001C_posterior-samples-of-gp-hyperparameters.md) (hyperparameters via HMC) and [REQ-0019](./req0019_nonconjugate-inference-ep-laplace.md) (EP/Laplace approximations). Builds on the likelihood surface in [REQ-0014](./req0014_observation-noise-in-likelihood.md) / [REQ-001B](./req001B_gpy-aligned-likelihood-zoo.md).
+HOW is [CIP-0053](../cip/cip0053.md) (**Closed**). Complements [REQ-001C](./req001C_posterior-samples-of-gp-hyperparameters.md) (hyperparameters via HMC) and [REQ-0019](./req0019_nonconjugate-inference-ep-laplace.md) (EP/Laplace approximations). Builds on the likelihood surface in [REQ-0014](./req0014_observation-noise-in-likelihood.md) / [REQ-001B](./req001B_gpy-aligned-likelihood-zoo.md). Joint follow-on: [REQ-0021](./req0021_joint-whitened-posterior-samples.md).
 
 ## References
 
@@ -43,6 +43,9 @@ HOW is [CIP-0053](../cip/cip0053.md). Complements [REQ-001C](./req001C_posterior
 - **External Links**: Murray, Adams and MacKay (2010), "Elliptical slice sampling", AISTATS; Murray and Adams (2010), NIPS (hyperparameter / whitening / surrogate data); Stan Users Guide Gaussian Processes (whitened joint NUTS, not ESS)
 
 ## Progress Updates
+
+### 2026-12-07 (Validated)
+CIP-0053 Closed. Acceptance criteria met by `CEss` / `testEss`, `gpc.inference.elliptical_slice`, and `gp ess`. Multi-class deferred; joint whitened HMC owned by REQ-0021 / CIP-0057.
 
 ### 2026-12-07
 CIP-0053 Accepted → In Progress. Requirement Ready → In Progress with backlog spawned (core `CEss`, likelihood adapter, `CGp` helper, Laplace/EP harness, Python façade, docs).

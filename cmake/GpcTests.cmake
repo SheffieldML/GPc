@@ -26,6 +26,7 @@ gpc_add_test(testNoisePrior ${GPC_ROOT}/testNoisePrior.cpp)
 gpc_add_test(testLaplaceGrad ${GPC_ROOT}/testLaplaceGrad.cpp)
 gpc_add_test(testInlaHyperparameters ${GPC_ROOT}/testInlaHyperparameters.cpp)
 gpc_add_test(testHmc ${GPC_ROOT}/testHmc.cpp)
+gpc_add_test(testEss ${GPC_ROOT}/testEss.cpp)
 # makefile links CPpa.o for variational HMC over PPA; CPpa is not in gpc_lib.
 gpc_add_test(testVariationalHmc ${GPC_ROOT}/testVariationalHmc.cpp ${GPC_ROOT}/CPpa.cpp)
 gpc_add_test(testCholAdjoint ${GPC_ROOT}/testCholAdjoint.cpp)

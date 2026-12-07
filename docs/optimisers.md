@@ -41,6 +41,12 @@ Minibatch Adam (`CAdam`) maximises `CStochasticOptimisable` objectives. `CSvgp` 
 
 `CHmc` samples posteriors over any `COptimisable` free parameters (priors and transforms included). It reuses objective / gradient; tie groups ([CIP-0050](../cip/cip0050.md)) contribute one sampled coordinate each. Requirement: [REQ-001C](../requirements/req001C_posterior-samples-of-gp-hyperparameters.md).
 
+## Elliptical slice sampling ([CIP-0053](../cip/cip0053.md))
+
+`CEss` samples the training latents `f` of a dense FTC model at **fixed** hyperparameters. The target is `p(f | y, theta)`, with prior covariance equal to the kernel Gram (a mean function is passed separately; likelihood variance is not added to that Gram). Python: `gpc.inference.elliptical_slice`. Tutorial: [tutorials/ess_probit.md](./tutorials/ess_probit.md).
+
+This is the conditional reference beside Laplace and EP. It is not [HMC](#hmc-cip-003b) over `theta`, and it is not a joint draw of `(f, theta)`. Sparse approximations, SVGP, and DeepGP are refused. Whitened joint HMC / NUTS remains a follow-on. Requirement: [REQ-0020](../requirements/req0020_posterior-samples-of-latent-functions.md).
+
 ## Progress observers (CIP-001E)
 
 Optimiser drivers emit typed `OptimiserEvent` values at **outer-iteration** and terminal boundaries via `notifyOptimiserEvent`. Callers can register `addOptimiserObserver(...)`.

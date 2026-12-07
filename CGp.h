@@ -170,6 +170,19 @@ public:
   const CMatrix& epPosteriorMean() const { return epMu; }
   const CMatrix& epPosteriorVarDiag() const { return epVarDiag; }
   const CMatrix& laplaceMode() const { return laplaceFhat; }
+  // CIP-0053: kernel-only prior for elliptical slice sampling at the current θ, X.
+  // Uchol is upper-triangular with K = U^T U (kernel Gram, no likelihood variance).
+  // mean is μ(X) from CMean, or zeros. f0 is the Laplace mode (column 0) when
+  // Laplace inference is on; otherwise the prior mean; otherwise zeros.
+  // Does not read Gaussian-path Alpha. Refuses sparse / non-FTC, outputDim != 1,
+  // and block likelihoods.
+  void prepareEssPrior(CMatrix& Uchol, CMatrix& mean, CMatrix& f0) const;
+  // Throws if K is the FTC noise-augmented Gram (likelihood variance on the diagonal).
+  void assertEssKernelOnlyGram(const CMatrix& K) const;
+  // Draw training latents at the current θ. thin keeps every thin-th state after burn-in.
+  // samples is numSamples x N; logLik is numSamples x 1 (site log-likelihood, not the marginal).
+  void ellipticalSlice(unsigned int numSamples, unsigned int burnIn, unsigned int thin,
+                       unsigned long seed, CMatrix& samples, CMatrix& logLik) const;
   // CIP-0033 Phase D / CIP-0036: latent predictive at Xin (EP or Laplace).
   void epLatentMeanVar(CMatrix& mu, CMatrix& varDiag, const CMatrix& Xin) const;
   void laplaceLatentMeanVar(CMatrix& mu, CMatrix& varDiag, const CMatrix& Xin) const;

@@ -7,6 +7,7 @@
 #include <pybind11/functional.h>
 #include <pybind11/stl.h>
 
+#include "CEss.h"
 #include "CHmc.h"
 #include "CInlaHyperparameters.h"
 #include "CMean.h"
@@ -1937,6 +1938,23 @@ py::dict hmcSampleGp(CGp& gp,
   return out;
 }
 
+// CIP-0053: elliptical slice sampling of training latents at the current θ.
+py::dict essSampleGp(CGp& gp, unsigned int num_samples, unsigned int burn_in,
+                     unsigned int thin, unsigned long seed)
+{
+  CMatrix samples, logLik;
+  gp.ellipticalSlice(num_samples, burn_in, thin, seed, samples, logLik);
+  std::vector<std::string> names;
+  names.reserve(samples.getCols());
+  for(unsigned int j = 0; j < samples.getCols(); j++)
+    names.push_back("f[" + ndlstrutil::itoa(j) + "]");
+  py::dict out;
+  out["names"] = names;
+  out["samples"] = matrixToNumpy(samples);
+  out["log_likelihood"] = matrixToNumpy(logLik);
+  return out;
+}
+
 CInlaHyperparameters::Design parseInlaDesign(const std::string& name)
 {
   if(name == "auto" || name == "AUTO")
@@ -2134,6 +2152,20 @@ void defineSampling(py::class_<PyModel>& cls)
            "allow_improper=True. include_jacobian=False reproduces GPy, which samples\n"
            "the transformed space without the change-of-variables term. Parameters\n"
            "named in fix are held fixed for the run; the model is restored afterwards.")
+      .def("elliptical_slice",
+           [](PyModel& self, unsigned int num_samples, unsigned int burn_in,
+              unsigned int thin, unsigned long seed) {
+             return essSampleGp(self.gp(), num_samples, burn_in, thin, seed);
+           },
+           py::arg("num_samples") = 1000,
+           py::arg("burn_in") = 200,
+           py::arg("thin") = 1,
+           py::arg("seed") = 1,
+           "Elliptical slice sampling of training latents f at fixed hyperparameters (CIP-0053).\n\n"
+           "Requires a dense FTC model with a single output and an elementwise likelihood.\n"
+           "Returns names (f[0]..), samples (n x N) and log_likelihood (site log p(y|f)).\n"
+           "Sparse approximations, SVGP and block likelihoods are refused. This is not\n"
+           "joint MCMC over (f, theta).")
       .def("inla",
            [](PyModel& self,
               py::array_t<double, py::array::c_style | py::array::forcecast> Xtest,

@@ -1,0 +1,29 @@
+# Latent samples at fixed hyperparameters (probit)
+
+**GPy counterpart:** no built-in elliptical slice sampler. Stan samples a whitened joint `(eta, theta)` with NUTS; that answers a different question.  
+**GPc path:** dense FTC classification, then elliptical slice sampling of the training latents `f` at the current `theta` ([CIP-0053](../../cip/cip0053.md), [REQ-0020](../../requirements/req0020_posterior-samples-of-latent-functions.md))
+
+Laplace and EP approximate `p(f | y, theta)`. ESS draws from that same conditional. It does not move the hyperparameters, and it is not a joint posterior `p(f, theta | y)`. Joint whitened HMC or NUTS, and sparse / SVGP / DeepGP models, are outside this interface.
+
+```python
+import numpy as np
+import gpc
+
+X = np.linspace(0.0, 1.0, 12)[:, None]
+Y = (X[:, 0] > 0.5).astype(float)[:, None]
+m = gpc.models.GPClassification(X, Y, kernel=gpc.kern.RBF(1), inference="laplace")
+m.optimize(iters=30)
+
+ess = gpc.inference.elliptical_slice(m, num_samples=400, burn_in=100, seed=1)
+print(ess.samples.shape)          # (400, 12) training latents
+print(ess.log_likelihood.shape)   # site log p(y|f), not the marginal likelihood
+ess.to_csv("probit_latents.csv")
+```
+
+`f[i]` is the latent at training row `i`. The chain starts at the Laplace mode when Laplace inference is on, otherwise at the prior mean (zeros if there is no mean function). `burn_in` draws are discarded. `thin` keeps every thin-th state after that.
+
+The same call works with `inference="ep"`. Hyperparameters stay at whatever `optimize` (or `set_by_path`) left them: post-hoc ESS given an HMC draw of `theta` is still a conditional sample, not a joint one.
+
+`testEss` compares these draws with Laplace and EP on a fixed-`theta` probit problem. The tolerance is Monte Carlo error plus the approximation gap, not a bitwise match.
+
+See also [optimisers.md](../optimisers.md) (HMC over `theta` is the other sampler) and [hmc_sinc.md](./hmc_sinc.md).

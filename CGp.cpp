@@ -399,6 +399,75 @@ double CGp::laplaceLogLikelihood() const
   return laplaceLogMarginalCache + pkern->priorLogProb();
 }
 
+void CGp::assertEssKernelOnlyGram(const CMatrix& K) const
+{
+  const unsigned int n = getNumData();
+  DIMENSIONMATCH(K.getRows() == n && K.getCols() == n);
+  if(!addsLikelihoodVarianceToGram())
+    return;
+  const double sigma2 = getLikelihoodVariance();
+  // Noise-augmented FTC Gram has diag(K_kern) + σ². Kernel-only does not.
+  bool looksNoisy = true;
+  for(unsigned int i = 0; i < n; i++)
+  {
+    const double kii = pkern->diagComputeElement(*pX, i);
+    const double noisy = kii + sigma2;
+    const double scale = 1.0 + fabs(noisy);
+    if(fabs(K.getVal(i, i) - noisy) > 1e-8 * scale)
+    {
+      looksNoisy = false;
+      break;
+    }
+  }
+  if(looksNoisy)
+    throw ndlexceptions::Error(
+        "CGp ESS prior: Gram includes likelihood variance on the diagonal; "
+        "ESS needs the kernel Gram only.");
+}
+
+void CGp::prepareEssPrior(CMatrix& Uchol, CMatrix& mean, CMatrix& f0) const
+{
+  if(isSparseApproximation() || getApproximationType() != FTC)
+    throw ndlexceptions::Error(
+        "CGp::prepareEssPrior: ESS requires a dense FTC prior (got "
+        + getApproximationStr() + ").");
+  // Block likelihoods usually widen Y (softmax N×K), so check blockSize before
+  // outputDim to keep the refusal typed to the likelihood, not the shape.
+  if(pnoise->blockSize() != 1)
+    throw ndlexceptions::Error(
+        "CGp::prepareEssPrior: block likelihood type '" + pnoise->getType()
+        + "' is not supported.");
+  if(getOutputDim() != 1)
+    throw ndlexceptions::Error(
+        "CGp::prepareEssPrior: first delivery is single-output.");
+  const unsigned int n = getNumData();
+  CMatrix K(n, n);
+  pkern->compute(K, *pX);
+  K.setSymmetric(true);
+  assertEssKernelOnlyGram(K);
+  Uchol.resize(n, n);
+  Uchol.jitChol(K);
+  mean.resize(n, 1);
+  if(pmean)
+    pmean->compute(mean, *pX);
+  else
+    mean.zeros();
+  // Initial f: Laplace mode, else prior mean (zeros when no CMean). Not Alpha.
+  if(isLaplaceInference())
+  {
+    if(!laplaceUpToDate)
+      (void)logLikelihood();
+    if(laplaceFhat.getRows() == n && laplaceFhat.getCols() >= 1)
+    {
+      f0.resize(n, 1);
+      for(unsigned int i = 0; i < n; i++)
+        f0.setVal(laplaceFhat.getVal(i, 0), i);
+      return;
+    }
+  }
+  f0.deepCopy(mean);
+}
+
 CGp::~CGp()
 {
   delete pInducing;

@@ -1,7 +1,7 @@
 ---
 id: "0021"
 title: "Users can obtain verified joint posterior samples of whitened latents and GP hyperparameters"
-status: "Proposed"
+status: "In Progress"
 priority: "Medium"
 created: "2026-12-07"
 last_updated: "2026-12-07"
@@ -44,6 +44,9 @@ HOW is [CIP-0057](../cip/cip0057.md). Complements [REQ-0020](./req0020_posterior
 - **External Links**: Murray and Adams (2010), NIPS (whitening / surrogate data); Stan Users Guide, Gaussian Processes (whitened joint HMC); Neal (2011); Hoffman and Gelman (2014) for optional NUTS phase
 
 ## Progress Updates
+
+### 2026-12-07 (In Progress)
+CIP-0057 Accepted. Backlog spawned for whitened target, HMC/test gates, Python/docs, optional NUTS.
 
 ### 2026-12-07
 Drafted with CIP-0057 as the follow-on from CIP-0053’s deferred joint path.

@@ -1,10 +1,10 @@
 ---
 id: "0020"
 title: "Users can obtain verified posterior samples of latent function values under a GP prior"
-status: "Proposed"
+status: "In Progress"
 priority: "Medium"
 created: "2026-12-04"
-last_updated: "2026-12-04"
+last_updated: "2026-12-07"
 related_tenets: ["assert-and-verify", "compose-through-interfaces", "flexibility-with-performance", "ecosystem-interoperability", "lapack-owns-linear-algebra"]
 stakeholders: ["modellers", "teachers", "GPy users", "maintainers"]
 tags: ["mcmc", "elliptical-slice", "latent-functions", "non-gaussian", "sampling"]
@@ -43,6 +43,9 @@ HOW is [CIP-0053](../cip/cip0053.md). Complements [REQ-001C](./req001C_posterior
 - **External Links**: Murray, Adams and MacKay (2010), "Elliptical slice sampling", AISTATS; Murray and Adams (2010), NIPS (hyperparameter / whitening / surrogate data); Stan Users Guide Gaussian Processes (whitened joint NUTS, not ESS)
 
 ## Progress Updates
+
+### 2026-12-07
+CIP-0053 Accepted → In Progress. Requirement Ready → In Progress with backlog spawned (core `CEss`, likelihood adapter, `CGp` helper, Laplace/EP harness, Python façade, docs).
 
 ### 2026-12-04
 Drafted with CIP-0053 (Proposed). Scope locked to dense FTC, fixed hypers, elementwise likelihoods for the first delivery. CIP updated with Murray / Stan / ESS-vs-NUTS analysis: ESS is the first gold standard for latent approximation comparison; joint whitened HMC/NUTS deferred.

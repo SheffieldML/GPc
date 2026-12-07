@@ -4,7 +4,7 @@ title: "Default Linux build and kernel evaluations stay within stated factors of
 status: "In Progress"
 priority: "High"
 created: "2026-11-15"
-last_updated: "2026-11-22"
+last_updated: "2026-12-07"
 related_tenets: ["flexibility-with-performance", "lapack-owns-linear-algebra", "assert-and-verify", "compose-through-interfaces"]
 stakeholders: ["maintainers", "users building from source"]
 tags: ["performance", "build", "kernels", "benchmark"]
@@ -29,7 +29,7 @@ REQ-0001 and REQ-0002 are already validated. They require that the tools build a
 - [x] The documented Linux build links a tuned BLAS and compiles with optimisation (`-O2` or equivalent, bounds checks off). On the published protocol its one-evaluation time is no worse than the 2026-11-15 OpenBLAS `-O2 -DNDEBUG` measurements. The reference-test configuration keeps bounds checks
 - [x] An in-repo benchmark reports the median time of one objective-plus-gradient evaluation for the full GP, variational DTC, and FITC, on data shared with an independent reference
 - [x] The benchmark withholds a timing unless the log-likelihoods agree with that reference, allowing only constants the project has already recorded
-- [ ] On the q=2, one-thread protocol the full GP does not regress, and variational DTC and FITC are at most 1.3× the independent reference *(reopened 2026-11-22: prior evidence used cache-reusing timings; see [CoE](../coe/2026-11-22_cip0013-bench-cache-reuse.md))*
+- [ ] On the q=2, one-thread protocol the full GP does not regress, and variational DTC and FITC are at most 1.3× the independent reference on the **shipped default** `sparse_linalg` *(open; HOW re-homed to [CIP-0056](../cip/cip0056.md) after [CIP-0013](../cip/cip0013.md) trim close 2026-12-07; see [CoE](../coe/2026-11-22_cip0013-bench-cache-reuse.md))*
 - [x] Each benchmark record includes input dimension, BLAS library, compiler flags, and thread count
 - [x] Compound kernels, including RBF plus white noise, take the fast kernel path, and that path agrees with the element-wise implementation to the project's match tolerance, including near-duplicate inputs
 
@@ -43,9 +43,12 @@ The 2026-11-15 table compares OpenBLAS with reference BLAS under `-O2 -DNDEBUG`.
 
 - **Related Tenets**: flexibility-with-performance, lapack-owns-linear-algebra, assert-and-verify, compose-through-interfaces
 - **Builds on**: [REQ-0001](req0001_contemporary-build.md) (tools build), [REQ-0002](req0002_runnable-verification.md) (reference suite runs)
-- **HOW**: [CIP-0013](../cip/cip0013.md)
+- **HOW**: [CIP-0013](../cip/cip0013.md) (Closed — harness + build/kernel path); residual 1.3× → [CIP-0056](../cip/cip0056.md)
 
 ## Progress Updates
+
+### 2026-12-07
+CIP-0013 trim-closed without meeting the sparse 1.3× bar on default LQ. Criterion stays open; HOW is [CIP-0056](../cip/cip0056.md).
 
 ### 2026-11-15
 Requirement added so CIP-0013 implements a performance outcome. REQ-0001 and REQ-0002 stay validated for build and reference tests.

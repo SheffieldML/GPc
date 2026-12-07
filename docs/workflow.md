@@ -20,6 +20,7 @@ How planning artefacts relate to day-to-day work on GPc.
 | MRD | [`docs/tutorials/mrd.md`](tutorials/mrd.md) | `demo_mrd` / `CMrd` ([CIP-0018](../cip/cip0018.md)) |
 | SVGP / Deep GP | [`docs/tutorials/svgp.md`](tutorials/svgp.md) · [`docs/deepgp.md`](deepgp.md) | Uncollapsed `CSvgp` ([CIP-002A](../cip/cip002A.md)); `CDeepGp` ([CIP-0035](../cip/cip0035.md)) |
 | MEAN | [`docs/mean-functions.md`](mean-functions.md) | `CMean` / `gpc.mappings` ([CIP-0042](../cip/cip0042.md)) |
+| INTERCHANGE | `gpc.interchange` · `gp import` / `gp export` · `gp-scuderia` | Shared JSON/YAML wire ([CIP-0016](../cip/cip0016.md) Closed on GPc; peer adapters external) |
 
 ## Day-to-day
 

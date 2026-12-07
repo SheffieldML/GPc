@@ -2,11 +2,11 @@
 author: "Neil Lawrence"
 created: "2026-11-19"
 id: "002C"
-last_updated: "2026-11-19"
-status: "In Progress"  # Phase A workflow landed; soft gate until green on Actions
-compressed: false
+last_updated: "2026-12-07"
+status: "Closed"
+compressed: true
 related_requirements: ["000E", "0007"]
-related_cips: ["001D", "0020", "0021", "002B"]
+related_cips: ["001D", "0020", "0021", "002B", "0055"]
 tags:
 - cip
 - python
@@ -27,8 +27,8 @@ title: "Binary wheels so `pip install` needs no local toolchain"
 - [x] Proposed - Initial idea documented
 - [x] Accepted - Approved, ready to start work
 - [x] In Progress - Actively being implemented (worktree `GPc-cip002C` / `cip002C-binary-wheels`)
-- [ ] Implemented - Work complete, awaiting verification
-- [ ] Closed - Verified and complete
+- [x] Implemented - Work complete, awaiting verification (2026-12-07 — Unix Phases A–C)
+- [x] Closed - Verified and complete (2026-12-07 — Windows Phase D deferred to [CIP-0055](./cip0055.md))
 - [ ] Rejected - Will not be implemented
 - [ ] Deferred - Postponed
 
@@ -144,8 +144,11 @@ Specifically, this CIP implements:
 
 - [x] Phase A: cibuildwheel Linux + macOS soft gate + import smoke + artifacts (`.github/workflows/wheels.yml`; `continue-on-error: true` until green). macOS skips delocate until Phase B (Homebrew bottles are minOS 26 on `macos-latest`).
 - [x] Phase B: auditwheel/delocate self-contained OpenBLAS + gfortran; pytest + `check_native_deps.py` on repaired wheel; macOS deployment target aligned to brew bottle minOS (`macos-15`)
-- [x] Phase C: distribution name **`gpc`**; `publish-wheels.yml` (artifacts / TestPyPI / PyPI OIDC); `smoke_installed_gpc.py`; user vs contributor docs. TestPyPI live: **`0.1.0a1`** (2026-11-19), **`0.1.0a2`** (2026-11-20, `mlp` / façade), **`0.1.0a3`** (free inducing default + `learn_window_width`). PyPI still needs maintainer sign-off.
-- [ ] Phase D: Windows wheels after CIP-002B
+- [x] Phase C: distribution name **`GPyc`** on TestPyPI/PyPI (`import gpc`); `publish-wheels.yml` (artifacts / TestPyPI / PyPI OIDC); `smoke_installed_gpc.py`; user vs contributor docs. TestPyPI live through **`0.1.0a13`** lineage; **PyPI production sign-off** remains a maintainer checklist item (not a code close blocker).
+- [~] Phase D: Windows wheels — **deferred** to [CIP-0055](./cip0055.md) (CIP-002B Closed; Unix close does not wait on Windows)
+
+### 2026-12-07 (trim close)
+Closed on Linux/macOS Phases A–C. Windows binary wheels and production PyPI sign-off are out of this CIP’s close surface. Compressed into [python/README.md](../python/README.md), [docs/python-facade.md](../docs/python-facade.md), [docs/build-and-ci.md](../docs/build-and-ci.md).
 
 ## References
 

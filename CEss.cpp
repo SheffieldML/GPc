@@ -1,6 +1,7 @@
 #include <cmath>
 #include <limits>
 #include "CEss.h"
+#include "CGp.h"
 #include "ndlutil.h"
 #include "ndlstrutil.h"
 #include "ndlexceptions.h"
@@ -190,6 +191,41 @@ bool CEss::step()
     else
       thetaMax = theta;
     theta = thetaMin + (thetaMax - thetaMin) * ndlutil::rand();
+  }
+}
+
+void CGp::ellipticalSlice(unsigned int numSamples, unsigned int burnIn, unsigned int thin,
+                          unsigned long seed, CMatrix& samples, CMatrix& logLik) const
+{
+  // Defined here so CGp.o does not reference CEss. Link lines that only need
+  // the GP (bgplvm, matio drivers, benches) stay free of CEss.o.
+  if(numSamples == 0)
+    throw ndlexceptions::Error("CGp::ellipticalSlice: numSamples must be positive.");
+  if(thin == 0)
+    throw ndlexceptions::Error("CGp::ellipticalSlice: thin must be at least 1.");
+  if(py == 0 || pnoise == 0)
+    throw ndlexceptions::Error("CGp::ellipticalSlice: model has no observations.");
+  CMatrix U, priorMean, f0;
+  prepareEssPrior(U, priorMean, f0);
+  CEss ess(U, *py, *pnoise, &priorMean, seed);
+  ess.setState(f0);
+  for(unsigned int i = 0; i < burnIn; i++)
+    ess.step();
+  if(thin == 1)
+  {
+    ess.sample(numSamples, samples, logLik);
+    return;
+  }
+  CMatrix all, allLl;
+  ess.sample(numSamples * thin, all, allLl);
+  samples.resize(numSamples, all.getCols());
+  logLik.resize(numSamples, 1);
+  for(unsigned int s = 0; s < numSamples; s++)
+  {
+    const unsigned int src = (s + 1) * thin - 1;
+    for(unsigned int j = 0; j < all.getCols(); j++)
+      samples.setVal(all.getVal(src, j), s, j);
+    logLik.setVal(allLl.getVal(src), s);
   }
 }
 

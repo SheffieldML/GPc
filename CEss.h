@@ -22,6 +22,11 @@
 double essLogLikelihood(const CNoise& noise, const CMatrix& y, const CMatrix& f,
                         CMatrix& logDensScratch, CMatrix& hessScratch);
 
+// Site scores g_f = ∂log L / ∂f (N x 1) for CIP-0057 whitened joint HMC.
+// Returns the same scalar as essLogLikelihood; fills gF. Same noise contract.
+double essLogLikelihoodGrad(const CNoise& noise, const CMatrix& y, const CMatrix& f,
+                            CMatrix& gF, CMatrix& logDensScratch, CMatrix& hessScratch);
+
 class CEss
 {
  public:

@@ -1,8 +1,9 @@
-"""Posterior sampling and INLA-style hyperparameter integration (CIP-003B / CIP-0044 / CIP-0053).
+"""Posterior sampling and INLA-style hyperparameter integration
+(CIP-003B / CIP-0044 / CIP-0053 / CIP-0057).
 
-Thin façade over the C++ ``CHmc`` sampler, ``CEss`` elliptical slice sampler, and
-``CInlaHyperparameters`` driver. Sampling and INLA run in C++; NumPy arrays
-cross the boundary once::
+Thin façade over the C++ ``CHmc`` sampler, ``CEss`` elliptical slice sampler,
+whitened joint HMC (``CWhitenedJointTarget``), and ``CInlaHyperparameters``.
+Sampling and INLA run in C++; NumPy arrays cross the boundary once::
 
     import gpc
     m = gpc.models.GPRegression(X, Y, kernel=gpc.kern.RBF(1))
@@ -19,6 +20,9 @@ cross the boundary once::
 
     ess = gpc.inference.elliptical_slice(clf, num_samples=500, burn_in=100, seed=1)
     ess.to_csv("latent_samples.csv")
+
+    joint = gpc.inference.whitened_joint_hmc(clf, num_samples=400, burn_in=100, seed=1)
+    joint.to_csv("joint_samples.csv")
 
 Priors sit on the natural (constrained) value of a parameter, as in GPy. Unlike
 GPy, the HMC target includes the change-of-variables Jacobian by default
@@ -148,6 +152,42 @@ class EssResult:
         return {n: float(self.samples[:, j].mean()) for j, n in enumerate(self.names)}
 
 
+@dataclass
+class WhitenedJointResult:
+    """Output of :func:`whitened_joint_hmc`.
+
+    ``eta`` is whitened latents (n x N), ``f`` recovers ``mu + U.T @ eta``,
+    and ``theta`` holds hyperparameters in natural units (or ``None`` when
+    every hyperparameter was fixed). ``names`` concatenates eta, f, and theta
+    labels for CSV export.
+    """
+
+    names: list[str]
+    names_eta: list[str]
+    names_f: list[str]
+    names_theta: list[str]
+    eta: np.ndarray
+    f: np.ndarray
+    theta: np.ndarray | None
+    log_posterior: np.ndarray
+    accept_rate: float
+    step_size: float
+
+    def to_csv(self, path: str) -> None:
+        """Write ``iteration,log_posterior,eta[...],f[...],<theta names>``."""
+        header = ",".join(["iteration", "log_posterior", *self.names])
+        blocks = [
+            np.arange(self.eta.shape[0])[:, None],
+            self.log_posterior.reshape(-1, 1),
+            self.eta,
+            self.f,
+        ]
+        if self.theta is not None and self.theta.size:
+            blocks.append(self.theta)
+        rows = np.hstack(blocks)
+        np.savetxt(path, rows, delimiter=",", header=header, comments="", fmt="%.17g")
+
+
 def elliptical_slice(
     model: Any,
     num_samples: int = 1000,
@@ -189,6 +229,60 @@ def elliptical_slice(
         names=list(raw["names"]),
         samples=np.asarray(raw["samples"]),
         log_likelihood=np.asarray(raw["log_likelihood"]).reshape(-1),
+    )
+
+
+def whitened_joint_hmc(
+    model: Any,
+    num_samples: int = 1000,
+    burn_in: int = 200,
+    step_size: float = 0.1,
+    num_leapfrog: int = 10,
+    seed: int = 1,
+    include_jacobian: bool = True,
+    allow_improper: bool = False,
+    fix: Sequence[str] = (),
+) -> WhitenedJointResult:
+    """Joint HMC on whitened latents ``eta`` and hyperparameters ``theta``.
+
+    Targets ``p(eta, theta | y)`` with ``f = mu + U(theta).T @ eta`` (GPc
+    Cholesky ``K = U.T @ U``). This is the Stan-style joint path
+    ([CIP-0057](../../cip/cip0057.md)), not :func:`elliptical_slice` at fixed
+    ``theta`` and not naive Gibbs. Sparse / SVGP / DeepGP models are refused.
+
+    Attach priors with :func:`set_prior` first. ``burn_in`` adapts the step
+    size (those draws are discarded). Parameters in ``fix`` are held fixed.
+    """
+    if num_samples < 1:
+        raise ValueError("num_samples must be positive")
+    if not hasattr(model, "whitened_joint_hmc"):
+        raise TypeError(
+            f"{type(model).__name__} does not support whitened joint HMC. "
+            "Use a dense FTC model (GPRegression or GPClassification). Sparse "
+            "approximations, SVGP, CSvgp and DeepGP are out of scope."
+        )
+    raw = model.whitened_joint_hmc(
+        num_samples=num_samples,
+        burn_in=burn_in,
+        step_size=step_size,
+        num_leapfrog=num_leapfrog,
+        seed=seed,
+        include_jacobian=include_jacobian,
+        allow_improper=allow_improper,
+        fix=list(fix),
+    )
+    theta = raw["theta"]
+    return WhitenedJointResult(
+        names=list(raw["names"]),
+        names_eta=list(raw["names_eta"]),
+        names_f=list(raw["names_f"]),
+        names_theta=list(raw["names_theta"]),
+        eta=np.asarray(raw["eta"]),
+        f=np.asarray(raw["f"]),
+        theta=None if theta is None else np.asarray(theta),
+        log_posterior=np.asarray(raw["log_posterior"]).reshape(-1),
+        accept_rate=float(raw["accept_rate"]),
+        step_size=float(raw["step_size"]),
     )
 
 

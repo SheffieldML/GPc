@@ -3,7 +3,7 @@
 **GPy counterpart:** no built-in elliptical slice sampler. Stan samples a whitened joint `(eta, theta)` with NUTS; that answers a different question.  
 **GPc path:** dense FTC classification, then elliptical slice sampling of the training latents `f` at the current `theta` ([CIP-0053](../../cip/cip0053.md), [REQ-0020](../../requirements/req0020_posterior-samples-of-latent-functions.md)). CLI: `gp ess` on a learned dense FTC `.model` (same CSV layout as the Python helper).
 
-Laplace and EP approximate `p(f | y, theta)`. ESS draws from that same conditional. It does not move the hyperparameters, and it is not a joint posterior `p(f, theta | y)`. Joint whitened HMC or NUTS ([CIP-0057](../../cip/cip0057.md)), and sparse / SVGP / DeepGP models, are outside this interface.
+Laplace and EP approximate `p(f | y, theta)`. ESS draws from that same conditional. It does not move the hyperparameters, and it is not a joint posterior `p(f, theta | y)`. For the joint, use [whitened joint HMC](./whitened_joint_hmc.md) ([CIP-0057](../../cip/cip0057.md)). Sparse / SVGP / DeepGP models are outside this interface.
 
 ```python
 import numpy as np

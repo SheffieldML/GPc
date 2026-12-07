@@ -585,6 +585,9 @@ public:
   inline const CKern* getKernel() const {
     return pkern;
   }
+  // CIP-0057: façades / joint targets need the noise model without DBG builds.
+  inline const CNoise* getNoise() const { return pnoise; }
+  inline CNoise* getNoise() { return pnoise; }
  
   CMapModel* backConstraintModel; // for mapping constraints on latent variables.
   CMatrix X_u; // for inducing variables if needed (centres storage; inducing object aliases).

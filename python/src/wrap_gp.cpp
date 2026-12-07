@@ -9,7 +9,9 @@
 
 #include "CEss.h"
 #include "CHmc.h"
+#include "CWhitenedJointTarget.h"
 #include "CInlaHyperparameters.h"
+#include "ndlstrutil.h"
 #include "CMean.h"
 #include "CSde.h"
 #include "CStateSpace.h"
@@ -1955,6 +1957,103 @@ py::dict essSampleGp(CGp& gp, unsigned int num_samples, unsigned int burn_in,
   return out;
 }
 
+// CIP-0057: whitened joint HMC over (η, θ); recover f = μ + U^T η.
+py::dict whitenedJointSampleGp(CGp& gp,
+                               unsigned int num_samples,
+                               unsigned int burn_in,
+                               double step_size,
+                               unsigned int num_leapfrog,
+                               unsigned long seed,
+                               bool include_jacobian,
+                               bool allow_improper,
+                               const std::vector<std::string>& fix)
+{
+  HmcStateGuard guard(gp);
+  for(size_t i = 0; i < fix.size(); i++)
+  {
+    if(!gp.isFixed(fix[i]))
+    {
+      gp.fix(fix[i]);
+      guard.fixedByUs.push_back(fix[i]);
+    }
+  }
+  CWhitenedJointTarget target(gp);
+  target.setIncludeJacobian(include_jacobian);
+  target.setAllowImproper(allow_improper);
+  CHmc hmc(target, target, seed);
+  hmc.setStepSize(step_size);
+  hmc.setNumLeapfrog(num_leapfrog);
+  if(burn_in > 0)
+    hmc.adaptStepSize(burn_in);
+  CMatrix samples, logPost;
+  hmc.sample(num_samples, samples, logPost);
+
+  const unsigned int N = target.latentDim();
+  const unsigned int nHyper = target.hyperDim();
+  std::vector<SampledParam> allParams;
+  target.sampledParams(allParams);
+  if(allParams.size() != N + nHyper)
+    throw ndlexceptions::Error(
+        "whitened_joint_hmc: sampledParams size disagrees with N+nHyper.");
+
+  CMatrix eta(samples.getRows(), N);
+  CMatrix fMat(samples.getRows(), N);
+  CMatrix theta(samples.getRows(), nHyper == 0 ? 1 : nHyper);
+  if(nHyper == 0)
+    theta.zeros();
+  CMatrix row(1, samples.getCols());
+  CMatrix fCol(N, 1);
+  std::vector<std::string> namesEta, namesF, namesTheta, names;
+  namesEta.reserve(N);
+  namesF.reserve(N);
+  for(unsigned int j = 0; j < N; j++)
+  {
+    namesEta.push_back("eta[" + ndlstrutil::itoa((int)j) + "]");
+    namesF.push_back("f[" + ndlstrutil::itoa((int)j) + "]");
+  }
+  for(unsigned int j = 0; j < nHyper; j++)
+    namesTheta.push_back(allParams[N + j].name);
+  names.insert(names.end(), namesEta.begin(), namesEta.end());
+  names.insert(names.end(), namesF.begin(), namesF.end());
+  names.insert(names.end(), namesTheta.begin(), namesTheta.end());
+
+  for(unsigned int s = 0; s < samples.getRows(); s++)
+  {
+    for(unsigned int j = 0; j < samples.getCols(); j++)
+      row.setVal(samples.getVal(s, j), j);
+    target.setOptParams(row);
+    target.recoverF(fCol);
+    for(unsigned int j = 0; j < N; j++)
+    {
+      eta.setVal(samples.getVal(s, j), s, j);
+      fMat.setVal(fCol.getVal(j), s, j);
+    }
+    for(unsigned int j = 0; j < nHyper; j++)
+    {
+      double v = samples.getVal(s, N + j);
+      if(allParams[N + j].transform != 0)
+        v = allParams[N + j].transform->atox(v);
+      theta.setVal(allParams[N + j].reportValue(v), s, j);
+    }
+  }
+
+  py::dict out;
+  out["names"] = names;
+  out["names_eta"] = namesEta;
+  out["names_f"] = namesF;
+  out["names_theta"] = namesTheta;
+  out["eta"] = matrixToNumpy(eta);
+  out["f"] = matrixToNumpy(fMat);
+  if(nHyper == 0)
+    out["theta"] = py::none();
+  else
+    out["theta"] = matrixToNumpy(theta);
+  out["log_posterior"] = matrixToNumpy(logPost);
+  out["accept_rate"] = hmc.acceptRate();
+  out["step_size"] = hmc.getStepSize();
+  return out;
+}
+
 CInlaHyperparameters::Design parseInlaDesign(const std::string& name)
 {
   if(name == "auto" || name == "AUTO")
@@ -2166,6 +2265,28 @@ void defineSampling(py::class_<PyModel>& cls)
            "Returns names (f[0]..), samples (n x N) and log_likelihood (site log p(y|f)).\n"
            "Sparse approximations, SVGP and block likelihoods are refused. This is not\n"
            "joint MCMC over (f, theta).")
+      .def("whitened_joint_hmc",
+           [](PyModel& self, unsigned int num_samples, unsigned int burn_in,
+              double step_size, unsigned int num_leapfrog, unsigned long seed,
+              bool include_jacobian, bool allow_improper,
+              const std::vector<std::string>& fix) {
+             return whitenedJointSampleGp(self.gp(), num_samples, burn_in, step_size,
+                                          num_leapfrog, seed, include_jacobian,
+                                          allow_improper, fix);
+           },
+           py::arg("num_samples") = 1000,
+           py::arg("burn_in") = 200,
+           py::arg("step_size") = 0.1,
+           py::arg("num_leapfrog") = 10,
+           py::arg("seed") = 1,
+           py::arg("include_jacobian") = true,
+           py::arg("allow_improper") = false,
+           py::arg("fix") = std::vector<std::string>(),
+           "Whitened joint HMC over (eta, theta) for dense FTC models (CIP-0057).\n\n"
+           "Free state is prior-whitened latents eta then hyperparameters; recovers\n"
+           "f = mu + U^T eta. Returns eta, f, theta (natural units), log_posterior,\n"
+           "accept_rate and step_size. Sparse / SVGP / DeepGP / block likelihoods refused.\n"
+           "Not naive Gibbs (ESS then theta|f).")
       .def("inla",
            [](PyModel& self,
               py::array_t<double, py::array::c_style | py::array::forcecast> Xtest,

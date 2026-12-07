@@ -1,7 +1,7 @@
 ---
 id: "2026-12-07_cip0059-ep-cavity-poisson-studentt"
 title: "CIP-0059: EP cavity moments for Poisson and Student-t"
-status: "Proposed"
+status: "Completed"
 priority: "Medium"
 created: "2026-12-07"
 last_updated: "2026-12-07"
@@ -25,15 +25,23 @@ Implement and verify cavity-moment oracles, advertise `CapCavityMoments`, and en
 
 ## Acceptance Criteria
 
-- [ ] Moment oracles gated (FD / reference)
-- [ ] `setEpInference(true)` works on FTC for both families
-- [ ] Smoke latent predictive finite; probit EP regression green
+- [x] Moment oracles gated (FD / reference)
+- [x] `setEpInference(true)` works on FTC for both families
+- [x] Smoke latent predictive finite; probit EP regression green
 
 ## Related
 
 - CIP: 0059
 
 ## Progress Updates
+
+### 2026-12-07
+
+Completed with CIP-0059 Close.
+
+### 2026-12-07
+
+Accepted with CIP-0059 (Gauss–Hermite cavity density matching). Status → In Progress.
 
 ### 2026-12-07
 

@@ -329,11 +329,12 @@ int main()
 
     // --- Refusals ---
     {
-      CStudentTNoise st(&Y);
+      // CIP-0059: Student-t now has CapCavityMoments; skew_gaussian still does not.
+      CSkewGaussianNoise skew(&Y);
       CEpSites s;
       CMatrix m, v;
       bool threw = false;
-      try { ep.runBlock(vector<CMatrix>(1, K1), Y, st, s, m, v); }
+      try { ep.runBlock(vector<CMatrix>(1, K1), Y, skew, s, m, v); }
       catch(ndlexceptions::NotImplementedError&) { threw = true; }
       expect(threw, "likelihood without cavity moments is refused");
 

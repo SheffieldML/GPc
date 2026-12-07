@@ -211,7 +211,7 @@ int runApproxRow(const ApproxRow& row)
   }
   else
     cout << "SKIP EP for " << row.name
-         << " (no CapCavityMoments; CIP-0059 may unlock later)" << endl;
+         << " (no CapCavityMoments)" << endl;
 
   CMatrix samples, logLik;
   lap.ellipticalSlice(row.numSamples, row.burnIn, 1, 7, samples, logLik);

@@ -1217,6 +1217,10 @@ class CStudentTNoise : public CNoise {
   double getParam(unsigned int index) const;
   void getGradParams(CMatrix& g) const;
   void getGradInputs(double& gmu, double& gvs, unsigned int i, unsigned int j) const;
+  // CIP-0059: Gauss–Hermite cavity moments (CapCavityMoments).
+  void cavityMomentsElement(double y, double mu, double var, unsigned int j,
+                            double& gmu, double& gvs) const;
+  double logZElement(double y, double mu, double var, unsigned int j) const;
   void test(const CMatrix& muout, const CMatrix& varSigmaOut, const CMatrix& yTest) const;
   void out(CMatrix& yPred, const CMatrix& muTest, const CMatrix& varSigmaTest) const;
   void out(CMatrix& yPred, CMatrix& errorBarOut, const CMatrix& muTest, const CMatrix& varSigmaTest) const;
@@ -1265,6 +1269,10 @@ class CPoissonNoise : public CNoise {
   double getParam(unsigned int index) const;
   void getGradParams(CMatrix& g) const;
   void getGradInputs(double& gmu, double& gvs, unsigned int i, unsigned int j) const;
+  // CIP-0059: Gauss–Hermite cavity moments (CapCavityMoments).
+  void cavityMomentsElement(double y, double mu, double var, unsigned int j,
+                            double& gmu, double& gvs) const;
+  double logZElement(double y, double mu, double var, unsigned int j) const;
   void test(const CMatrix& muout, const CMatrix& varSigmaOut, const CMatrix& yTest) const;
   void out(CMatrix& yPred, const CMatrix& muTest, const CMatrix& varSigmaTest) const;
   void out(CMatrix& yPred, CMatrix& errorBarOut, const CMatrix& muTest, const CMatrix& varSigmaTest) const;

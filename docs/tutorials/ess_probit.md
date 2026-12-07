@@ -30,6 +30,6 @@ gp -s 1 ess -n 400 -b 100 train.csv gp_model gp_ess.csv
 
 The same call works with `inference="ep"`. Hyperparameters stay at whatever `optimize` (or `set_by_path`) left them: post-hoc ESS given an HMC draw of `theta` is still a conditional sample, not a joint one.
 
-`testEss` §7 is a table-driven harness ([CIP-0058](../../cip/cip0058.md)): probit (Laplace+EP) and Poisson / Student-t (Laplace; EP skipped until cavity moments land) at two lengthscales each. Tolerances are Monte Carlo error plus the approximation gap, not a bitwise match.
+`testEss` §7 is a table-driven harness ([CIP-0058](../../cip/cip0058.md)): probit, Poisson, and Student-t at two lengthscales each, with Laplace and EP columns ([CIP-0059](../../cip/cip0059.md) cavity moments). Tolerances are Monte Carlo error plus the approximation gap, not a bitwise match.
 
 See also [optimisers.md](../optimisers.md) (HMC over `theta` is the other sampler) and [hmc_sinc.md](./hmc_sinc.md).

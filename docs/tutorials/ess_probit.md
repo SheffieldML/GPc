@@ -1,9 +1,9 @@
 # Latent samples at fixed hyperparameters (probit)
 
 **GPy counterpart:** no built-in elliptical slice sampler. Stan samples a whitened joint `(eta, theta)` with NUTS; that answers a different question.  
-**GPc path:** dense FTC classification, then elliptical slice sampling of the training latents `f` at the current `theta` ([CIP-0053](../../cip/cip0053.md), [REQ-0020](../../requirements/req0020_posterior-samples-of-latent-functions.md))
+**GPc path:** dense FTC classification, then elliptical slice sampling of the training latents `f` at the current `theta` ([CIP-0053](../../cip/cip0053.md), [REQ-0020](../../requirements/req0020_posterior-samples-of-latent-functions.md)). CLI: `gp ess` on a learned dense FTC `.model` (same CSV layout as the Python helper).
 
-Laplace and EP approximate `p(f | y, theta)`. ESS draws from that same conditional. It does not move the hyperparameters, and it is not a joint posterior `p(f, theta | y)`. Joint whitened HMC or NUTS, and sparse / SVGP / DeepGP models, are outside this interface.
+Laplace and EP approximate `p(f | y, theta)`. ESS draws from that same conditional. It does not move the hyperparameters, and it is not a joint posterior `p(f, theta | y)`. Joint whitened HMC or NUTS ([CIP-0057](../../cip/cip0057.md)), and sparse / SVGP / DeepGP models, are outside this interface.
 
 ```python
 import numpy as np
@@ -18,6 +18,12 @@ ess = gpc.inference.elliptical_slice(m, num_samples=400, burn_in=100, seed=1)
 print(ess.samples.shape)          # (400, 12) training latents
 print(ess.log_likelihood.shape)   # site log p(y|f), not the marginal likelihood
 ess.to_csv("probit_latents.csv")
+```
+
+From a saved dense FTC model (Gaussian `gp learn` works for a smoke path; classification models come from the Python / C++ API):
+
+```bash
+gp -s 1 ess -n 400 -b 100 train.csv gp_model gp_ess.csv
 ```
 
 `f[i]` is the latent at training row `i`. The chain starts at the Laplace mode when Laplace inference is on, otherwise at the prior mean (zeros if there is no mean function). `burn_in` draws are discarded. `thin` keeps every thin-th state after that.

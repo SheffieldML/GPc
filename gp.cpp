@@ -47,6 +47,8 @@ int main(int argc, char* argv[])
 	  command.importJson();
 	else if(argument=="sample") // HMC samples of the hyperparameter posterior (CIP-003B).
 	  command.sample();
+	else if(argument=="ess") // ESS samples of training latents at fixed θ (CIP-0053).
+	  command.ess();
 	else if(argument=="inla") // INLA-style hyperparameter integration (CIP-0044).
 	  command.inla();
 	//else if(argument=="test") // test with a model.
@@ -998,6 +1000,108 @@ void CClgp::sample()
   exitNormal();
 }
 
+// CIP-0053: elliptical slice samples of training latents at fixed θ.
+void CClgp::ess()
+{
+  incrementArgument();
+  setMode("ess");
+  int numSamples=1000;
+  int burnIn=200;
+  int thin=1;
+  string modelFileName="gp_model";
+  string samplesFileName="gp_ess.csv";
+
+  while(isFlags()) {
+    if(isCurrentArgumentFlag()) {
+      if(isCurrentArg("-?", "--?") || isCurrentArg("-h", "--help")) {
+	helpInfo();
+	exitNormal();
+      }
+      else if(isCurrentArg("-n", "--num-samples")) {
+	incrementArgument();
+	numSamples=getIntFromCurrentArgument();
+      }
+      else if(isCurrentArg("-b", "--burn-in")) {
+	incrementArgument();
+	burnIn=getIntFromCurrentArgument();
+      }
+      else if(isCurrentArg("-t", "--thin")) {
+	incrementArgument();
+	thin=getIntFromCurrentArgument();
+      }
+      else {
+	unrecognisedFlag();
+      }
+      incrementArgument();
+    }
+    else {
+      setFlags(false);
+    }
+  }
+  if(getCurrentArgumentNo()>=argc)
+    exitError("There are not enough input parameters.");
+  if(numSamples<1 || burnIn<0 || thin<1)
+    exitError("ess: need num-samples>=1, burn-in>=0 and thin>=1.");
+
+  string trainDataFileName=getCurrentArgument();
+  if((getCurrentArgumentNo()+1)<argc)
+    modelFileName=argv[getCurrentArgumentNo()+1];
+  if((getCurrentArgumentNo()+2)<argc)
+    samplesFileName=argv[getCurrentArgumentNo()+2];
+
+  CMatrix X;
+  CMatrix y;
+  readData(X, y, trainDataFileName);
+  CGp* pmodel=readGpFromFile(modelFileName, getVerbosity());
+  pmodel->setTargetVals(y);
+  pmodel->updateM();
+  pmodel->pX = &X;
+  if(pmodel->getInputDim()!=X.getCols())
+    throw ndlexceptions::Error(trainDataFileName + ": input data is not of correct dimension");
+  if(pmodel->getNumData()!=X.getRows())
+    throw ndlexceptions::Error(trainDataFileName + ": number of data points does not match the model");
+
+  CMatrix samples, logLik;
+  pmodel->ellipticalSlice((unsigned int)numSamples, (unsigned int)burnIn,
+			  (unsigned int)thin, (unsigned long)getSeed(),
+			  samples, logLik);
+
+  const bool toStdout=(samplesFileName=="-");
+  ostream& info=toStdout ? cerr : cout;
+  if(getVerbosity()>0)
+    info << "ESS: " << numSamples << " samples after burn-in " << burnIn
+	 << ", thin " << thin << " (seed " << getSeed()
+	 << "); site log-likelihood column is log p(y|f), not the marginal."
+	 << endl;
+
+  ostream* pout = &cout;
+  ofstream out;
+  if(!toStdout)
+  {
+    out.open(samplesFileName.c_str());
+    if(!out)
+      throw ndlexceptions::FileWriteError(samplesFileName);
+    pout = &out;
+  }
+  // Same layout as gpc.inference.elliptical_slice.to_csv.
+  *pout << "iteration,log_likelihood";
+  for(unsigned int j=0; j<samples.getCols(); j++)
+    *pout << ",f[" << j << "]";
+  *pout << endl;
+  pout->setf(ios::scientific);
+  pout->precision(17);
+  for(unsigned int s=0; s<samples.getRows(); s++)
+  {
+    *pout << s << "," << logLik.getVal(s);
+    for(unsigned int j=0; j<samples.getCols(); j++)
+      *pout << "," << samples.getVal(s, j);
+    *pout << endl;
+  }
+  if(!toStdout && getVerbosity()>0)
+    info << "Latent samples written to " << samplesFileName << endl;
+  exitNormal();
+}
+
 // CIP-0044: INLA-style hyperparameter integration for a Laplace CGp.
 void CClgp::inla()
 {
@@ -1550,6 +1654,7 @@ void CClgp::helpInfo()
     cout << "Commands:" << endl;
     helpArgument("learn", "For learning the GP model.");
     helpArgument("sample", "For drawing HMC samples of the hyperparameter posterior of a learned GP (exact or sparse with inducing points held fixed; CIP-003B).");
+    helpArgument("ess", "For drawing elliptical slice samples of the training latents of a dense FTC GP at fixed hyperparameters (CIP-0053).");
     helpArgument("inla", "For INLA-style integration over hyperparameters of a Laplace GP and writing latent predictive moments (CIP-0044).");
     helpArgument("display", "For displaying the parameters of a learned GP model.");
     helpArgument("gnuplot", "For plotting the results in gnuplot.");
@@ -1622,6 +1727,20 @@ void CClgp::helpInfo()
     helpArgument("-J, --no-jacobian", "Omit the log-Jacobian of the constraining transforms (GPy-style: samples the transformed-space density). Default includes it, so priors mean what they say on the constrained value.");
     helpArgument("-I, --allow-improper", "Run even if some parameter has neither a prior nor a bounded transform.");
     helpArgument("-U, --unconstrained", "Write the optimiser's unconstrained values rather than constrained ones.");
+  }
+  else if(command=="ess") {
+    helpHeader();
+    helpUsage("gp [options] ess example_file [model_file] [samples_file]");
+    helpDescriptor("Elliptical slice sampling of the training latents f at the model's current hyperparameters (CIP-0053). The target is p(f | y, theta) for a dense FTC GP; theta stays fixed. Sparse / SVGP / DeepGP models are refused. CSV columns match gpc.inference.elliptical_slice: iteration, log_likelihood (site log p(y|f)), then f[0]..f[N-1].");
+    cout << "Arguments:" << endl;
+    helpArgument("example_file", "Training data (dense CSV/TSV or SVM-light), as for learn. Must match the model's training design.");
+    helpArgument("model_file", "Learned dense FTC model. Default gp_model.");
+    helpArgument("samples_file", "Output CSV, or - for standard output. Default gp_ess.csv.");
+    cout << "Command Options:" << endl;
+    helpArgument("-?, -h, --help", "This help.");
+    helpArgument("-n, --num-samples int", "Number of retained samples after burn-in and thinning. Default 1000.");
+    helpArgument("-b, --burn-in int", "Transitions discarded before retention. Default 200.");
+    helpArgument("-t, --thin int", "Keep every thin-th state after burn-in. Default 1.");
   }
   else if(command=="inla") {
     helpHeader();

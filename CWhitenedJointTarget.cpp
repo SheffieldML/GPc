@@ -74,15 +74,17 @@ void CWhitenedJointTarget::requireSupported() const
     throw ndlexceptions::Error(
         "CWhitenedJointTarget: dense FTC required (got "
         + gp.getApproximationStr() + ").");
-  if(gp.getOutputDim() != 1)
-    throw ndlexceptions::Error(
-        "CWhitenedJointTarget: first delivery is single-output.");
   if(gp.getNoise() == 0)
     throw ndlexceptions::Error("CWhitenedJointTarget: missing noise model.");
+  // Prefer the block-likelihood message over single-output when both apply
+  // (softmax / robust-max expose D = numClasses).
   if(gp.getNoise()->blockSize() != 1)
     throw ndlexceptions::Error(
         "CWhitenedJointTarget: block likelihood type '"
         + gp.getNoise()->getType() + "' is not supported.");
+  if(gp.getOutputDim() != 1)
+    throw ndlexceptions::Error(
+        "CWhitenedJointTarget: first delivery is single-output.");
   if(gp.isOptimiseX())
     throw ndlexceptions::Error(
         "CWhitenedJointTarget: optimising X is out of scope.");

@@ -1,11 +1,13 @@
 /* CIP-0057: whitened joint HMC target verification.
    1. Finite-difference grads for η and θ on a tiny probit design.
-   2. Sparse / block refusals.
+   2. Sparse / block / EP / scale / optimise-X / free-mean refusals.
    3. Seed reproducibility of a short CHmc chain.
    4. Rejection restores parameters.
-   5. Conditional @ held θ: whitened HMC vs analytic Gaussian and vs ESS (probit). */
+   5. Conditional @ held θ: whitened HMC vs analytic Gaussian and vs ESS (probit).
+   6. Free likelihood.variance FD, recoverFFromParams shapes, mean, non-finite. */
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -16,6 +18,7 @@
 #include "CGp.h"
 #include "CKern.h"
 #include "CNoise.h"
+#include "CMean.h"
 #include "CDist.h"
 #include "CMatrix.h"
 #include "ndlutil.h"
@@ -155,8 +158,23 @@ int main()
     }
   }
 
-  // 2. Refuse sparse DTC.
+  // 2. Refuse sparse / block / multi-output / EP / optimise-X / scale / free mean.
   {
+    auto expectRefuse = [&](const string& label, CGp& model, const string& needle) {
+      bool threw = false;
+      string msg;
+      try { CWhitenedJointTarget t(model); }
+      catch(const ndlexceptions::Error& e) { threw = true; msg = e.getMessage(); }
+      if(!threw || msg.find(needle) == string::npos)
+      {
+        cout << "FAIL expected " << label << " refusal containing '" << needle
+             << "', got '" << msg << "'" << endl;
+        fail++;
+      }
+      else
+        cout << "PASS refuse " << label << endl;
+    };
+
     CMatrix X(3, 1), Y(3, 1);
     for(unsigned int i = 0; i < 3; i++)
     {
@@ -170,17 +188,53 @@ int main()
     CMatrix Xu(2, 1);
     Xu.setVal(0.0, 0); Xu.setVal(0.6, 1);
     sparse.setInducingVals(Xu);
-    bool threw = false;
-    string msg;
-    try { CWhitenedJointTarget t(sparse); }
-    catch(const ndlexceptions::Error& e) { threw = true; msg = e.getMessage(); }
-    if(!threw || msg.find("FTC") == string::npos)
+    expectRefuse("sparse DTC", sparse, "FTC");
+
+    CMatrix Yoh(3, 2);
+    Yoh.zeros();
+    Yoh.setVal(1.0, 0, 0); Yoh.setVal(1.0, 1, 1); Yoh.setVal(1.0, 2, 0);
+    CSoftmaxNoise sm(&Yoh, 2, 64, 3);
+    CRbfKern kernSm(X);
+    CGp blockGp(&kernSm, &sm, &X, CGp::FTC, 0, 0);
+    expectRefuse("block softmax", blockGp, "block");
+
+    CMatrix Y2(3, 2);
+    for(unsigned int i = 0; i < 3; i++)
     {
-      cout << "FAIL expected sparse FTC refusal, got '" << msg << "'" << endl;
-      fail++;
+      Y2.setVal(0.1 * i, i, 0);
+      Y2.setVal(-0.2 * i, i, 1);
     }
-    else
-      cout << "PASS refuse sparse DTC" << endl;
+    CGaussianNoise noise2(&Y2);
+    noise2.setVariance(0.2);
+    CRbfKern kern2(X);
+    CGp multi(&kern2, &noise2, &X, CGp::FTC, 0, 0);
+    expectRefuse("multi-output", multi, "single-output");
+
+    CGp epGp(&kern, &noise, &X, CGp::FTC, 0, 0);
+    epGp.setEpInference(true);
+    expectRefuse("EP", epGp, "EP");
+
+    CMatrix Yg(3, 1);
+    for(unsigned int i = 0; i < 3; i++)
+      Yg.setVal(0.2 * i - 0.1, i);
+    CGaussianNoise gn(&Yg);
+    gn.setVariance(0.3);
+    CRbfKern kernG(X);
+    CGp ox(&kernG, &gn, &X, CGp::FTC, 0, 0);
+    ox.fixLikelihoodVariance(true);
+    ox.setOptimiseX(true);
+    expectRefuse("optimise-X", ox, "optimising X");
+
+    CGp scaleGp(&kernG, &gn, &X, CGp::FTC, 0, 0);
+    scaleGp.fixLikelihoodVariance(true);
+    scaleGp.setOutputScaleLearnt(true);
+    expectRefuse("learnt scales", scaleGp, "output scales");
+
+    CGp meanGp(&kernG, &gn, &X, CGp::FTC, 0, 0);
+    meanGp.fixLikelihoodVariance(true);
+    CConstantMean cmean(1, 1, 0.1);
+    meanGp.setMean(cmean);
+    expectRefuse("free mean", meanGp, "sampledParams");
   }
 
   // 3. Seed reproducibility of a short HMC chain (separate kern/noise so the
@@ -445,6 +499,216 @@ int main()
       fail += checkMoment("ESS vs whitened var dim " + ndlstrutil::itoa(d),
                           vHmc, vEss, seVar);
     }
+  }
+
+  // 6a. Gaussian with free likelihood.variance: FD on full joint (η, kern, σ²).
+  {
+    const unsigned int N = 2;
+    CMatrix X(N, 1), Y(N, 1);
+    X.setVal(-0.3, 0); X.setVal(0.5, 1);
+    Y.setVal(0.4, 0); Y.setVal(-0.7, 1);
+    CRbfKern kern(X);
+    kern.setVariance(1.0);
+    kern.setInverseWidth(0.9);
+    for(unsigned int j = 0; j < kern.getNumParams(); j++)
+    {
+      CGammaDist* kp = new CGammaDist();
+      kp->setParam(2.0, 0);
+      kp->setParam(1.5, 1);
+      kern.addPrior(kp, j);
+    }
+    CGaussianNoise noise(&Y);
+    noise.setVariance(0.35);
+    noise.setBiasVal(0.05, 0);
+    CGammaDist* vp = new CGammaDist();
+    vp->setParam(2.0, 0);
+    vp->setParam(2.0, 1);
+    noise.addPrior(vp, noise.getNumParams() - 1);
+    CGp gp(&kern, &noise, &X, CGp::FTC, 0, 0);
+    // Signal-only RBF; observation noise on likelihood.variance (CIP-0027).
+    CIdentityMean id(1);
+    gp.setMean(id);
+
+    CWhitenedJointTarget target(gp);
+    if(target.hyperDim() < 3)
+    {
+      cout << "FAIL expected free kern+variance hyperDim>=3, got "
+           << target.hyperDim() << endl;
+      fail++;
+    }
+    else
+    {
+      CMatrix p(1, target.getOptNumParams());
+      target.getOptParams(p);
+      for(unsigned int i = 0; i < N; i++)
+        p.setVal(p.getVal(i) + 0.12 * (i == 0 ? 1.0 : -0.8), i);
+      // Nudge unconstrained hypers slightly so FD is non-trivial.
+      for(unsigned int j = N; j < p.getCols(); j++)
+        p.setVal(p.getVal(j) + 0.05 * (j % 2 == 0 ? 1.0 : -1.0), j);
+      target.setOptParams(p);
+
+      CMatrix g(1, target.getOptNumParams());
+      const double E = target.computeObjectiveGradParams(g);
+      if(!isfinite(E))
+      {
+        cout << "FAIL free-variance objective not finite" << endl;
+        fail++;
+      }
+      else
+      {
+        const double h = 1e-5;
+        for(unsigned int j = 0; j < target.getOptNumParams(); j++)
+        {
+          CMatrix pp(p), pm(p);
+          pp.setVal(p.getVal(j) + h, j);
+          pm.setVal(p.getVal(j) - h, j);
+          target.setOptParams(pp);
+          const double Ep = target.computeObjectiveVal();
+          target.setOptParams(pm);
+          const double Em = target.computeObjectiveVal();
+          target.setOptParams(p);
+          const double fd = 0.5 * (Ep - Em) / h;
+          const double tol = 5e-4 * (1.0 + fabs(g.getVal(j)));
+          fail += checkClose("FD free-σ² grad idx " + ndlstrutil::itoa((int)j),
+                             g.getVal(j), fd, tol);
+        }
+      }
+    }
+  }
+
+  // 6b. recoverFFromParams: full joint row, η-only, Nx1, and bad shape.
+  {
+    const unsigned int N = 2;
+    CMatrix X(N, 1), Y(N, 1);
+    X.setVal(0.0, 0); X.setVal(1.0, 1);
+    Y.setVal(1.0, 0); Y.setVal(0.0, 1);
+    CRbfKern kern(X);
+    for(unsigned int j = 0; j < kern.getNumParams(); j++)
+    {
+      CGammaDist* kp = new CGammaDist();
+      kp->setParam(1.5, 0);
+      kp->setParam(1.0, 1);
+      kern.addPrior(kp, j);
+    }
+    CProbitNoise noise(&Y);
+    noise.setGpyMode(true);
+    CGp gp(&kern, &noise, &X, CGp::FTC, 0, 0);
+    CWhitenedJointTarget target(gp);
+
+    CMatrix p(1, target.getOptNumParams());
+    target.getOptParams(p);
+    for(unsigned int i = 0; i < N; i++)
+      p.setVal(0.25 * (i == 0 ? 1.0 : -1.0), i);
+    target.setOptParams(p);
+
+    CMatrix fFull(N, 1), fEta(N, 1), fCol(N, 1), fFrozen(N, 1);
+    target.recoverFFromParams(p, fFull);
+
+    CMatrix etaRow(1, N);
+    for(unsigned int i = 0; i < N; i++)
+      etaRow.setVal(p.getVal(i), i);
+    target.recoverFFromParams(etaRow, fEta);
+    fail += checkClose("recoverF 1xP vs 1xN", fFull.getVal(0), fEta.getVal(0), 1e-12);
+    fail += checkClose("recoverF 1xP vs 1xN dim1", fFull.getVal(1), fEta.getVal(1), 1e-12);
+
+    CMatrix etaCol(N, 1);
+    for(unsigned int i = 0; i < N; i++)
+      etaCol.setVal(p.getVal(i), i);
+    target.recoverFFromParams(etaCol, fCol);
+    fail += checkClose("recoverF Nx1", fFull.getVal(0), fCol.getVal(0), 1e-12);
+
+    target.setFreezeHyper(true);
+    CMatrix etaOnly(1, N);
+    for(unsigned int i = 0; i < N; i++)
+      etaOnly.setVal(p.getVal(i) + 0.05, i);
+    target.recoverFFromParams(etaOnly, fFrozen);
+    CMatrix fDirect(N, 1);
+    target.recoverF(fDirect);
+    fail += checkClose("recoverF frozen η", fFrozen.getVal(0), fDirect.getVal(0), 1e-12);
+
+    bool threw = false;
+    try
+    {
+      CMatrix bad(2, 2);
+      bad.zeros();
+      target.recoverFFromParams(bad, fFull);
+    }
+    catch(const ndlexceptions::Error& e)
+    {
+      threw = (e.getMessage().find("recoverFFromParams") != string::npos);
+    }
+    if(!threw)
+    {
+      cout << "FAIL expected recoverFFromParams shape refusal" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS recoverFFromParams shape refusal" << endl;
+  }
+
+  // 6c. Non-finite site likelihood → infinite energy (covers defensive branches).
+  {
+    const unsigned int N = 2;
+    CMatrix X(N, 1), Y(N, 1);
+    X.setVal(0.0, 0); X.setVal(1.0, 1);
+    Y.setVal(0.5, 0); Y.setVal(-0.5, 1);
+    CRbfKern kern(X);
+    CGaussianNoise noise(&Y);
+    noise.setVariance(0.2);
+    CGp gp(&kern, &noise, &X, CGp::FTC, 0, 0);
+    gp.fixLikelihoodVariance(true);
+    for(unsigned int j = 0; j < kern.getNumParams(); j++)
+      gp.fixKernParam(j);
+    CWhitenedJointTarget target(gp);
+    target.setFreezeHyper(true);
+    CMatrix p(1, N);
+    p.setVal(std::numeric_limits<double>::quiet_NaN(), 0);
+    p.setVal(0.0, 1);
+    target.setOptParams(p);
+    const double Ev = target.computeObjectiveVal();
+    CMatrix g(1, N);
+    const double Eg = target.computeObjectiveGradParams(g);
+    if(!std::isinf(Ev) || !std::isinf(Eg))
+    {
+      cout << "FAIL expected +inf energy on NaN η, got Ev=" << Ev
+           << " Eg=" << Eg << endl;
+      fail++;
+    }
+    else
+      cout << "PASS non-finite site → infinite energy" << endl;
+  }
+
+  // 6d. Fixed kernel param skipped in hyper packing (continue branch).
+  {
+    const unsigned int N = 2;
+    CMatrix X(N, 1), Y(N, 1);
+    X.setVal(-0.2, 0); X.setVal(0.4, 1);
+    Y.setVal(0.3, 0); Y.setVal(-0.6, 1);
+    CRbfKern kern(X);
+    kern.setVariance(1.0);
+    kern.setInverseWidth(1.1);
+    CGammaDist* kp = new CGammaDist();
+    kp->setParam(2.0, 0);
+    kp->setParam(1.5, 1);
+    kern.addPrior(kp, 1); // prior only on free lengthscale
+    CGaussianNoise noise(&Y);
+    noise.setVariance(0.25);
+    CGp gp(&kern, &noise, &X, CGp::FTC, 0, 0);
+    gp.fixKernParam(0); // fix variance → packing skips it
+    gp.fixLikelihoodVariance(true);
+    CWhitenedJointTarget target(gp);
+    CMatrix p(1, target.getOptNumParams());
+    target.getOptParams(p);
+    CMatrix g(1, target.getOptNumParams());
+    const double E = target.computeObjectiveGradParams(g);
+    if(!isfinite(E) || target.hyperDim() != 1)
+    {
+      cout << "FAIL fixed-kern packing: E=" << E
+           << " hyperDim=" << target.hyperDim() << endl;
+      fail++;
+    }
+    else
+      cout << "PASS fixed kern param skipped in hyper packing" << endl;
   }
 
   if(fail == 0)

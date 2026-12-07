@@ -144,7 +144,7 @@ Specifically, this CIP implements:
 
 - [x] Phase A: cibuildwheel Linux + macOS soft gate + import smoke + artifacts (`.github/workflows/wheels.yml`; `continue-on-error: true` until green). macOS skips delocate until Phase B (Homebrew bottles are minOS 26 on `macos-latest`).
 - [x] Phase B: auditwheel/delocate self-contained OpenBLAS + gfortran; pytest + `check_native_deps.py` on repaired wheel; macOS deployment target aligned to brew bottle minOS (`macos-15`)
-- [x] Phase C: distribution name **`GPyc`** on TestPyPI/PyPI (`import gpc`); `publish-wheels.yml` (artifacts / TestPyPI / PyPI OIDC); `smoke_installed_gpc.py`; user vs contributor docs. TestPyPI live through **`0.1.0a13`** lineage; **PyPI production sign-off** remains a maintainer checklist item (not a code close blocker).
+- [x] Phase C: distribution name **`GPyc`** on TestPyPI/PyPI (`import gpc`); `publish-wheels.yml` (artifacts / TestPyPI / PyPI OIDC); `smoke_installed_gpc.py`; user vs contributor docs. TestPyPI/PyPI live through **`0.1.0a14`** lineage; **final `0.1.0` sign-off** remains a maintainer checklist item (not a code close blocker). Gap list: [docs/python-facade.md](../docs/python-facade.md#gaps-vs-gpy-010a14).
 - [~] Phase D: Windows wheels — **deferred** to [CIP-0055](./cip0055.md) (CIP-002B Closed; Unix close does not wait on Windows)
 
 ### 2026-12-07 (trim close)

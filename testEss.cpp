@@ -2,11 +2,13 @@
    1. Analytic Gaussian posterior moments (Monte Carlo vs ESS).
    2. 1-D Bernoulli–probit grid vs ESS histogram.
    3. Seed reproducibility.
-   4. Shape / unsupported-noise invariants. */
+   4. Shape / unsupported-noise invariants.
+   CIP-0058: §7 is a table-driven ESS vs Laplace/EP harness (REQ-0022). */
 #include <cmath>
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <string>
 #include <vector>
 #include <algorithm>
 #include "CEss.h"
@@ -72,6 +74,219 @@ void chol2(CMatrix& U, double a, double b, double c)
   U.setVal(u00, 0, 0);
   U.setVal(u01, 0, 1);
   U.setVal(u11, 1, 1);
+}
+
+// CIP-0058: table-driven ESS vs Laplace (/ EP) harness.
+enum ApproxLik { ApproxProbit, ApproxPoisson, ApproxStudentT };
+
+struct ApproxRow
+{
+  const char* name;
+  ApproxLik lik;
+  double kernVar;
+  double inverseWidth;
+  unsigned int n;
+  unsigned int burnIn;
+  unsigned int numSamples;
+  double meanBand;
+  double meanBug;
+  double varBand;
+  double varBug;
+  double predBand;
+  double predBug;
+};
+
+void fillDesign(ApproxLik lik, unsigned int n, CMatrix& X, CMatrix& Y)
+{
+  X.resize(n, 1);
+  Y.resize(n, 1);
+  for(unsigned int i = 0; i < n; i++)
+  {
+    X.setVal(0.15 * i, i);
+    switch(lik)
+    {
+    case ApproxProbit:
+      Y.setVal(i < n / 2 ? 0.0 : 1.0, i);
+      break;
+    case ApproxPoisson:
+      // Small non-negative counts with a mild trend.
+      Y.setVal((double)((i + 1) % 4), i);
+      break;
+    case ApproxStudentT:
+      Y.setVal(0.4 * sin(0.7 * i) - 0.2 * (i % 3), i);
+      break;
+    }
+  }
+}
+
+unique_ptr<CNoise> makeApproxNoise(ApproxLik lik, CMatrix* Y)
+{
+  switch(lik)
+  {
+  case ApproxProbit:
+  {
+    unique_ptr<CProbitNoise> n(new CProbitNoise(Y));
+    n->setGpyMode(true);
+    return unique_ptr<CNoise>(n.release());
+  }
+  case ApproxPoisson:
+    return unique_ptr<CNoise>(new CPoissonNoise(Y));
+  case ApproxStudentT:
+  {
+    unique_ptr<CStudentTNoise> n(new CStudentTNoise(Y));
+    n->setVariance(0.4);
+    n->setDegFree(5.0);
+    return unique_ptr<CNoise>(n.release());
+  }
+  }
+  return unique_ptr<CNoise>();
+}
+
+double approxPredictiveFromMoments(ApproxLik lik, double mu, double var,
+                                   const CNoise& noise)
+{
+  switch(lik)
+  {
+  case ApproxProbit:
+    return ndlutil::cumGaussian(mu / sqrt(1.0 + var));
+  case ApproxPoisson:
+    return exp(mu + 0.5 * var);
+  case ApproxStudentT:
+  {
+    const CStudentTNoise& st = dynamic_cast<const CStudentTNoise&>(noise);
+    const double noiseVar = (st.getDegFree() > 2.0)
+      ? st.getVariance() * st.getDegFree() / (st.getDegFree() - 2.0)
+      : st.getVariance();
+    return sqrt(var + noiseVar);
+  }
+  }
+  return 0.0;
+}
+
+int judgeApprox(const string& what, double dev, double band, double bug)
+{
+  if(dev > bug)
+  {
+    cout << "FAIL " << what << " sampler: mean abs deviation " << dev
+         << " is past the approximation-gap ceiling " << bug << endl;
+    return 1;
+  }
+  if(dev > band)
+  {
+    cout << "FAIL " << what << " approximation gap " << dev
+         << " exceeds documented band " << band
+         << " (Monte Carlo plus Laplace/EP discrepancy, not MATCHTOL)" << endl;
+    return 1;
+  }
+  cout << "PASS " << what << " within MC+approximation band: " << dev
+       << " (band " << band << ", sampler-bug ceiling " << bug << ")" << endl;
+  return 0;
+}
+
+int runApproxRow(const ApproxRow& row)
+{
+  int fail = 0;
+  CMatrix X, Y;
+  fillDesign(row.lik, row.n, X, Y);
+  CRbfKern kernLap(X);
+  kernLap.setVariance(row.kernVar);
+  kernLap.setInverseWidth(row.inverseWidth);
+  unique_ptr<CNoise> noiseLap = makeApproxNoise(row.lik, &Y);
+  CGp lap(&kernLap, noiseLap.get(), &X, CGp::FTC, 0, 0);
+  lap.setLaplaceInference(true);
+  CMatrix muL, varL;
+  lap.laplaceLatentMeanVar(muL, varL, X);
+
+  const bool wantEp = (noiseLap->capabilities() & CNoise::CapCavityMoments) != 0;
+  CMatrix muE, varE;
+  if(wantEp)
+  {
+    CRbfKern kernEp(X);
+    kernEp.setVariance(row.kernVar);
+    kernEp.setInverseWidth(row.inverseWidth);
+    unique_ptr<CNoise> noiseEp = makeApproxNoise(row.lik, &Y);
+    CGp epModel(&kernEp, noiseEp.get(), &X, CGp::FTC, 0, 0);
+    epModel.setEpInference(true);
+    epModel.epLatentMeanVar(muE, varE, X);
+  }
+  else
+    cout << "SKIP EP for " << row.name
+         << " (no CapCavityMoments; CIP-0059 may unlock later)" << endl;
+
+  CMatrix samples, logLik;
+  lap.ellipticalSlice(row.numSamples, row.burnIn, 1, 7, samples, logLik);
+
+  vector<double> essMean(row.n, 0.0), essVar(row.n, 0.0), essPred(row.n, 0.0);
+  const double ns = (double)samples.getRows();
+  for(unsigned int s = 0; s < samples.getRows(); s++)
+    for(unsigned int i = 0; i < row.n; i++)
+    {
+      const double f = samples.getVal(s, i);
+      essMean[i] += f;
+      if(row.lik == ApproxProbit)
+        essPred[i] += ndlutil::cumGaussian(f);
+      else if(row.lik == ApproxPoisson)
+        essPred[i] += exp(f);
+    }
+  for(unsigned int i = 0; i < row.n; i++)
+  {
+    essMean[i] /= ns;
+    double m2 = 0.0;
+    for(unsigned int s = 0; s < samples.getRows(); s++)
+    {
+      const double f = samples.getVal(s, i);
+      const double d = f - essMean[i];
+      m2 += d * d;
+    }
+    essVar[i] = m2 / ns;
+    if(row.lik == ApproxStudentT)
+      essPred[i] = approxPredictiveFromMoments(ApproxStudentT, essMean[i],
+                                               essVar[i], *noiseLap);
+    else
+      essPred[i] /= ns;
+  }
+
+  double devMeanL = 0.0, devVarL = 0.0, devPredL = 0.0;
+  double devMeanE = 0.0, devVarE = 0.0, devPredE = 0.0;
+  for(unsigned int i = 0; i < row.n; i++)
+  {
+    const double vL = varL.getVal(i);
+    const double mL = muL.getVal(i);
+    devMeanL += fabs(essMean[i] - mL);
+    devVarL += fabs(essVar[i] - vL);
+    const double pL = approxPredictiveFromMoments(row.lik, mL, vL, *noiseLap);
+    devPredL += fabs(essPred[i] - pL);
+    if(wantEp)
+    {
+      const double vE = varE.getVal(i);
+      const double mE = muE.getVal(i);
+      devMeanE += fabs(essMean[i] - mE);
+      devVarE += fabs(essVar[i] - vE);
+      const double pE = approxPredictiveFromMoments(row.lik, mE, vE, *noiseLap);
+      devPredE += fabs(essPred[i] - pE);
+    }
+  }
+  const double invN = 1.0 / (double)row.n;
+  devMeanL *= invN; devVarL *= invN; devPredL *= invN;
+  devMeanE *= invN; devVarE *= invN; devPredE *= invN;
+
+  const string tag = string(row.name);
+  fail += judgeApprox(tag + " Laplace latent mean",
+                      devMeanL, row.meanBand, row.meanBug);
+  fail += judgeApprox(tag + " Laplace latent var",
+                      devVarL, row.varBand, row.varBug);
+  fail += judgeApprox(tag + " Laplace predictive",
+                      devPredL, row.predBand, row.predBug);
+  if(wantEp)
+  {
+    fail += judgeApprox(tag + " EP latent mean",
+                        devMeanE, row.meanBand, row.meanBug);
+    fail += judgeApprox(tag + " EP latent var",
+                        devVarE, row.varBand, row.varBug);
+    fail += judgeApprox(tag + " EP predictive",
+                        devPredE, row.predBand, row.predBug);
+  }
+  return fail;
 }
 
 } // namespace
@@ -493,90 +708,31 @@ int main()
       cout << "PASS f0 is the Laplace mode" << endl;
   }
 
-  // 7. Fixed-θ Laplace / EP comparison.
-  // Bands are Monte Carlo error plus the Laplace/EP discrepancy on this design,
-  // not ndlutil::MATCHTOL. A deviation past the ceiling is reported as a sampler
-  // failure; a deviation past the band but under the ceiling is an approximation gap.
+  // 7. CIP-0058: parameterised ESS vs Laplace/EP harness (REQ-0022).
+  // Bands are Monte Carlo error plus the approximation discrepancy on each
+  // design — not MATCHTOL. Past the band fails as an approximation gap; past
+  // the ceiling fails as a sampler bug. EP runs only with CapCavityMoments.
+  // Extend the table to add CapPointDerivs families or extra θ settings.
   {
-    const unsigned int n = 10;
-    CMatrix X(n, 1), Y(n, 1);
-    for(unsigned int i = 0; i < n; i++)
-    {
-      X.setVal(0.15 * i, i);
-      Y.setVal(i < n / 2 ? 0.0 : 1.0, i);
-    }
-    CRbfKern kernL(X), kernE(X);
-    kernL.setVariance(1.0);
-    kernL.setInverseWidth(2.0);
-    kernE.setVariance(1.0);
-    kernE.setInverseWidth(2.0);
-    CProbitNoise noiseL(&Y), noiseE(&Y);
-    CGp lap(&kernL, &noiseL, &X, CGp::FTC, 0, 0);
-    CGp epModel(&kernE, &noiseE, &X, CGp::FTC, 0, 0);
-    lap.setLaplaceInference(true);
-    epModel.setEpInference(true);
-    CMatrix muL, varL, muE, varE;
-    lap.laplaceLatentMeanVar(muL, varL, X);
-    epModel.epLatentMeanVar(muE, varE, X);
-
-    CMatrix samples, logLik;
-    lap.ellipticalSlice(2000, 400, 1, 5, samples, logLik);
-    vector<double> essMean(n, 0.0), essProb(n, 0.0);
-    const double ns = (double)samples.getRows();
-    for(unsigned int s = 0; s < samples.getRows(); s++)
-      for(unsigned int i = 0; i < n; i++)
-      {
-        const double f = samples.getVal(s, i);
-        essMean[i] += f;
-        essProb[i] += ndlutil::cumGaussian(f);
-      }
-    for(unsigned int i = 0; i < n; i++)
-    {
-      essMean[i] /= ns;
-      essProb[i] /= ns;
-    }
-    double devL = 0.0, devE = 0.0, devPL = 0.0, devPE = 0.0;
-    for(unsigned int i = 0; i < n; i++)
-    {
-      devL += fabs(essMean[i] - muL.getVal(i));
-      devE += fabs(essMean[i] - muE.getVal(i));
-      const double sL = sqrt(1.0 + varL.getVal(i));
-      const double sE = sqrt(1.0 + varE.getVal(i));
-      const double pL = ndlutil::cumGaussian(muL.getVal(i) / sL);
-      const double pE = ndlutil::cumGaussian(muE.getVal(i) / sE);
-      devPL += fabs(essProb[i] - pL);
-      devPE += fabs(essProb[i] - pE);
-    }
-    devL /= n;
-    devE /= n;
-    devPL /= n;
-    devPE /= n;
-    const double latentBand = 0.45;
-    const double latentBug = 1.25;
-    const double probBand = 0.12;
-    const double probBug = 0.40;
-    auto judge = [&](const string& what, double dev, double band, double bug) {
-      if(dev > bug)
-      {
-        cout << "FAIL " << what << " sampler: mean abs deviation " << dev
-             << " is past the approximation-gap ceiling " << bug << endl;
-        return 1;
-      }
-      if(dev > band)
-      {
-        cout << "FAIL " << what << " approximation gap " << dev
-             << " exceeds documented band " << band
-             << " (Monte Carlo plus Laplace/EP discrepancy, not MATCHTOL)" << endl;
-        return 1;
-      }
-      cout << "PASS " << what << " within MC+approximation band: " << dev
-           << " (band " << band << ", sampler-bug ceiling " << bug << ")" << endl;
-      return 0;
+    const ApproxRow rows[] = {
+      // name, lik, kernVar, iw, n, burn, samples, meanBand/Bug, varBand/Bug, predBand/Bug
+      {"probit iw=2.0", ApproxProbit, 1.0, 2.0, 10, 300, 1500,
+       0.45, 1.25, 0.55, 1.50, 0.12, 0.40},
+      {"probit iw=0.5", ApproxProbit, 1.0, 0.5, 10, 300, 1500,
+       0.50, 1.35, 0.60, 1.60, 0.14, 0.45},
+      {"poisson iw=1.5", ApproxPoisson, 1.0, 1.5, 8, 250, 1200,
+       0.55, 1.50, 0.70, 2.00, 0.80, 2.50},
+      {"poisson iw=0.6", ApproxPoisson, 1.0, 0.6, 8, 250, 1200,
+       0.60, 1.60, 0.80, 2.20, 0.90, 2.80},
+      {"student-t iw=1.5", ApproxStudentT, 1.0, 1.5, 8, 250, 1200,
+       0.55, 1.50, 0.70, 2.00, 0.45, 1.40},
+      {"student-t iw=0.6", ApproxStudentT, 1.0, 0.6, 8, 250, 1200,
+       0.60, 1.60, 0.80, 2.20, 0.50, 1.50},
     };
-    fail += judge("Laplace latent mean", devL, latentBand, latentBug);
-    fail += judge("EP latent mean", devE, latentBand, latentBug);
-    fail += judge("Laplace predictive probability", devPL, probBand, probBug);
-    fail += judge("EP predictive probability", devPE, probBand, probBug);
+    const unsigned int nRows = sizeof(rows) / sizeof(rows[0]);
+    cout << "CIP-0058 approx harness: " << nRows << " rows" << endl;
+    for(unsigned int r = 0; r < nRows; r++)
+      fail += runApproxRow(rows[r]);
   }
 
   // 8. Patch-coverage arms: thin>1, argument refuses, step without setState,

@@ -1,7 +1,7 @@
 ---
 id: "0022"
 title: "Users can verify Laplace and EP latent approximations against ESS across supported likelihoods"
-status: "Proposed"
+status: "Validated"
 priority: "Medium"
 created: "2026-12-07"
 last_updated: "2026-12-07"
@@ -24,12 +24,12 @@ The comparison reports gaps in latent means, latent variances (or diagonal predi
 
 ## Acceptance Criteria
 
-- [ ] A runnable harness loops over CapPointDerivs elementwise likelihoods supported by ESS and Laplace
-- [ ] For each design, ESS latent (and predictive) summaries are compared to Laplace within documented Monte Carlo + discrepancy bands
-- [ ] Where EP runs (CapCavityMoments overlap), the same harness compares EP; likelihoods without cavity moments skip EP with an explicit note
-- [ ] At least two distinct \(\theta\) settings (or designs) are exercised
-- [ ] Reports cover mean, variance (or equivalent), and predictive output — not means alone
-- [ ] Non-goals: replacing CIP-0053’s existing single-design gate; joint \(p(\mathbf f,\theta\mid\mathbf y)\) ([REQ-0021](./req0021_joint-whitened-posterior-samples.md)); multi-class block ESS; shipping a GUI benchmark suite
+- [x] A runnable harness loops over CapPointDerivs elementwise likelihoods supported by ESS and Laplace
+- [x] For each design, ESS latent (and predictive) summaries are compared to Laplace within documented Monte Carlo + discrepancy bands
+- [x] Where EP runs (CapCavityMoments overlap), the same harness compares EP; likelihoods without cavity moments skip EP with an explicit note
+- [x] At least two distinct \(\theta\) settings (or designs) are exercised
+- [x] Reports cover mean, variance (or equivalent), and predictive output — not means alone
+- [x] Non-goals: replacing CIP-0053’s existing single-design gate; joint \(p(\mathbf f,\theta\mid\mathbf y)\) ([REQ-0021](./req0021_joint-whitened-posterior-samples.md)); multi-class block ESS; shipping a GUI benchmark suite
 
 ## Notes (Optional)
 
@@ -41,6 +41,12 @@ HOW is [CIP-0058](../cip/cip0058.md). Builds on [REQ-0020](./req0020_posterior-s
 - **External Links**: Rasmussen & Williams; GPy classification / non-conjugate docs
 
 ## Progress Updates
+
+### 2026-12-07
+CIP-0058 Closed. Status → Validated (`testEss` §7 table-driven harness).
+
+### 2026-12-07
+CIP-0058 Accepted. Status → In Progress.
 
 ### 2026-12-07
 Drafted from post-CIP-0053 review: §7 of `testEss` is one probit design; ESS vs Laplace works for CapPointDerivs families but is not harnessed.

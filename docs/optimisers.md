@@ -47,6 +47,8 @@ Minibatch Adam (`CAdam`) maximises `CStochasticOptimisable` objectives. `CSvgp` 
 
 This is the conditional reference beside Laplace and EP. It is not [HMC](#hmc-cip-003b) over `theta`, and it is not a joint draw of `(f, theta)`. Sparse approximations, SVGP, and DeepGP are refused. Requirement: [REQ-0020](../requirements/req0020_posterior-samples-of-latent-functions.md).
 
+**ESS vs Laplace/EP harness ([CIP-0058](../cip/cip0058.md) / [REQ-0022](../requirements/req0022_ess-vs-approx-verification.md)).** `testEss` §7 loops a small table over CapPointDerivs families (probit, Poisson, Student-t) and two lengthscales each. Metrics are mean absolute gaps in latent mean, latent variance, and a predictive summary (probit probability, Poisson intensity, Student-t predictive scale). Bands are Monte Carlo plus approximation slack — not `MATCHTOL`. EP columns run when `CapCavityMoments` is set (probit today); otherwise the row prints `SKIP EP` (Student-t / Poisson wait on [CIP-0059](../cip/cip0059.md)). Extend the `ApproxRow` table in `testEss.cpp` to add likelihoods or \(\theta\) settings.
+
 ## Whitened joint HMC ([CIP-0057](../cip/cip0057.md))
 
 `CWhitenedJointTarget` drives `CHmc` on the free state `(eta, theta)` with `f = mu + U^T eta` and kernel-only Cholesky `K = U^T U`. Site scores and a Cholesky VJP supply gradients. Surfaces: Python `gpc.inference.whitened_joint_hmc` (CSV: `eta`, recovered `f`, natural `theta`). Tutorial: [tutorials/whitened_joint_hmc.md](./tutorials/whitened_joint_hmc.md).

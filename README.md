@@ -13,15 +13,15 @@ Gaussian process code in C++ including some implementations of GP-LVM and IVM.
 | Wheels | [![Wheels](https://github.com/SheffieldML/GPc/actions/workflows/wheels.yml/badge.svg?branch=main)](https://github.com/SheffieldML/GPc/actions/workflows/wheels.yml?query=branch%3Amain) |
 | Codecov | [![codecov](https://codecov.io/gh/SheffieldML/GPc/branch/main/graph/badge.svg)](https://codecov.io/gh/SheffieldML/GPc/branch/main) |
 
-**Platforms:** Ubuntu and macOS are the blessed build targets (CIP-0006). Compile and Reference tests are hard gates on both. Coverage stays on Ubuntu. **Windows** has an experimental soft-gated CMake smoke job (MSVC + Intel `ifx` + OpenBLAS, [CIP-002B](cip/cip002B.md)); there is no blessed `make` path on Windows.
+**Platforms:** Ubuntu and macOS are the main build targets (CIP-0006). Compile and Reference tests are hard gates on both. Coverage is dealt with on Ubuntu. **Windows** has an experimental soft-gated CMake smoke job (MSVC + Intel `ifx` + OpenBLAS, [CIP-002B](cip/cip002B.md)).
 
-**Verification:** reference fixtures under `matfiles/` load through **libmatio** — MATLAB is not required to build or run the test gate (`make USE_MATIO=1 run-matio-tests`). Optional object-level MATLAB I/O remains behind `_NDLMATLAB`.
+**Verification:** there is a legacy path for reference fixtures which live under `matfiles/` load through **libmatio**. However MATLAB/Octave is not required to build or run the test gate (`make USE_MATIO=1 run-matio-tests`). Object-level MATLAB I/O remains behind `_NDLMATLAB` but is not being maintained.
 
 **Release:** PyPI ships pre-release **`GPyc`** wheels (`import gpc`; lineage through `0.1.0a14`). There is no numbered final `0.1.0` tag yet. Treat `main` as the living source of truth; GPy façade gaps are listed in [`docs/python-facade.md`](docs/python-facade.md#gaps-vs-gpy-010a14). The Status badges above reflect CI on `main`.
 
 Maintainer notes (build/CI rationale, numerics policy, planning workflow) live under [`docs/`](docs/). Concurrency (one model / one thread; multi-instance + `thread_local` RNG + BLAS nesting): [`docs/numerics.md`](docs/numerics.md#concurrency-contract-cip-001f--req-0010) ([CIP-001F](cip/cip001F.md) / [REQ-0010](requirements/req0010_documented-concurrency-contract.md)). The target architecture shared with a future JAX-based GPy2 is in [`docs/target-architecture.md`](docs/target-architecture.md).
 
-**Tutorials:** step-by-step CLI recipes for the shipped `examples/*.svml` workflows (CIP-0015 Stage 1), plus Bayesian GPLVM / MRD pointers (CIP-0017 / CIP-0018), live under [`docs/tutorials/`](docs/tutorials/). Start at [`docs/tutorials/README.md`](docs/tutorials/README.md).
+**Tutorials:** step-by-step CLI recipes for the shipped `examples/*.svml` workflows (CIP-0015 Stage 1), plus Bayesian GPLVM / MRD pointers, live under [`docs/tutorials/`](docs/tutorials/). Start at [`docs/tutorials/README.md`](docs/tutorials/README.md).
 
 **Python façade (`gpc`):** NumPy-facing wrapper ([CIP-001D](cip/cip001D.md) / [CIP-002C](cip/cip002C.md)). Users: `pip install GPyc` → `import gpc` (see [`python/README.md`](python/README.md)). Contributors: `pip install -e "python/[test]"` with OpenBLAS + gfortran (same page).
 

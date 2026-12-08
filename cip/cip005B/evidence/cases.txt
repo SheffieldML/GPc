@@ -1,0 +1,21 @@
+ftc_rbf_N400|--kind ftc --kern rbf --N 400
+ftc_mlp_N200|--kind ftc --kern mlp --N 200
+ftc_mlp_N400|--kind ftc --kern mlp --N 400
+dtcvar_rbf_N1000_M50|--kind dtcvar --kern rbf --N 1000 --M 50
+dtcvar_rbf_N2000_M50|--kind dtcvar --kern rbf --N 2000 --M 50
+dtcvar_rbf_N1000_M100|--kind dtcvar --kern rbf --N 1000 --M 100
+dtcvar_mlp_N1000_M50|--kind dtcvar --kern mlp --N 1000 --M 50
+dtcvar_mlp_N2000_M50|--kind dtcvar --kern mlp --N 2000 --M 50
+dtcvar_mlp_N1000_M100|--kind dtcvar --kern mlp --N 1000 --M 100
+fitc_rbf_N1000_M50|--kind fitc --kern rbf --N 1000 --M 50
+fitc_rbf_N2000_M50|--kind fitc --kern rbf --N 2000 --M 50
+svgp_rbf_N1000_M50|--kind svgp --kern rbf --N 1000 --M 50
+svgp_rbf_N2000_M50|--kind svgp --kern rbf --N 2000 --M 50
+svgp_rbf_N1000_M100|--kind svgp --kern rbf --N 1000 --M 100
+deepgp_rbf_B64_M20|--kind deepgp --kern rbf --N 2000 --M 20 --batch 64 --layers 2 --hidden 5
+deepgp_rbf_B128_M20|--kind deepgp --kern rbf --N 2000 --M 20 --batch 128 --layers 2 --hidden 5
+deepgp_rbf_B64_M40|--kind deepgp --kern rbf --N 2000 --M 40 --batch 64 --layers 2 --hidden 5
+deepgp_mlp_B64_M20|--kind deepgp --kern mlp --N 2000 --M 20 --batch 64 --layers 2 --hidden 5
+deepgp_mlp_B128_M20|--kind deepgp --kern mlp --N 2000 --M 20 --batch 128 --layers 2 --hidden 5
+deepgp_mlp_B64_M40|--kind deepgp --kern mlp --N 2000 --M 40 --batch 64 --layers 2 --hidden 5
+ftc_rbf_N200|--kind ftc --kern rbf --N 200

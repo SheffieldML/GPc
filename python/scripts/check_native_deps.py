@@ -69,27 +69,49 @@ def _main() -> int:
         return 0
 
     if system == "Windows":
-        # CIP-0055: delvewheel vendors OpenBLAS / Fortran runtime next to the
-        # extension (package.libs or beside the .pyd). Fail if nothing OpenBLAS-
-        # like is present after repair.
-        search_roots = [so.parent, so.parent / "gpc.libs", so.parent / ".libs"]
-        dlls: list[pathlib.Path] = []
+        # CIP-0055: delvewheel vendors into <distribution>.libs beside the import
+        # package (PyPI name GPyc → site-packages/gpyc.libs, while the module is
+        # gpc/). Also accept DLLs next to the .pyd and any sibling *.libs.
+        site = so.parent.parent
+        search_roots = [
+            so.parent,
+            so.parent / ".libs",
+            so.parent / "gpc.libs",
+            site / "gpyc.libs",
+            site / "GPyc.libs",
+        ]
+        search_roots.extend(sorted(site.glob("*.libs")))
+        # Deduplicate while preserving order.
+        seen: set[pathlib.Path] = set()
+        uniq_roots: list[pathlib.Path] = []
         for root in search_roots:
-            if root.is_dir():
-                dlls.extend(root.glob("*.dll"))
-                dlls.extend(root.glob("**/*.dll"))
+            key = root.resolve() if root.exists() else root
+            if key in seen:
+                continue
+            seen.add(key)
+            uniq_roots.append(root)
+
+        dlls: list[pathlib.Path] = []
+        for root in uniq_roots:
+            if not root.is_dir():
+                continue
+            dlls.extend(root.glob("*.dll"))
+            dlls.extend(root.glob("**/*.dll"))
         names = {d.name.lower() for d in dlls}
         has_openblas = any("openblas" in n for n in names)
         if not has_openblas:
             print(
-                "Windows: no OpenBLAS DLL found beside _gpc after repair "
-                f"(searched {[str(r) for r in search_roots]})",
+                "Windows: no OpenBLAS DLL found after delvewheel repair "
+                f"(searched {[str(r) for r in uniq_roots]})",
                 file=sys.stderr,
             )
             if names:
                 print("DLLs present:", ", ".join(sorted(names)), file=sys.stderr)
             return 1
-        print(f"Windows: OpenBLAS DLL present among {len(names)} repaired DLL(s)")
+        print(
+            f"Windows: OpenBLAS DLL present among {len(names)} repaired DLL(s) "
+            f"under {[str(r) for r in uniq_roots if r.is_dir()]}"
+        )
         return 0
 
     print(f"skip native-dep check on {system}")

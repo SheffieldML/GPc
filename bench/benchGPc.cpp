@@ -146,7 +146,7 @@ int main(int argc, char** argv)
 {
   string kind = "ftc";
   string kernName = "rbf";  // CIP-002D QW8: rbf (default), mlp or relu
-  string sparseLinalg = "lq";  // CoE 2026-11-22: lq (default) | stable | legacy
+  string sparseLinalg = "stable";  // CIP-0056 shipped default | lq | legacy
   string dataDir;
   unsigned int N = 1000;
   unsigned int q = 2;

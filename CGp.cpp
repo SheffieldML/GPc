@@ -142,7 +142,9 @@ void CGp::_init()
   backConstrained = false;
   KupToDate = false;
   sparseApproximation = false;
-  sparseLinalgMode = SparseLinalgLQ;
+  // CIP-0056: StableFactor is the shipped default (meets REQ-0007 1.3×);
+  // LQ remains opt-in via setSparseLinalgMode / --sparse-linalg lq.
+  sparseLinalgMode = SparseLinalgStableFactor;
   QlqReady = false;
   setApproximationType(FTC);
   pepAlpha = 0.5;

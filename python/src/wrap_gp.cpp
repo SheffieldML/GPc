@@ -74,7 +74,7 @@ int parseSparseLinalgMode(const std::string& mode)
     return CGp::SparseLinalgLegacy;
   throw ndlexceptions::Error(
       "sparse_linalg='" + mode
-      + "' is not supported. Use 'lq' (default), 'stable', or 'legacy'.");
+      + "' is not supported. Use 'stable' (default), 'lq', or 'legacy'.");
 }
 
 std::string sparseLinalgModeName(int mode)
@@ -3550,13 +3550,13 @@ void bind_gp(py::module_& m)
            py::arg("arccos_order") = 0,
            py::arg("learn_window_width") = false,
            py::arg("learn_window_widths") = false,
-           py::arg("sparse_linalg") = "lq",
+           py::arg("sparse_linalg") = "stable",
            py::arg("odd_parity") = false,
            py::arg("alpha") = 0.5,
            py::arg("mean_function") = py::none(),
            "Construct sparse Gaussian GP with inducing inputs Z.\n\n"
            "approx: 'dtcvar' (default), 'fitc', 'dtc', or 'pep' (CIP-0051).\n"
-           "sparse_linalg: 'lq' (default), 'stable', or 'legacy' "
+           "sparse_linalg: 'stable' (default), 'lq', or 'legacy' "
            "(inducing-side factor; orthogonal to approx; CIP-001B / CIP-0016).\n"
            "kernel: string name or gpc.kern parts list (parts list needs inducing='points').\n"
            "inducing: 'points' (default), 'weightspace' (mlp/arccos string kernels) or 'hermite' (mlp only; CIP-003D).\n"
@@ -3637,7 +3637,7 @@ void bind_gp(py::module_& m)
           "sparse_linalg",
           &PySparseGPRegression::sparse_linalg,
           &PySparseGPRegression::set_sparse_linalg,
-          "Inducing-side factorisation: 'lq' (default), 'stable', or 'legacy'.")
+          "Inducing-side factorisation: 'stable' (default), 'lq', or 'legacy'.")
       .def_property_readonly(
           "kernel_type", &PySparseGPRegression::kernel_type, "Kernel label / compound summary.")
       .def_property_readonly(

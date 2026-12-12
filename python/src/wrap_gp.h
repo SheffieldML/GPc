@@ -163,7 +163,7 @@ public:
       unsigned int arccos_order = 0,
       bool learn_window_width = false,
       bool learn_window_widths = false,
-      const std::string& sparse_linalg = "lq",
+      const std::string& sparse_linalg = "stable",
       bool odd_parity = false,
       double alpha = 0.5,
       py::object mean_function = py::none());

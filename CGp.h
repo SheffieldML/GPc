@@ -110,11 +110,10 @@ public:
   void checkMeanSupported(const string& what) const;
   void checkMeanSupportedFor(bool ep, bool laplace, const string& what) const;
 
-  // CIP-001B: SparseLinalgLQ (LQ of [I,A]) is the default.
-  // CIP-0012 StableFactor remains available (--sparse-linalg stable).
+  // CIP-0056: SparseLinalgStableFactor is the shipped default (REQ-0007 1.3×).
+  // CIP-001B SparseLinalgLQ (LQ of [I,A]) remains opt-in (--sparse-linalg lq).
   // (Seeger et al., arXiv:1710.08717 §3.3 BLR / §4.3 adjoint).
   // Legacy remains for dual-path archaeology via --sparse-linalg legacy.
-  // Not persisted in .model streams.
   bool isStableSparseLinalg() const
   {
     return sparseLinalgMode == SparseLinalgStableFactor;

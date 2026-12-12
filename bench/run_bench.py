@@ -102,7 +102,7 @@ def run_gpc(
     q: int,
     M: int,
     reps: int,
-    sparse_linalg: str = "lq",
+    sparse_linalg: str = "stable",
 ) -> dict:
     env = os.environ.copy()
     env.setdefault("OPENBLAS_NUM_THREADS", "1")
@@ -195,9 +195,9 @@ def main(argv=None) -> int:
     ap.add_argument("--seed", type=int, default=13)
     ap.add_argument(
         "--sparse-linalg",
-        default="lq",
+        default="stable",
         choices=("lq", "stable", "legacy"),
-        help="GPc sparse factorisation mode (REQ-0007 gate uses default lq)",
+        help="GPc sparse factorisation mode (REQ-0007 gate uses shipped default stable)",
     )
     ap.add_argument("--benchGPc", type=Path, default=None)
     ap.add_argument("--out", type=Path, default=Path("bench.csv"))

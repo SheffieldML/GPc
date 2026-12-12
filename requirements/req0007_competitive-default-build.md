@@ -1,10 +1,10 @@
 ---
 id: "0007"
 title: "Default Linux build and kernel evaluations stay within stated factors of a tuned reference"
-status: "In Progress"
+status: "Validated"
 priority: "High"
 created: "2026-11-15"
-last_updated: "2026-12-07"
+last_updated: "2026-12-13"
 related_tenets: ["flexibility-with-performance", "lapack-owns-linear-algebra", "assert-and-verify", "compose-through-interfaces"]
 stakeholders: ["maintainers", "users building from source"]
 tags: ["performance", "build", "kernels", "benchmark"]
@@ -29,7 +29,7 @@ REQ-0001 and REQ-0002 are already validated. They require that the tools build a
 - [x] The documented Linux build links a tuned BLAS and compiles with optimisation (`-O2` or equivalent, bounds checks off). On the published protocol its one-evaluation time is no worse than the 2026-11-15 OpenBLAS `-O2 -DNDEBUG` measurements. The reference-test configuration keeps bounds checks
 - [x] An in-repo benchmark reports the median time of one objective-plus-gradient evaluation for the full GP, variational DTC, and FITC, on data shared with an independent reference
 - [x] The benchmark withholds a timing unless the log-likelihoods agree with that reference, allowing only constants the project has already recorded
-- [ ] On the q=2, one-thread protocol the full GP does not regress, and variational DTC and FITC are at most 1.3× the independent reference on the **shipped default** `sparse_linalg` *(open; HOW re-homed to [CIP-0056](../cip/cip0056.md) after [CIP-0013](../cip/cip0013.md) trim close 2026-12-07; see [CoE](../coe/2026-11-22_cip0013-bench-cache-reuse.md))*
+- [x] On the q=2, one-thread protocol the full GP does not regress, and variational DTC and FITC are at most 1.3× the independent reference on the **shipped default** `sparse_linalg` *(Validated 2026-12-13 via [CIP-0056](../cip/cip0056.md): default → `stable`; evidence [bench/cip0056_close/](../bench/cip0056_close/); see [CoE](../coe/2026-11-22_cip0013-bench-cache-reuse.md))*
 - [x] Each benchmark record includes input dimension, BLAS library, compiler flags, and thread count
 - [x] Compound kernels, including RBF plus white noise, take the fast kernel path, and that path agrees with the element-wise implementation to the project's match tolerance, including near-duplicate inputs
 
@@ -46,6 +46,9 @@ The 2026-11-15 table compares OpenBLAS with reference BLAS under `-O2 -DNDEBUG`.
 - **HOW**: [CIP-0013](../cip/cip0013.md) (Closed — harness + build/kernel path); residual 1.3× → [CIP-0056](../cip/cip0056.md)
 
 ## Progress Updates
+
+### 2026-12-13
+[CIP-0056](../cip/cip0056.md) Closed: shipped default is `sparse_linalg=stable` (0.72× / 0.96× on N=10k M=200). Residual criterion Validated. Status → Validated.
 
 ### 2026-12-07
 CIP-0013 trim-closed without meeting the sparse 1.3× bar on default LQ. Criterion stays open; HOW is [CIP-0056](../cip/cip0056.md).

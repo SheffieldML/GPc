@@ -20,7 +20,7 @@ def test_construct_dtcvar_and_paths():
     X, Y, Z = _toy_sparse()
     m = gpc.SparseGPRegression(X, Y, Z)
     assert m.approx == "dtcvar"
-    assert m.sparse_linalg == "lq"  # CIP-001B / CIP-0016 default
+    assert m.sparse_linalg == "stable"  # CIP-0056 / CIP-0016 shipped default
     assert m.num_inducing == 6
     assert m.inducing_fixed is False  # matches CGp; pass True to freeze Z
     assert m.n == 24

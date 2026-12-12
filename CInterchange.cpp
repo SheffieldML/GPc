@@ -817,7 +817,7 @@ unique_ptr<CInterchange> CInterchange::fromJson(const CJson& docIn)
       fail("approximation", "'ftc' is not a sparse approximation");
     const int linalg = doc.has("sparse_linalg")
         ? linalgFrom(doc.at("sparse_linalg").asString(), "sparse_linalg")
-        : static_cast<int>(CGp::SparseLinalgLQ);
+        : static_cast<int>(CGp::SparseLinalgStableFactor);  // CIP-0056 default
     m->Z = matrixAt(need(doc, "inducing_inputs", "document"), "inducing_inputs");
     if(m->Z.getCols() != inputDim)
       fail("inducing_inputs", "has " + to_string(m->Z.getCols())

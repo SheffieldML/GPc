@@ -4,6 +4,10 @@
 #include <cmath>
 #include <sstream>
 
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
 #include <pybind11/functional.h>
 #include <pybind11/stl.h>
 
@@ -307,7 +311,7 @@ bool dictGetDoubleList(const py::dict& d, const char* key, std::vector<double>& 
   if(!d.contains(key) || d[key].is_none())
     return false;
   py::sequence seq = py::reinterpret_borrow<py::sequence>(d[key]);
-  for(ssize_t i = 0; i < py::len(seq); ++i)
+  for(py::ssize_t i = 0; i < py::len(seq); ++i)
     out.push_back(py::cast<double>(seq[i]));
   return true;
 }
@@ -327,18 +331,18 @@ CMatrix matrixFromNested(const py::object& obj, const char* what)
   if(obj.is_none())
     throw ndlexceptions::Error(std::string(what) + " must be given as a list of rows");
   py::sequence rows = py::reinterpret_borrow<py::sequence>(obj);
-  const ssize_t nr = py::len(rows);
+  const py::ssize_t nr = py::len(rows);
   if(nr == 0)
     throw ndlexceptions::Error(std::string(what) + " must be non-empty");
   py::sequence first = py::reinterpret_borrow<py::sequence>(rows[0]);
-  const ssize_t nc = py::len(first);
+  const py::ssize_t nc = py::len(first);
   CMatrix M(static_cast<unsigned int>(nr), static_cast<unsigned int>(nc));
-  for(ssize_t r = 0; r < nr; ++r)
+  for(py::ssize_t r = 0; r < nr; ++r)
   {
     py::sequence row = py::reinterpret_borrow<py::sequence>(rows[r]);
     if(py::len(row) != nc)
       throw ndlexceptions::Error(std::string(what) + " rows must all have the same length");
-    for(ssize_t c = 0; c < nc; ++c)
+    for(py::ssize_t c = 0; c < nc; ++c)
       M.setVal(py::cast<double>(row[c]), static_cast<unsigned int>(r), static_cast<unsigned int>(c));
   }
   return M;
@@ -538,12 +542,12 @@ void applyAtomicParams(CKern& k, const py::dict& d)
       if(static_cast<unsigned int>(py::len(rows)) != inDim)
         throw ndlexceptions::Error("LinearFull W must have input_dim rows");
       CMatrix W(inDim, rank);
-      for(ssize_t r = 0; r < py::len(rows); ++r)
+      for(py::ssize_t r = 0; r < py::len(rows); ++r)
       {
         py::sequence cols = py::reinterpret_borrow<py::sequence>(rows[r]);
         if(static_cast<unsigned int>(py::len(cols)) != rank)
           throw ndlexceptions::Error("LinearFull W must have rank columns");
-        for(ssize_t c = 0; c < py::len(cols); ++c)
+        for(py::ssize_t c = 0; c < py::len(cols); ++c)
           W.setVal(py::cast<double>(cols[c]), static_cast<unsigned int>(r), static_cast<unsigned int>(c));
       }
       lf->setW(W);
@@ -554,7 +558,7 @@ void applyAtomicParams(CKern& k, const py::dict& d)
       if(static_cast<unsigned int>(py::len(vals)) != inDim)
         throw ndlexceptions::Error("LinearFull kappa must have input_dim entries");
       CMatrix kappa(1, inDim);
-      for(ssize_t j = 0; j < py::len(vals); ++j)
+      for(py::ssize_t j = 0; j < py::len(vals); ++j)
         kappa.setVal(py::cast<double>(vals[j]), 0, static_cast<unsigned int>(j));
       lf->setKappa(kappa);
     }
@@ -606,7 +610,7 @@ void applyAtomicParams(CKern& k, const py::dict& d)
     auto setVec = [&](const char* key, const std::string& prefix) {
       if(!d.contains(key) || d[key].is_none()) return;
       py::sequence seq = py::reinterpret_borrow<py::sequence>(d[key]);
-      for(ssize_t i = 0; i < py::len(seq); ++i)
+      for(py::ssize_t i = 0; i < py::len(seq); ++i)
         k.setByPath(prefix + std::to_string(static_cast<long long>(i)), py::cast<double>(seq[i]));
     };
     setVec("lengthscale", "lengthscale_");
@@ -615,10 +619,10 @@ void applyAtomicParams(CKern& k, const py::dict& d)
     if(d.contains("W") && !d["W"].is_none())
     {
       py::sequence rows = py::reinterpret_borrow<py::sequence>(d["W"]);
-      for(ssize_t r = 0; r < py::len(rows); ++r)
+      for(py::ssize_t r = 0; r < py::len(rows); ++r)
       {
         py::sequence cols = py::reinterpret_borrow<py::sequence>(rows[r]);
-        for(ssize_t c = 0; c < py::len(cols); ++c)
+        for(py::ssize_t c = 0; c < py::len(cols); ++c)
           k.setByPath("W_" + std::to_string(static_cast<long long>(r)) + "_" +
                       std::to_string(static_cast<long long>(c)), py::cast<double>(cols[c]));
       }
@@ -630,7 +634,7 @@ void applyAtomicParams(CKern& k, const py::dict& d)
     auto setVec = [&](const char* key, const std::string& prefix) {
       if(!d.contains(key) || d[key].is_none()) return;
       py::sequence seq = py::reinterpret_borrow<py::sequence>(d[key]);
-      for(ssize_t i = 0; i < py::len(seq); ++i)
+      for(py::ssize_t i = 0; i < py::len(seq); ++i)
         k.setByPath(prefix + std::to_string(static_cast<long long>(i)), py::cast<double>(seq[i]));
     };
     setVec("lengthscale", "lengthscale_");
@@ -639,10 +643,10 @@ void applyAtomicParams(CKern& k, const py::dict& d)
     if(d.contains("W") && !d["W"].is_none())
     {
       py::sequence rows = py::reinterpret_borrow<py::sequence>(d["W"]);
-      for(ssize_t r = 0; r < py::len(rows); ++r)
+      for(py::ssize_t r = 0; r < py::len(rows); ++r)
       {
         py::sequence cols = py::reinterpret_borrow<py::sequence>(rows[r]);
-        for(ssize_t c = 0; c < py::len(cols); ++c)
+        for(py::ssize_t c = 0; c < py::len(cols); ++c)
           k.setByPath("W_" + std::to_string(static_cast<long long>(r)) + "_" +
                       std::to_string(static_cast<long long>(c)), py::cast<double>(cols[c]));
       }
@@ -654,7 +658,7 @@ void applyAtomicParams(CKern& k, const py::dict& d)
     if(d.contains("variances"))
     {
       py::sequence vars = py::reinterpret_borrow<py::sequence>(d["variances"]);
-      for(ssize_t i = 0; i < py::len(vars); ++i)
+      for(py::ssize_t i = 0; i < py::len(vars); ++i)
       {
         const std::string path = "variance_" + std::to_string(static_cast<long long>(i));
         k.setByPath(path, py::cast<double>(vars[i]));

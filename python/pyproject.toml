@@ -94,10 +94,10 @@ environment = { CMAKE_BUILD_TYPE = "Release", PIP_ONLY_BINARY = "numpy", OPENBLA
 # (aligned to brew bottle minOS). Do not set a stale low target here.
 environment = { CMAKE_BUILD_TYPE = "Release", PIP_ONLY_BINARY = "numpy", OPENBLAS_NUM_THREADS = "1" }
 
-# CIP-0055: MSVC + ifx + vcpkg OpenBLAS (mirrors .github/workflows/compile.yml windows job).
-# delvewheel repairs OpenBLAS / Fortran runtime DLLs into the wheel.
-# Use Ninja (not the default VS generator): VS cannot identify Intel ifx, which is
-# what failed PR #233 soft-gate. CMAKE_ARGS / PREFIX / toolchain come from wheels.yml.
+# CIP-0055: MSVC + ifx + Ninja + vcpkg OpenBLAS/LAPACK/pybind11 (mirrors compile.yml).
+# delvewheel vendors OpenBLAS / Fortran runtime DLLs. CMAKE_* toolchain paths and
+# CMAKE_ARGS come from wheels.yml (forward-slash vcpkg paths). Generator must be
+# Ninja: the default VS generator cannot identify Intel ifx.
 [tool.cibuildwheel.windows]
 before-build = "pip install delvewheel"
 repair-wheel-command = "delvewheel repair -w {dest_dir} {wheel}"

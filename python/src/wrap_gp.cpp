@@ -3431,7 +3431,29 @@ void bind_gp(py::module_& m)
       .def_property_readonly("output_dim", &PyGPClassification::output_dim)
       .def_property_readonly("kernel_type", &PyGPClassification::kernel_type)
       .def_property_readonly("inference", &PyGPClassification::inference)
-      .def_property_readonly("approx", &PyGPClassification::approx);
+      .def_property_readonly("approx", &PyGPClassification::approx)
+      // CIP-005C Wave 2: EP power / damping knobs (GPy EP.eta / EP.delta).
+      .def_property("ep_eta",
+                    &PyGPClassification::ep_eta,
+                    &PyGPClassification::set_ep_eta,
+                    "EP power-EP exponent η (default 1.0 = standard EP).")
+      .def_property("ep_delta",
+                    &PyGPClassification::ep_delta,
+                    &PyGPClassification::set_ep_delta,
+                    "EP damping/step-size δ (default 1.0 = full updates).")
+      // CIP-005C Wave 2: Laplace Newton solver knobs.
+      .def_property("laplace_tol",
+                    &PyGPClassification::laplace_tol,
+                    &PyGPClassification::set_laplace_tol,
+                    "Laplace Newton mode-search tolerance (default 1e-4).")
+      .def_property("laplace_jitter",
+                    &PyGPClassification::laplace_jitter,
+                    &PyGPClassification::set_laplace_jitter,
+                    "Laplace Cholesky jitter for numerical stability (default 1e-6).")
+      .def_property("laplace_max_iters",
+                    &PyGPClassification::laplace_max_iters,
+                    &PyGPClassification::set_laplace_max_iters,
+                    "Laplace maximum Newton iterations (default 30).");
   defineMeanValues(clsCls);
   defineSampling(clsCls);  // set_prior / HMC / INLA (CIP-003B / CIP-0044)
 

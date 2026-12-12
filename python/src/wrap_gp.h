@@ -122,6 +122,20 @@ public:
   const std::string& inference() const { return inferenceType; }
   std::string approx() const { return "ftc"; }
 
+  // CIP-005C Wave 2: EP knobs (GPy EP eta / delta / power).
+  void set_ep_eta(double eta) { if(model) model->setEpEta(eta); }
+  void set_ep_delta(double delta) { if(model) model->setEpDelta(delta); }
+  double ep_eta() const { return model ? model->getEpEta() : 1.0; }
+  double ep_delta() const { return model ? model->getEpDelta() : 1.0; }
+
+  // CIP-005C Wave 2: Laplace Newton solver knobs.
+  void set_laplace_tol(double t) { if(model) model->setLaplaceTol(t); }
+  void set_laplace_jitter(double j) { if(model) model->setLaplaceJitter(j); }
+  void set_laplace_max_iters(unsigned int n) { if(model) model->setLaplaceMaxIters(n); }
+  double laplace_tol() const { return model ? model->getLaplaceTol() : 1e-4; }
+  double laplace_jitter() const { return model ? model->getLaplaceJitter() : 1e-6; }
+  unsigned int laplace_max_iters() const { return model ? model->getLaplaceMaxIters() : 30; }
+
 private:
   CMatrix X;
   CMatrix Y;

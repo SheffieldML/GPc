@@ -31,12 +31,12 @@ Deferred from 001D close: richer CIP-001E optimiser/model display landed with [C
 
 | Gap | GPy expectation | `gpc` today | Track |
 |---|---|---|---|
-| Sparse EP / EPDTC | Sparse Bernoulli EP classifiers | Dense FTC EP/Laplace only | [CIP-0036](../cip/cip0036.md) Defer |
-| IVM classifier | Active-set large-\(N\) path in GPc native | CLI/tutorial only; no `gpc.IVM` | [ivm_unitsquare](./tutorials/ivm_unitsquare.md) |
-| Uncollapsed SVGP API | `GPy.core.SVGP` / paramz graph | `gpc.models.CSvgp` thin hook; name `SVGP` is **collapsed** DTCVAR alias | [CIP-002A](../cip/cip002A.md) / [CIP-004C](../cip/cip004C.md) |
-| SVI Bayesian GPLVM | Minibatch BGPLVM in Python | Native CLI first; façade polish backlog Ready | [`2026-11-20_cip0030-phase4b-python-facade`](../backlog/features/2026-11-20_cip0030-phase4b-python-facade.md) |
-| Multi-class latent ESS | Block softmax / robust-max slice | Elementwise ESS only | [CIP-005A](../cip/cip005A.md) |
-| EP/Laplace knobs | `eta` / `delta` / iteration controls on the model | C++ defaults; not yet first-class on `CGp` / Python | [`2026-12-07_cip0033-expose-ep-laplace-knobs`](../backlog/features/2026-12-07_cip0033-expose-ep-laplace-knobs.md) |
+| Sparse EP / EPDTC | Sparse Bernoulli EP classifiers | `SparseGPClassification` + `GPClassification(approx="epdtc")` | [CIP-005D](../cip/cip005D.md) ✅ |
+| IVM classifier | Active-set large-\(N\) path in GPc native | `gpc.models.IVM` via `CIvm` | [CIP-005E](../cip/cip005E.md) ✅ |
+| Uncollapsed SVGP API | `GPy.core.SVGP` / paramz graph | `gpc.models.SVGP` wraps `CSvgp` (Hensman); FutureWarning on old `approx` usage | CIP-005C Wave 2 ✅ |
+| SVI Bayesian GPLVM | Minibatch BGPLVM in Python | `gpc.SviBayesianGPLVM` via `CSviBayesGplvm` | CIP-005C Wave 2 ✅ |
+| EP/Laplace knobs | `eta` / `delta` / iteration controls on the model | `GPClassification.ep_eta/delta`, `laplace_tol/jitter/max_iters` | CIP-005C Wave 2 ✅ |
+| Multi-class latent ESS | Block softmax / robust-max slice | Elementwise ESS only | [CIP-005A](../cip/cip005A.md) Accepted |
 | Windows `pip install` | Wheel on Win | Linux/macOS wheels only | [CIP-0055](../cip/cip0055.md) |
 | `paramz` graph | Attribute/`__setattr__` / regex indexing | Path get/set + optional `m['…']` sugar | REQ-000E non-goal |
 
@@ -44,8 +44,9 @@ Porting map for the common cookbook: [`python/docs/gpy_side_by_side.md`](../pyth
 
 ## Models and naming
 
-- **Collapsed sparse:** `SparseGPRegression` / CIP-004C alias `SVGP` (DTCVAR). Distinct from uncollapsed Hensman SVGP.
-- **Uncollapsed SVGP:** `gpc.models.CSvgp` — thin CIP-001D hook over `CSvgp` (string kernel, `beta`, Adam + `natgrad_gamma`). Not GPy `core.SVGP` API identity ([tutorials/svgp.md](./tutorials/svgp.md)).
+- **Collapsed sparse:** `SparseGPRegression` (DTCVAR). The name `SVGP` now wraps `CSvgp` (Hensman uncollapsed); passing `approx=...` to `SVGP` raises a `FutureWarning` and delegates to the old collapsed path for backward compatibility (CIP-005C Wave 2).
+- **Uncollapsed SVGP:** `gpc.models.CSvgp` and the renamed alias `gpc.models.SVGP` — string kernel, `beta`, Adam + `natgrad_gamma`. Not GPy `core.SVGP` API identity ([tutorials/svgp.md](./tutorials/svgp.md)).
+- **SVI Bayesian GPLVM:** `gpc.SviBayesianGPLVM` / `gpc.models.SviBayesianGPLVM` — wraps `CSviBayesGplvm`; constructor `(Y, input_dim, num_inducing, beta, kernel, name)`; `optimize(iters, batch_size, adam_lr)`, `elbo()`, `latent_mean()`, `latent_variance()`, `inducing_inputs()` (CIP-005C Wave 2 / CIP-0030).
 - **Deep GP:** `gpc.models.DeepGP` ([CIP-0035](../cip/cip0035.md) / [CIP-0041](../cip/cip0041.md)); see [deepgp.md](./deepgp.md).
 - **Aliases / restarts:** CIP-004C (`optimize_restarts`); warped / TP: CIP-0052; mixed noise: CIP-004F.
 - **Priors / bounds / ties:** CIP-004D (`constrain_bounded`, expanded `gpc.priors`); CIP-0050 path-based `tie` / `untie` / `ties` at the `COptimisable` boundary (not `paramz` `tie_to`).

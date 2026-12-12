@@ -171,6 +171,12 @@ public:
   double getEpDelta() const { return epEngine.getDelta(); }
   // Newton stopping rule of the Laplace mode search (defaults mirror GPy: 30 iterations, 1e-4).
   void setLaplaceSolver(unsigned int maxIters, double tol, double jitter = 1e-6) { laplaceEngine.setMaxIters(maxIters); laplaceEngine.setTol(tol); laplaceEngine.setJitter(jitter); laplaceUpToDate = false; }
+  void setLaplaceTol(double t) { laplaceEngine.setTol(t); laplaceUpToDate = false; }
+  void setLaplaceJitter(double j) { laplaceEngine.setJitter(j); laplaceUpToDate = false; }
+  void setLaplaceMaxIters(unsigned int n) { laplaceEngine.setMaxIters(n); laplaceUpToDate = false; }
+  double getLaplaceTol() const { return laplaceEngine.getTol(); }
+  double getLaplaceJitter() const { return laplaceEngine.getJitter(); }
+  unsigned int getLaplaceMaxIters() const { return laplaceEngine.getMaxIters(); }
   // Posterior latent mean / var after last EP evaluation (empty if unused).
   const CMatrix& epPosteriorMean() const { return epMu; }
   const CMatrix& epPosteriorVarDiag() const { return epVarDiag; }

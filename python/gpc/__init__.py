@@ -48,6 +48,7 @@ from .models import (
     SparseGPClassificationUncertainInput,
     SparseGPRegression,
     StateSpace,
+    SviBayesianGPLVM,
     TPRegression,
     WarpedGP,
 )
@@ -67,6 +68,7 @@ __all__ = [
     "DeepGP",
     "CSvgp",
     "SVGP",
+    "SviBayesianGPLVM",
     "SparseGPClassification",
     "SparseGPClassificationUncertainInput",
     "TPRegression",

@@ -25,6 +25,16 @@ using namespace std;
 
 namespace {
 
+/** Test double: Gaussian likelihood with a forged blockSize for CIP-005A guards. */
+class ForgedBlockGaussianNoise : public CGaussianNoise {
+ public:
+  ForgedBlockGaussianNoise(CMatrix* pyin, unsigned int forgedBs)
+    : CGaussianNoise(pyin), forgedBlockSize(forgedBs) {}
+  unsigned int blockSize() const { return forgedBlockSize; }
+ private:
+  unsigned int forgedBlockSize;
+};
+
 double effectiveSampleSize(const vector<double>& x)
 {
   const size_t n = x.size();
@@ -1083,8 +1093,40 @@ int main()
     else
       cout << "PASS refuse prepareEssPrior robustmax" << endl;
 
+    // CIP-005A: outputDim must be a positive multiple of blockSize (forged bs).
+    ForgedBlockGaussianNoise forged(&Y2, 3);
+    forged.setVariance(0.1);
+    CRbfKern kernForge(X);
+    CGp forgeGp(&kernForge, &forged, &X, CGp::FTC, 0, 0);
+    threw = false;
+    msg.clear();
+    try { forgeGp.prepareEssPrior(U, mean, f0); }
+    catch(const ndlexceptions::Error& e) { threw = true; msg = e.getMessage(); }
+    if(!threw || msg.find("blockSize") == string::npos)
+    {
+      cout << "FAIL expected prepareEssPrior D%blockSize refusal, got '" << msg << "'" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS refuse prepareEssPrior when D % blockSize != 0" << endl;
+
+    CMatrix scratch, hess(1, 1);
+    ForgedBlockGaussianNoise forgedZero(&Y2, 0);
+    forgedZero.setVariance(0.1);
+    threw = false;
+    msg.clear();
+    try { essLogLikelihood(forgedZero, Y2, Y2, scratch, hess); }
+    catch(const ndlexceptions::Error& e) { threw = true; msg = e.getMessage(); }
+    if(!threw || msg.find("blockSize") == string::npos)
+    {
+      cout << "FAIL expected essLogLikelihood blockSize=0 refusal, got '" << msg << "'" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS refuse essLogLikelihood when blockSize=0" << endl;
+
     // Multi-column Gaussian leaves biasPtr null (first delivery is N×1 state).
-    CMatrix yWide(2, 2), fWide(2, 2), scratch, hess(1, 1);
+    CMatrix yWide(2, 2), fWide(2, 2);
     yWide.zeros();
     fWide.zeros();
     CGaussianNoise gnWide(&yWide);

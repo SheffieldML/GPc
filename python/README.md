@@ -26,7 +26,7 @@ python -c "import gpc; print(gpc.__file__); print(gpc.__version__)"
 - Use `--no-cache-dir` after a new TestPyPI upload: pip can keep a stale simple index.
 - `0.1.0a1` (2026-11-19) is RBF/ExpQuad only; `0.1.0a2` adds `mlp` / `arccos` and the GPy-form `gpc.kern` surface; `0.1.0a3` frees sparse inducing by default and adds optional `learn_window_width` for weight-space; `0.1.0a4` adds CIP-0031 `predict` / `predict_noiseless` and notebook teaching. `0.1.0a5` adds CIP-0032 per-unit weight-space window widths. `0.1.0a6` adds CIP-0036 GPClassification Laplace predict + GPy naming aliases / basic_classification notebook. `0.1.0a7` adds CIP-0038 GPy kern inventory and CIP-0039 GPLVM / BayesianGPLVM / MRD façades. `0.1.0a8` adds CIP-0035 `gpc.models.DeepGP` (DSVI deep GP). `0.1.0a9` adds CIP-0035 DeepGP predict/V7 Jacobian and hidden-width fixes. `0.1.0a10` adds CIP-003A `gpc.likelihoods`, Kern.K/plot, and DeepGP wrap updates. `0.1.0a11` adds CIP-003B `gpc.inference` (HMC hyperparameter sampling: `set_prior` / `hmc`). `0.1.0a12` adds CIP-004C–0052 GPy parity (transforms, priors, links, MixedNoise, path tying, PEP, WarpedGP / InputWarpedGP / TPRegression) and CIP-0044 `CInlaHyperparameters` (INLA-style Laplace hyperparameter integration). `0.1.0a13` adds CIP-004B state-space SDE kernels (`sde_*`), Kalman/RTS smoothing, and `gpc.StateSpace`. `0.1.0a14` adds CIP-0053 elliptical slice sampling of dense latents, CIP-0057 whitened joint HMC, CIP-0058/0059 ESS vs Laplace/EP harness (incl. hard-regime rows) and Poisson/Student-t EP cavity moments; see [docs/python-facade.md](../docs/python-facade.md#gaps-vs-gpy-010a14) for the current GPy gap list.
 
-macOS wheels from CI currently require a recent macOS (deployment target follows Homebrew bottle `minOS` on `macos-15`). Linux wheels are manylinux.
+macOS wheels from CI currently require a recent macOS (deployment target follows Homebrew bottle `minOS` on `macos-15`). Linux wheels are manylinux. Windows wheels are self-contained (`delvewheel` vendors OpenBLAS + Fortran runtime under `gpyc.libs`); no MSVC/`ifx`/system OpenBLAS needed for a published wheel.
 
 ### Contributors — editable / source (toolchain required)
 
@@ -58,15 +58,14 @@ pytest -q python/tests
 
 `python/Makefile` stays supported for editable development without scikit-build.
 
-### Binary wheels (CIP-002C)
+### Binary wheels (CIP-002C / CIP-0055)
 
-GitHub Actions workflow [`.github/workflows/wheels.yml`](../.github/workflows/wheels.yml) builds manylinux and macOS wheels with **cibuildwheel** (soft gate until soak). Config lives in this `pyproject.toml` under `[tool.cibuildwheel]`.
+GitHub Actions workflow [`.github/workflows/wheels.yml`](../.github/workflows/wheels.yml) builds manylinux, macOS, and Windows wheels with **cibuildwheel** (path-triggered; failures fail the check). Config lives in this `pyproject.toml` under `[tool.cibuildwheel]`.
 
 - **Linux:** `auditwheel` vendors OpenBLAS + libgfortran into the wheel.
 - **macOS:** `delocate` vendors the same; `MACOSX_DEPLOYMENT_TARGET` is aligned to Homebrew bottle `minOS` on the runner (currently `macos-15` → typically 15.x). Wheels are self-contained (no Homebrew at import). Lowering the macOS floor further needs rebuilding OpenBLAS/gfortran from source, not stock brew bottles.
-- **CI checks:** `python/scripts/check_native_deps.py` plus `pytest` on the repaired wheel.
-
-Windows wheels: [CIP-0055](../cip/cip0055.md) **In Progress** (soft-gated `windows-2022` cibuildwheel + delvewheel repair in `.github/workflows/wheels.yml`). Unix wheels remain the verified path until a repaired Windows wheel smokes in a clean venv.
+- **Windows ([CIP-0055](../cip/cip0055.md) Closed):** `windows-2022` MSVC + Intel `ifx` + vcpkg OpenBLAS/LAPACK/pybind11; `delvewheel` vendors DLLs into `gpyc.libs`. Clean venv: `pip install GPyc` → `import gpc` with no local maths toolchain.
+- **CI checks:** `python/scripts/check_native_deps.py` plus `pytest` on the repaired wheel (all three platforms).
 
 **Threading / concurrency:** one `gpc` model is **not free-threaded** — do not call `optimize` / `predict` on the same instance from multiple threads. The GIL stays held across `optimize`. Independent models with separate kernels may run on different threads; `ndlutil` RNG is per-thread ([CIP-001F](../cip/cip001F.md) / [REQ-0010](../requirements/req0010_documented-concurrency-contract.md)). For wheel installs set `OPENBLAS_NUM_THREADS=1` or `gpc.set_num_threads(1)` (and avoid nesting with OpenMP; see [docs/build-and-ci.md](../docs/build-and-ci.md) / [docs/numerics.md](../docs/numerics.md)) unless you have measured otherwise. CI wheel tests set this already.
 

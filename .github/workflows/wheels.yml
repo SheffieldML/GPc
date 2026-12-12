@@ -1,13 +1,13 @@
-# CIP-002C: binary wheels via cibuildwheel (soft gate until soak).
-# Phase B: delocate/auditwheel self-contained OpenBLAS; pytest on repaired wheel.
-# Makefile Compile / Reference remain the hard native gates.
+# CIP-002C / CIP-0055: binary wheels via cibuildwheel (Linux, macOS, Windows).
+# Phase B: delocate/auditwheel/delvewheel self-contained OpenBLAS; pytest on
+# repaired wheel. Makefile Compile / Reference remain the hard native gates.
 #
 # CIP-002E tier 2+3: path-triggered on PR/main + workflow_dispatch.
 # Not an every-PR hard gate — packaging surface only (or manual run).
+# Failures on this workflow fail the check (hard-gated after CIP-0055 soak).
 #
 # CIP-0055 Windows: mirror compile.yml windows-msvc-cmake (MSVC + ifx + Ninja +
-# vcpkg OpenBLAS/LAPACK). Extra: pybind11 port, delvewheel repair, MSVC-safe
-# Python bindings (no dlfcn/ssize_t). Soft-gate until a repaired wheel smokes.
+# vcpkg OpenBLAS/LAPACK/pybind11). delvewheel repair; MSVC-safe Python bindings.
 name: Wheels
 
 on:
@@ -29,13 +29,12 @@ jobs:
   build_wheels:
     name: Wheels (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
         # macos-15: brew bottles typically minOS 15 (better than macos-latest/26).
         # wheels.yml still raises MACOSX_DEPLOYMENT_TARGET to match bottle minOS.
-        # CIP-0055: windows-2022 soft-gates with MSVC+ifx+vcpkg OpenBLAS.
+        # CIP-0055: windows-2022 with MSVC+ifx+vcpkg OpenBLAS (hard gate).
         os: [ubuntu-latest, macos-15, windows-2022]
     env:
       # Same as compile.yml: do not use VCPKG_ROOT (setup-msvc-dev can overwrite it).

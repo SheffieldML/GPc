@@ -68,7 +68,9 @@ jobs:
           call "%GPC_VCPKG_ROOT%\bootstrap-vcpkg.bat"
           set "FC=ifx"
           set "F77=ifx"
-          "%GPC_VCPKG_ROOT%\vcpkg.exe" install openblas:x64-windows lapack-reference:x64-windows
+          rem pybind11 via vcpkg: CMAKE_PREFIX_PATH is the vcpkg tree only, so the
+          rem pip build-dep Config.cmake is invisible under the vcpkg toolchain wrap.
+          "%GPC_VCPKG_ROOT%\vcpkg.exe" install openblas:x64-windows lapack-reference:x64-windows pybind11:x64-windows
           rem cibuildwheel/scikit-build must match compile.yml: Ninja + cl + ifx.
           rem Forward-slash CMake paths: single '\' in CMAKE_ARGS is an escape
           rem (D:\a\... became D:aGPcGPc/... on PR #233).

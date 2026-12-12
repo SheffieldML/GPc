@@ -4,7 +4,7 @@ created: "2026-12-07"
 id: "005A"
 last_updated: "2026-12-12"
 status: "Closed"
-compressed: false
+compressed: true
 related_requirements: ["0020"]
 related_cips: ["0053", "003A", "0057", "0058"]
 tags:
@@ -89,6 +89,10 @@ In Progress: multi-column `CEss` with shared \(N\times N\) Cholesky (\(I_D\otime
 
 ### 2026-12-07
 Proposed to carry CIP-0053’s deferred multi-class phase as its own CIP.
+
+
+### 2026-12-12 (Compression)
+Distilled into formal docs: [docs/optimisers.md](../docs/optimisers.md), [docs/python-facade.md](../docs/python-facade.md), and related tutorials / capability matrix. Marked `compressed: true`.
 
 ## References
 

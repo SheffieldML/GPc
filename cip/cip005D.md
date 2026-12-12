@@ -4,7 +4,7 @@ created: "2026-12-12"
 id: "005D"
 last_updated: "2026-12-12"
 status: "Closed"
-compressed: false
+compressed: true
 related_requirements: ["0024", "0019", "000E"]
 related_cips: ["005C", "0033", "0036", "0034"]
 tags:
@@ -106,6 +106,10 @@ Closed: EPDTC + façade + tests green on `cip005C-gpy116-equivalence`.
 
 ### 2026-12-12
 Spawned from CIP-005C Accept; In Progress.
+
+
+### 2026-12-12 (Compression)
+Distilled into formal docs: [docs/optimisers.md](../docs/optimisers.md), [docs/python-facade.md](../docs/python-facade.md), and related tutorials / capability matrix. Marked `compressed: true`.
 
 ## References
 

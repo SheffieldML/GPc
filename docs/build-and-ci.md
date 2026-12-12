@@ -108,6 +108,7 @@ Full MATLAB/`mex` is not assumed in CI. Numeric `.mat` fixtures under `matfiles/
 | **CMake CI** | Soft today ([CIP-0021](../cip/cip0021.md) Phase 1). Phase 2 waiver (2026-12-07): next flip hard-fails **Compile** smoke only; **CTest stays soft**; makefile **Reference** stays the authoritative hard gate |
 | **Coverage** | Ubuntu only (tier 2 path + main/dispatch): `COVERAGE=1`, lcov, Codecov upload; CIP-0054 hub floors (`scripts/hub_coverage_thresholds.txt`, via `check_hub_coverage.sh`) including CIP-0011 **`CGp.cpp` ≥ 95%** |
 | **Wheels** | Tier 2 (hard check): cibuildwheel manylinux + macos-15 + windows-2022; auditwheel/delocate/delvewheel; pytest + native-dep check ([CIP-002C](../cip/cip002C.md) / [CIP-0055](../cip/cip0055.md) Closed) |
+| **Release validation** | Soft ([CIP-0060](../cip/cip0060.md)): `python/release_validation` (`-m release`) + `check_capability_matrix.py`; optional on repaired wheels |
 | **Publish wheels** | Tier 4: build Linux/macOS/Windows wheels; optional TestPyPI or PyPI (OIDC Trusted Publisher); Release attaches `.whl` assets |
 | **Bench timing** | Soft (tier 2): `RELEASE=1` fixed cases; artifact + warn-only self-baseline vs main ([CIP-002D](../cip/cip002D.md) QW8) |
 

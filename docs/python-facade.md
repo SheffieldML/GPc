@@ -2,8 +2,8 @@
 
 Maintainer decisions for the NumPy-facing wrapper. Install and API recipes live in [`python/README.md`](../python/README.md); this page records why the surface looks the way it does.
 
-**Design**: [CIP-001D](../cip/cip001D.md) · [CIP-002F](../cip/cip002F.md) · [CIP-0020](../cip/cip0020.md) · [CIP-002C](../cip/cip002C.md) · [CIP-0033](../cip/cip0033.md) · [CIP-0034](../cip/cip0034.md) · [CIP-0036](../cip/cip0036.md) · [CIP-0038](../cip/cip0038.md) · [CIP-003A](../cip/cip003A.md) · [CIP-002A](../cip/cip002A.md) · [CIP-004B](../cip/cip004B.md) · [CIP-004C](../cip/cip004C.md)–[CIP-0052](../cip/cip0052.md)  
-**Requirements**: [REQ-000E](../requirements/req000E_gpy-facing-python-facade.md) · [REQ-0017](../requirements/req0017_python-facade-help-docstrings.md) · [REQ-0019](../requirements/req0019_nonconjugate-inference-ep-laplace.md) · [REQ-001B](../requirements/req001B_gpy-aligned-likelihood-zoo.md)  
+**Design**: [CIP-001D](../cip/cip001D.md) · [CIP-002F](../cip/cip002F.md) · [CIP-0020](../cip/cip0020.md) · [CIP-002C](../cip/cip002C.md) · [CIP-0055](../cip/cip0055.md) · [CIP-0033](../cip/cip0033.md) · [CIP-0034](../cip/cip0034.md) · [CIP-0036](../cip/cip0036.md) · [CIP-0038](../cip/cip0038.md) · [CIP-003A](../cip/cip003A.md) · [CIP-002A](../cip/cip002A.md) · [CIP-004B](../cip/cip004B.md) · [CIP-004C](../cip/cip004C.md)–[CIP-0052](../cip/cip0052.md) · [CIP-005D](../cip/cip005D.md) · [CIP-005E](../cip/cip005E.md) · [CIP-0053](../cip/cip0053.md) · [CIP-005A](../cip/cip005A.md) · [CIP-0057](../cip/cip0057.md) · [CIP-0060](../cip/cip0060.md)  
+**Requirements**: [REQ-000E](../requirements/req000E_gpy-facing-python-facade.md) · [REQ-0017](../requirements/req0017_python-facade-help-docstrings.md) · [REQ-0019](../requirements/req0019_nonconjugate-inference-ep-laplace.md) · [REQ-001B](../requirements/req001B_gpy-aligned-likelihood-zoo.md) · [REQ-0024](../requirements/req0024_gpy-116-full-equivalence.md) · [REQ-0025](../requirements/req0025_release-validation-suite.md)  
 **Compression**: [compression-checklist-000A-0052.md](./compression-checklist-000A-0052.md)
 
 ## Role
@@ -21,7 +21,7 @@ One wrapped model is **not free-threaded**. Do not share a live model across thr
 3. **Ergonomics ≈ GPy recipes**, not Parameterized/`__setattr__` magic. Paths use the CIP-0014 grammar; optional `m['rbf.lengthscale']` sugar delegates to it.
 4. **NumPy at the boundary only.** No Python callbacks inside objective, gradient, kernel compute, or sparse factorisation. Outer-iteration observers ([CIP-001E](../cip/cip001E.md)) are allowed; opt-out is free.
 5. **Same modelling subset as native tutorials** first (FTC, sparse DTCVAR, MLP/arccos, GPy-form `kern` / compound `+`). Loud errors on shape/path mistakes.
-6. **Build:** day-to-day editable via `python/Makefile` against root `libgp`; **Linux/macOS wheels** via scikit-build-core + thin CMake ([CIP-0020](../cip/cip0020.md) / [CIP-002C](../cip/cip002C.md) Closed). **Windows wheels** → [CIP-0055](../cip/cip0055.md). Make remains the blessed native/CI path. PyPI production publish is maintainer sign-off after TestPyPI smoke.
+6. **Build:** day-to-day editable via `python/Makefile` against root `libgp`; **Linux/macOS/Windows wheels** via scikit-build-core + thin CMake ([CIP-0020](../cip/cip0020.md) / [CIP-002C](../cip/cip002C.md) / [CIP-0055](../cip/cip0055.md) Closed). Make remains the blessed native/CI path. PyPI production publish is maintainer sign-off after TestPyPI smoke.
 
 Deferred from 001D close: richer CIP-001E optimiser/model display landed with [CIP-001E](../cip/cip001E.md). Living checklist: [`python/docs/subset_checklist.md`](../python/docs/subset_checklist.md).
 
@@ -36,9 +36,9 @@ Deferred from 001D close: richer CIP-001E optimiser/model display landed with [C
 | Uncollapsed SVGP API | `GPy.core.SVGP` / paramz graph | `gpc.models.SVGP` wraps `CSvgp` (Hensman); FutureWarning on old `approx` usage | CIP-005C Wave 2 ✅ |
 | SVI Bayesian GPLVM | Minibatch BGPLVM in Python | `gpc.SviBayesianGPLVM` via `CSviBayesGplvm` | CIP-005C Wave 2 ✅ |
 | EP/Laplace knobs | `eta` / `delta` / iteration controls on the model | `GPClassification.ep_eta/delta`, `laplace_tol/jitter/max_iters` | CIP-005C Wave 2 ✅ |
-| Multi-class latent ESS | Block softmax / robust-max slice | Elementwise ESS only | [CIP-005A](../cip/cip005A.md) Accepted |
-| Windows `pip install` | Wheel on Win | Soft-gated Windows cibuildwheel In Progress | [CIP-0055](../cip/cip0055.md) |
-| `paramz` graph | Attribute/`__setattr__` / regex indexing | Path get/set + optional `m['…']` sugar | REQ-000E non-goal |
+| Multi-class latent ESS | Block softmax / robust-max slice | `elliptical_slice` → `(S,N,C)` | [CIP-005A](../cip/cip005A.md) ✅ |
+| Windows `pip install` | Wheel on Win | Hard-gated `windows-2022` wheels + delvewheel | [CIP-0055](../cip/cip0055.md) ✅ |
+| `paramz` / ParameterTree | Attribute/`__setattr__` / regex indexing | Path get/set + optional `m['…']` sugar | [CIP-005F](../cip/cip005F.md) Proposed (gated) |
 
 Porting map for the common cookbook: [`python/docs/gpy_side_by_side.md`](../python/docs/gpy_side_by_side.md). Tutorial ↔ façade matrix: [`python/docs/subset_checklist.md`](../python/docs/subset_checklist.md).
 
@@ -56,10 +56,16 @@ Porting map for the common cookbook: [`python/docs/gpy_side_by_side.md`](../pyth
 ## Classification ([CIP-0033](../cip/cip0033.md) / [CIP-0034](../cip/cip0034.md) / [CIP-0036](../cip/cip0036.md))
 
 - **`gpc.GPClassification(X, Y, kernel=..., inference="ep"|"laplace")`** — dense FTC Bernoulli–probit; EP is the default GPy path; Laplace optional with full latent predict (CIP-0036).
-- Predictive: `predict` / `predict_noiseless` → latent \(f_*\); `predict_proba` / `predictive_probabilities` → \(P(y=1)\). Sparse EP / EPDTC deferred.
-- Teaching: [`python/examples/basic_classification.ipynb`](../python/examples/basic_classification.ipynb); capability matrix in [CIP-0036](../cip/cip0036.md) / [gpy_side_by_side](../python/docs/gpy_side_by_side.md).
+- Predictive: `predict` / `predict_noiseless` → latent \(f_*\); `predict_proba` / `predictive_probabilities` → \(P(y=1)\).
+- **Sparse EP / EPDTC ([CIP-005D](../cip/cip005D.md)):** `SparseGPClassification` and `GPClassification(approx="epdtc")` on `CGp`; example `python/examples/sparse_ep_classification.py`.
+- **IVM ([CIP-005E](../cip/cip005E.md)):** `gpc.IVM` / `gpc.models.IVM` over native `CIvm`; example `python/examples/ivm_unitsquare.py`.
+- Teaching: [`python/examples/basic_classification.ipynb`](../python/examples/basic_classification.ipynb); capability matrix in [gpy-116-capability-matrix.md](./gpy-116-capability-matrix.md) / [gpy_side_by_side](../python/docs/gpy_side_by_side.md).
 - C++: `CGp::setEpInference` / `setLaplaceInference` / `laplaceLatentMeanVar`; tutorial [cgp_ep_classification](./tutorials/cgp_ep_classification.md). Large-\(N\) active-set remains IVM ([ivm_unitsquare](./tutorials/ivm_unitsquare.md)).
 - Likelihood site caches are not façade-visible; ADF state lives in inference workspaces ([CIP-0034](../cip/cip0034.md)).
+
+## Release validation ([CIP-0060](../cip/cip0060.md) / [REQ-0025](../requirements/req0025_release-validation-suite.md))
+
+`python/release_validation/` holds short construct → train → predict/sample idioms keyed to the capability matrix, plus persistence smokes. Run with `pytest python/release_validation -m release`. Matrix drift: `python python/scripts/check_capability_matrix.py`. Soft CI: `.github/workflows/release-validation.yml`; wheel `test-command` can include the release marker. Emukit downstream smokes stay [CIP-0061](../cip/cip0061.md).
 
 ## Likelihood zoo ([CIP-003A](../cip/cip003A.md) / [CIP-003E](../cip/cip003E.md) / [CIP-004E](../cip/cip004E.md))
 

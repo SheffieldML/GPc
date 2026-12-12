@@ -66,12 +66,16 @@ archs = ["auto64"]
 test-extras = ["test"]
 # Clear pythonpath from pyproject (local editable uses pythonpath=["."]); otherwise
 # pytest imports the source tree gpc/ without _gpc instead of the installed wheel.
+# Run unit tests and release_validation as separate pytest invocations: a joint
+# `tests release_validation -m release` still *collects* all of tests/ (and
+# imports source-tree gpc without _gpc) before the marker filter applies.
 test-command = [
   "python {package}/scripts/check_native_deps.py",
   "python {package}/scripts/check_capability_matrix.py",
-  "pytest {package}/tests {package}/release_validation -m release -q -o pythonpath=",
+  "pytest {package}/tests -q -o pythonpath=",
+  "pytest {package}/release_validation -m release -q -o pythonpath=",
 ]
-# CIP-0055: Windows enabled (soft-gate job in wheels.yml); musl still skipped.
+# CIP-0055: Windows enabled (hard-gated in wheels.yml); musl still skipped.
 environment = { PIP_ONLY_BINARY = "numpy", OPENBLAS_NUM_THREADS = "1" }
 
 [tool.cibuildwheel.linux]

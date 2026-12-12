@@ -67,6 +67,9 @@ jobs:
           echo CMAKE_TOOLCHAIN_FILE=%GPC_VCPKG_ROOT%\scripts\buildsystems\vcpkg.cmake>> "%GITHUB_ENV%"
           echo CMAKE_PREFIX_PATH=%GPC_VCPKG_ROOT%\installed\x64-windows>> "%GITHUB_ENV%"
           echo VCPKG_TARGET_TRIPLET=x64-windows>> "%GITHUB_ENV%"
+          echo CMAKE_Fortran_COMPILER=ifx>> "%GITHUB_ENV%"
+          echo FC=ifx>> "%GITHUB_ENV%"
+          echo F77=ifx>> "%GITHUB_ENV%"
           echo PATH=%GPC_VCPKG_ROOT%\installed\x64-windows\bin;%PATH%>> "%GITHUB_ENV%"
 
       - name: Install macOS OpenBLAS + gfortran; align deployment target

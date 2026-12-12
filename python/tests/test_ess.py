@@ -53,11 +53,13 @@ def test_sparse_is_refused():
 
 
 def test_svgp_alias_is_refused():
+    # CIP-005C Wave 2: SVGP now wraps CSvgp (Hensman uncollapsed, no ESS).
+    # Like CSvgp/DeepGP it raises TypeError (no elliptical_slice method).
     X = np.linspace(0.0, 1.0, 6)[:, None]
     Y = np.sin(X)
     Z = X[:2].copy()
     svgp = gpc.models.SVGP(X, Y, Z)
-    with pytest.raises(gpc.GpcError, match="FTC"):
+    with pytest.raises(TypeError):
         gpc.inference.elliptical_slice(svgp, num_samples=2, burn_in=0)
 
 

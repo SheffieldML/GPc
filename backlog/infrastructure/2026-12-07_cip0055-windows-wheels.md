@@ -1,10 +1,10 @@
 ---
 id: "2026-12-07_cip0055-windows-wheels"
 title: "CIP-0055: Windows binary wheels (cibuildwheel + DLL repair)"
-status: "Proposed"
+status: "In Progress"
 priority: "Medium"
 created: "2026-12-07"
-last_updated: "2026-12-07"
+last_updated: "2026-12-12"
 category: "infrastructure"
 related_cips: ["0055"]
 owner: "Neil Lawrence"
@@ -43,6 +43,10 @@ Blocked on Accept of CIP-0055. Soft-gate first; align with Unix wheels.yml patte
 - Prior: [CIP-002C](../../cip/cip002C.md) Phase D deferred; [CIP-002B](../../cip/cip002B.md)
 
 ## Progress Updates
+
+### 2026-12-12
+
+CIP-0055 Accepted (CIP-005C Wave 4). Soft-gated Windows cibuildwheel job + delvewheel repair scaffold landed. Remaining: green Actions wheel, clean-venv smoke, publish-path docs, then Close CIP-0055.
 
 ### 2026-12-07
 

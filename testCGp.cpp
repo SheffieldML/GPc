@@ -4758,16 +4758,30 @@ int testHermiteLegacyElboAndPathPriors()
     {
       cout << "sparse M=0 throws Error." << endl;
     }
+    // CIP-005D: DTC sparse EP is supported; other sparse approx types still refuse.
     ToyGp dtc(CGp::DTC);
     try
     {
       dtc.model->setEpInference(true);
+      fail += failTrue(dtc.model->isEpInference(),
+                       "setEpInference(DTC) enables sparse EP");
+      dtc.model->setEpInference(false);
+    }
+    catch(ndlexceptions::Error& e)
+    {
       fail += 1;
-      cout << "FAILURE: EP on sparse should throw." << endl;
+      cout << "FAILURE: EP on DTC should succeed: " << e.what() << endl;
+    }
+    ToyGp fitc(CGp::FITC);
+    try
+    {
+      fitc.model->setEpInference(true);
+      fail += 1;
+      cout << "FAILURE: EP on FITC sparse should throw." << endl;
     }
     catch(ndlexceptions::Error&)
     {
-      cout << "setEpInference(sparse) throws Error." << endl;
+      cout << "setEpInference(FITC) throws Error." << endl;
     }
     try
     {

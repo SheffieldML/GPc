@@ -18,6 +18,9 @@ class CLaplaceInference
   void setMaxIters(unsigned int n) { maxIters = n; }
   void setTol(double t) { tol = t; }
   void setJitter(double j) { jitter = j; }
+  unsigned int getMaxIters() const { return maxIters; }
+  double getTol() const { return tol; }
+  double getJitter() const { return jitter; }
   // CIP-003A: attach observation model for generalised Laplace (nullptr → probit).
   void setNoise(const CNoise* n) { pnoise = n; }
   const CNoise* getNoise() const { return pnoise; }

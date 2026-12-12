@@ -17,6 +17,7 @@
 #include "CModelDescription.h"
 #include "CMrd.h"
 #include "CNoise.h"
+#include "CSviBayesGplvm.h"
 
 namespace py = pybind11;
 
@@ -177,6 +178,46 @@ private:
   unsigned int numActive = 10;
   std::string kernelType;
   std::unique_ptr<CMrd> model;
+};
+
+// CIP-005C Wave 2 / CIP-0030 Phase 4b: Python façade for CSviBayesGplvm.
+class PySviBayesGplvm
+{
+public:
+  PySviBayesGplvm(py::array_t<double, py::array::c_style | py::array::forcecast> Y,
+                  unsigned int input_dim = 2,
+                  unsigned int num_inducing = 10,
+                  double beta = 1.0,
+                  const std::string& kernel = "rbf",
+                  int verbosity = 0);
+
+  ~PySviBayesGplvm() = default;
+
+  void optimize(unsigned int iters = 100,
+                int batch_size = -1,
+                double adam_lr = 1e-2,
+                bool messages = false);
+  double objective() const;
+  double elbo() const;
+
+  py::array_t<double> latent_mean() const;
+  py::array_t<double> latent_variance() const;
+  py::array_t<double> inducing_inputs() const;
+
+  std::string to_string() const;
+
+  unsigned int n() const;
+  unsigned int input_dim() const { return latentDim; }
+  unsigned int output_dim() const;
+  unsigned int num_inducing() const { return numActive; }
+  const std::string& kernel_type() const { return kernelType; }
+
+private:
+  unsigned int latentDim = 2;
+  unsigned int numActive = 10;
+  std::string kernelType;
+  std::unique_ptr<CCmpndKern> kern;
+  std::unique_ptr<CSviBayesGplvm> model;
 };
 
 void bind_gplvm(py::module_& m);

@@ -26,7 +26,8 @@ void CEpSites::zeros()
 CEpInference::CEpInference()
   : maxIters(100), eta(1.0), delta(1.0), tol(1e-6), jitter(1e-6),
     itersUsed(0), didConverge(false), logMarginal(0.0), logZTilde(0.0),
-    haveGradCache(false)
+    haveGradCache(false), dtcLogDetLLT(0.0), dtcLogDetKuu(0.0),
+    dtcHaveCache(false)
 {
 }
 
@@ -569,4 +570,311 @@ void CEpInference::predictiveMeanVarBlock(unsigned int k,
       v = ndlutil::EPS;
     varDiag.setVal(v, t, 0);
   }
+}
+
+// ---- CIP-005D: sparse DTC EP ----
+
+double CEpInference::runDTC(const CMatrix& Kmm, const CMatrix& Kmn,
+                             const CMatrix& Y, CEpSites& sites,
+                             CMatrix& mu, CMatrix& varDiag,
+                             const CMatrix* m0OrNull)
+{
+  const unsigned int M = Kmm.getRows();
+  const unsigned int N = Kmn.getCols();
+  DIMENSIONMATCH(Kmm.getCols() == M);
+  DIMENSIONMATCH(Kmn.getRows() == M);
+  DIMENSIONMATCH(Y.getRows() == N);
+  DIMENSIONMATCH(Y.getCols() == 1);
+
+  CMatrix m0(N, 1);
+  m0.zeros();
+  if(m0OrNull != 0)
+  {
+    DIMENSIONMATCH(m0OrNull->getRows() == N);
+    m0.deepCopy(*m0OrNull);
+  }
+
+  // LLT0 = K_uu + jitter*I
+  CMatrix LLT0(Kmm);
+  for(unsigned int i = 0; i < M; i++)
+    LLT0.setVal(LLT0.getVal(i, i) + jitter, i, i);
+  LLT0.setSymmetric(true);
+
+  // Cholesky of K_uu for log|K_uu| and predictive.
+  dtcU0.deepCopy(LLT0);
+  dtcU0.jitChol(dtcU0);
+  dtcLogDetKuu = 0.0;
+  for(unsigned int i = 0; i < M; i++)
+  {
+    const double u = dtcU0.getVal(i, i);
+    BOUNDCHECK(u > 0.0);
+    dtcLogDetKuu += 2.0 * log(u);
+  }
+
+  sites.resize(N);
+  sites.zeros();
+  haveGradCache = false;
+  dtcHaveCache = false;
+
+  mu.resize(N, 1);
+  varDiag.resize(N, 1);
+
+  // Build LLT = LLT0 + K_uf diag(tau) K_uf^T using scaled K_uf columns (syrk).
+  // Recompute: given current sites, update V, Sigma_diag, mu.
+  auto recompute = [&]() {
+    CMatrix KufSqrtTau(M, N);
+    for(unsigned int j = 0; j < N; j++)
+    {
+      const double st = sqrt(max(sites.tau.getVal(j, 0), 0.0));
+      for(unsigned int i = 0; i < M; i++)
+        KufSqrtTau.setVal(Kmn.getVal(i, j) * st, i, j);
+    }
+    CMatrix LLT(LLT0);
+    LLT.syrk(KufSqrtTau, 1.0, 1.0, "u", "n"); // LLT += KufSqrtTau KufSqrtTau^T (upper)
+    LLT.setSymmetric(true);
+
+    dtcUllt.deepCopy(LLT);
+    dtcUllt.jitChol(dtcUllt);
+    dtcLogDetLLT = 0.0;
+    for(unsigned int i = 0; i < M; i++)
+      dtcLogDetLLT += 2.0 * log(dtcUllt.getVal(i, i));
+
+    // V = Ullt^{-T} K_uf
+    dtcV.deepCopy(Kmn);
+    dtcV.trsm(dtcUllt, 1.0, "l", "u", "t", "n");
+
+    // Sigma_diag[j] = sum_i V[i,j]^2
+    for(unsigned int j = 0; j < N; j++)
+    {
+      double sii = 0.0;
+      for(unsigned int i = 0; i < M; i++)
+        sii += dtcV.getVal(i, j) * dtcV.getVal(i, j);
+      if(sii < ndlutil::EPS)
+        sii = ndlutil::EPS;
+      varDiag.setVal(sii, j, 0);
+    }
+
+    // vCentered = v - tau * m0
+    dtcVCentered.resize(N, 1);
+    for(unsigned int i = 0; i < N; i++)
+      dtcVCentered.setVal(sites.v.getVal(i, 0) - sites.tau.getVal(i, 0) * m0.getVal(i, 0), i, 0);
+
+    // Vvc = V * vCentered (M×1)
+    dtcVvc.resize(M, 1);
+    dtcVvc.gemvColCol(0, dtcV, dtcVCentered, 0, 1.0, 0.0, "n");
+
+    // mu = V^T Vvc + m0
+    mu.gemvColCol(0, dtcV, dtcVvc, 0, 1.0, 0.0, "t");
+    for(unsigned int i = 0; i < N; i++)
+      mu.addVal(m0.getVal(i, 0), i, 0);
+  };
+
+  recompute();
+
+  CMatrix tauCav(N, 1), vCav(N, 1), Zhat(N, 1);
+  CEpSites sitesOld;
+  sitesOld.resize(N);
+  didConverge = false;
+  itersUsed = 0;
+
+  for(unsigned int it = 0; it < maxIters; it++)
+  {
+    sitesOld.tau.deepCopy(sites.tau);
+    sitesOld.v.deepCopy(sites.v);
+
+    for(unsigned int i = 0; i < N; i++)
+    {
+      const double sii = varDiag.getVal(i, 0);
+      const double mui = mu.getVal(i, 0);
+      const double tauSite = sites.tau.getVal(i, 0);
+      const double vSite = sites.v.getVal(i, 0);
+
+      double tCav = 1.0 / sii - eta * tauSite;
+      double vC = mui / sii - eta * vSite;
+      if(!(tCav > ndlutil::EPS))
+        tCav = ndlutil::EPS;
+      tauCav.setVal(tCav, i, 0);
+      vCav.setVal(vC, i, 0);
+
+      double Zh = 0.0, muHat = 0.0, s2Hat = 0.0;
+      ndlnoise::bernoulliProbitEpMoments(Zh, muHat, s2Hat, Y.getVal(i, 0), tCav, vC);
+      Zhat.setVal(Zh, i, 0);
+
+      const double dTau = (delta / eta) * (1.0 / s2Hat - 1.0 / sii);
+      const double dV = (delta / eta) * (muHat / s2Hat - mui / sii);
+      double tauNew = tauSite + dTau;
+      if(tauNew < ndlutil::EPS)
+        tauNew = ndlutil::EPS;
+      sites.tau.setVal(tauNew, i, 0);
+      sites.v.setVal(vSite + dV, i, 0);
+    }
+
+    recompute();
+
+    double maxDiff = 0.0;
+    for(unsigned int i = 0; i < N; i++)
+    {
+      maxDiff = max(maxDiff, fabs(sites.tau.getVal(i, 0) - sitesOld.tau.getVal(i, 0)));
+      maxDiff = max(maxDiff, fabs(sites.v.getVal(i, 0) - sitesOld.v.getVal(i, 0)));
+    }
+    itersUsed = it + 1;
+    if(it > 0 && maxDiff < tol)
+    {
+      didConverge = true;
+      break;
+    }
+  }
+
+  // logZTilde: same formula as dense EP.
+  logZTilde = 0.0;
+  for(unsigned int i = 0; i < N; i++)
+  {
+    const double tS = sites.tau.getVal(i, 0);
+    const double vS = sites.v.getVal(i, 0);
+    const double tC = tauCav.getVal(i, 0);
+    const double vC = vCav.getVal(i, 0);
+    const double Zh = max(Zhat.getVal(i, 0), ndlutil::EPS);
+    const double den = tC + tS;
+    logZTilde += log(Zh)
+                 + 0.5 * log(2.0 * M_PI)
+                 + 0.5 * log(1.0 + tS / tC)
+                 - 0.5 * (vS * vS) / den
+                 + 0.5 * (vC * ((tS / tC) * vC - 2.0 * vS) / den);
+  }
+
+  // Gaussian DTC term: 0.5*(-N*log(2pi) - (logDetLLT - logDetKuu) + ||Vvc||^2 - meanTerm)
+  // ||Vvc||^2 = dtcVvc^T dtcVvc = vCentered^T K_uf^T LLT^{-1} K_uf vCentered
+  double quad = dtcVvc.dotColCol(0, dtcVvc, 0);
+  double meanTerm = 0.0;
+  for(unsigned int i = 0; i < N; i++)
+  {
+    const double Smp = sites.tau.getVal(i, 0) * m0.getVal(i, 0);
+    meanTerm += m0.getVal(i, 0) * (Smp - 2.0 * sites.v.getVal(i, 0));
+  }
+  logMarginal = 0.5 * (-(double)N * log(2.0 * M_PI)
+                        - (dtcLogDetLLT - dtcLogDetKuu)
+                        + quad - meanTerm)
+                + logZTilde;
+
+  // Store gradient state.
+  dtcTau.resize(N, 1);
+  for(unsigned int i = 0; i < N; i++)
+    dtcTau.setVal(sites.tau.getVal(i, 0), i, 0);
+  dtcKuf.deepCopy(Kmn);
+
+  // w = LLT^{-1} K_uf vCentered = Ullt^{-1} Vvc
+  dtcW.deepCopy(dtcVvc);
+  dtcW.trsm(dtcUllt, 1.0, "l", "u", "n", "n");
+
+  dtcHaveCache = true;
+  haveGradCache = false; // dense cache invalid after DTC run
+  return logMarginal;
+}
+
+void CEpInference::predictiveMeanVarDTC(const CMatrix& Kstar_u,
+                                         const CMatrix& kss,
+                                         CMatrix& mu, CMatrix& varDiag) const
+{
+  if(!dtcHaveCache)
+    throw ndlexceptions::Error(
+        "CEpInference::predictiveMeanVarDTC requires a prior runDTC().");
+  const unsigned int nt = Kstar_u.getRows();
+  const unsigned int M = Kstar_u.getCols();
+  DIMENSIONMATCH(dtcW.getRows() == M);
+  DIMENSIONMATCH(kss.getRows() == nt);
+  mu.resize(nt, 1);
+  varDiag.resize(nt, 1);
+
+  // mu = K_star_u * w  (nt×M × M×1 → nt×1)
+  mu.gemvColCol(0, Kstar_u, dtcW, 0, 1.0, 0.0, "n");
+
+  // var_i = kss_i - ||U0^{-T} kstar_u_i||^2 + ||Ullt^{-T} kstar_u_i||^2
+  // Transpose K_star_u to M×nt for trsm.
+  CMatrix KstarT(M, nt);
+  for(unsigned int i = 0; i < M; i++)
+    for(unsigned int j = 0; j < nt; j++)
+      KstarT.setVal(Kstar_u.getVal(j, i), i, j);
+
+  CMatrix W0(KstarT);
+  W0.trsm(dtcU0, 1.0, "l", "u", "t", "n");   // W0 = U0^{-T} KstarT (M×nt)
+  CMatrix Wllt(KstarT);
+  Wllt.trsm(dtcUllt, 1.0, "l", "u", "t", "n"); // Wllt = Ullt^{-T} KstarT (M×nt)
+
+  for(unsigned int j = 0; j < nt; j++)
+  {
+    double quu = 0.0, qllt = 0.0;
+    for(unsigned int i = 0; i < M; i++)
+    {
+      const double w0ij = W0.getVal(i, j);
+      const double wlltij = Wllt.getVal(i, j);
+      quu += w0ij * w0ij;
+      qllt += wlltij * wlltij;
+    }
+    double v = kss.getVal(j, 0) - quu + qllt;
+    if(v < ndlutil::EPS)
+      v = ndlutil::EPS;
+    varDiag.setVal(v, j, 0);
+  }
+}
+
+void CEpInference::fillDLDKuuDTC(CMatrix& dLdKuu) const
+{
+  if(!dtcHaveCache)
+    throw ndlexceptions::Error(
+        "CEpInference::fillDLDKuuDTC requires a prior runDTC().");
+  const unsigned int M = dtcW.getRows();
+  dLdKuu.resize(M, M);
+
+  // Kuu^{-1}: solve I via two trsm on U0.
+  CMatrix KuuInv(M, M);
+  KuuInv.eye();
+  KuuInv.trsm(dtcU0, 1.0, "l", "u", "t", "n");
+  KuuInv.trsm(dtcU0, 1.0, "l", "u", "n", "n");
+
+  // LLT^{-1}: solve I via two trsm on Ullt.
+  CMatrix LltInv(M, M);
+  LltInv.eye();
+  LltInv.trsm(dtcUllt, 1.0, "l", "u", "t", "n");
+  LltInv.trsm(dtcUllt, 1.0, "l", "u", "n", "n");
+
+  // dL/dKuu = 0.5 * (Kuu^{-1} - LLT^{-1} - w w^T)
+  for(unsigned int i = 0; i < M; i++)
+    for(unsigned int j = i; j < M; j++)
+    {
+      const double val = 0.5 * (KuuInv.getVal(i, j) - LltInv.getVal(i, j)
+                                - dtcW.getVal(i, 0) * dtcW.getVal(j, 0));
+      dLdKuu.setVal(val, i, j);
+      if(j != i)
+        dLdKuu.setVal(val, j, i);
+    }
+  dLdKuu.setSymmetric(true);
+}
+
+void CEpInference::fillDLDKufDTC(CMatrix& dLdKuf) const
+{
+  if(!dtcHaveCache)
+    throw ndlexceptions::Error(
+        "CEpInference::fillDLDKufDTC requires a prior runDTC().");
+  const unsigned int M = dtcW.getRows();
+  const unsigned int N = dtcKuf.getCols();
+  DIMENSIONMATCH(dtcKuf.getRows() == M);
+  dLdKuf.resize(M, N);
+
+  // Pw = K_uf^T w  (N×1)
+  CMatrix Pw(N, 1);
+  Pw.gemvColCol(0, dtcKuf, dtcW, 0, 1.0, 0.0, "t");
+
+  // LLT^{-1} K_uf = Ullt^{-1} V  (M×N): V = Ullt^{-T} K_uf already stored in dtcV
+  CMatrix LltInvKuf(dtcV);
+  LltInvKuf.trsm(dtcUllt, 1.0, "l", "u", "n", "n"); // U X = V → X = U^{-1} V = LLT^{-1} K_uf
+
+  // dL/dKuf[i,j] = w[i]*(vCentered[j] - tau[j]*Pw[j]) - LLT^{-1}K_uf[i,j]*tau[j]
+  for(unsigned int i = 0; i < M; i++)
+    for(unsigned int j = 0; j < N; j++)
+    {
+      const double tau_j = dtcTau.getVal(j, 0);
+      const double val = dtcW.getVal(i, 0) * (dtcVCentered.getVal(j, 0) - tau_j * Pw.getVal(j, 0))
+                        - LltInvKuf.getVal(i, j) * tau_j;
+      dLdKuf.setVal(val, i, j);
+    }
 }

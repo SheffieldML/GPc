@@ -55,17 +55,18 @@ def test_optimize_restarts_robust_handles_failures():
 
 
 def test_svgp_alias_and_restarts():
+    # CIP-005C Wave 2: SVGP now wraps CSvgp (Hensman uncollapsed, Adam + CVI).
+    # optimize_restarts is SCG-based and not available; use optimize() (Adam).
+    # For collapsed DTCVAR + optimize_restarts use SparseGPRegression.
     X = np.linspace(0.0, 3.0, 24)[:, None]
     Y = np.cos(X)
     Z = np.linspace(0.0, 3.0, 6)[:, None]
-    m = gpc.models.SVGP(X, Y, Z, kernel=gpc.kern.RBF(1), name="my_svgp")
-    runs = m.optimize_restarts(num_restarts=2, verbose=False, seed=11, iters=20)
-    assert len(runs) == 2
+    m = gpc.models.SVGP(X, Y, Z, kernel="rbf", name="my_svgp")
+    m.optimize(iters=20)
     mu, var = m.predict(X[:5])
     assert mu.shape == (5, 1)
     assert var.shape == (5, 1)
     assert "my_svgp" in str(m)
-    assert "my_svgp" in m._repr_html_()
 
 
 def test_sparse_gp_classification_alias():

@@ -74,3 +74,33 @@ def test_sparse_inference_rejected():
     X, Y = _toy()
     with pytest.raises(gpc.GpcError):
         gpc.GPClassification(X, Y, inference="epdtc")
+
+
+# ── CIP-005C Wave 2: EP/Laplace knobs ────────────────────────────────────────
+
+def test_ep_knobs_defaults_and_set():
+    """GPClassification exposes ep_eta / ep_delta (CIP-005C Wave 2)."""
+    X, Y = _toy()
+    m = gpc.GPClassification(X, Y, inference="ep")
+    assert m.ep_eta == pytest.approx(1.0)
+    assert m.ep_delta == pytest.approx(1.0)
+    m.ep_eta = 0.5
+    assert m.ep_eta == pytest.approx(0.5)
+    m.ep_delta = 0.8
+    assert m.ep_delta == pytest.approx(0.8)
+    # Model still computes a finite objective after knob changes.
+    assert np.isfinite(m.objective())
+
+
+def test_laplace_knobs_defaults_and_set():
+    """GPClassification exposes laplace_tol / laplace_jitter / laplace_max_iters."""
+    X, Y = _toy()
+    m = gpc.GPClassification(X, Y, inference="laplace")
+    assert m.laplace_tol == pytest.approx(1e-4)
+    assert m.laplace_jitter == pytest.approx(1e-6)
+    assert m.laplace_max_iters == 30
+    m.laplace_tol = 1e-6
+    assert m.laplace_tol == pytest.approx(1e-6)
+    m.laplace_max_iters = 50
+    assert m.laplace_max_iters == 50
+    assert np.isfinite(m.objective())

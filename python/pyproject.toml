@@ -56,8 +56,9 @@ CMAKE_BUILD_TYPE = "Release"
 [tool.cibuildwheel]
 build = "cp31{0,1,2,3}-*"
 # cibuildwheel 3.x no longer enables PyPy by default, so do not skip pp*
-# (that selector warns and has no effect). Keep win/musl skipped until Phase D.
-skip = "*-win* *-musllinux*"
+# (that selector warns and has no effect). CIP-0055: Windows no longer skipped;
+# musllinux remains out of scope.
+skip = "*-musllinux*"
 archs = ["auto64"]
 test-extras = ["test"]
 # Clear pythonpath from pyproject (local editable uses pythonpath=["."]); otherwise
@@ -66,7 +67,7 @@ test-command = [
   "python {package}/scripts/check_native_deps.py",
   "pytest {package}/tests -q -o pythonpath=",
 ]
-# Soft matrix: no Windows until Phase D (CIP-002B).
+# CIP-0055: Windows enabled (soft-gate job in wheels.yml); musl still skipped.
 environment = { PIP_ONLY_BINARY = "numpy", OPENBLAS_NUM_THREADS = "1" }
 
 [tool.cibuildwheel.linux]
@@ -92,3 +93,12 @@ environment = { CMAKE_BUILD_TYPE = "Release", PIP_ONLY_BINARY = "numpy", OPENBLA
 # Default repair = delocate-wheel. Deployment target comes from the Actions env
 # (aligned to brew bottle minOS). Do not set a stale low target here.
 environment = { CMAKE_BUILD_TYPE = "Release", PIP_ONLY_BINARY = "numpy", OPENBLAS_NUM_THREADS = "1" }
+
+# CIP-0055: MSVC + ifx + Ninja + vcpkg OpenBLAS/LAPACK/pybind11 (mirrors compile.yml).
+# delvewheel vendors OpenBLAS / Fortran runtime DLLs. CMAKE_* toolchain paths and
+# CMAKE_ARGS come from wheels.yml (forward-slash vcpkg paths). Generator must be
+# Ninja: the default VS generator cannot identify Intel ifx.
+[tool.cibuildwheel.windows]
+before-build = "pip install delvewheel"
+repair-wheel-command = "delvewheel repair -w {dest_dir} {wheel}"
+environment = { CMAKE_BUILD_TYPE = "Release", PIP_ONLY_BINARY = "numpy", OPENBLAS_NUM_THREADS = "1", CMAKE_GENERATOR = "Ninja", CMAKE_CXX_COMPILER = "cl", CMAKE_Fortran_COMPILER = "ifx", FC = "ifx", F77 = "ifx" }

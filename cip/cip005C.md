@@ -1,0 +1,122 @@
+---
+author: "Neil Lawrence"
+created: "2026-12-12"
+id: "005C"
+last_updated: "2026-12-12"
+status: "Accepted"
+compressed: false
+related_requirements: ["0024", "000E", "0008", "0019"]
+related_cips: ["001D", "0033", "0036", "0050", "0055", "005A", "005B", "005D", "005E", "005F"]
+tags:
+- cip
+- gpy
+- parity
+- python
+- facade
+- programme
+title: "GPy 1.16 full equivalence programme via gpc"
+---
+
+# CIP-005C: GPy 1.16 full equivalence programme via `gpc`
+
+> CIPs describe HOW to achieve requirements (WHAT). This umbrella CIP implements [REQ-0024](../requirements/req0024_gpy-116-full-equivalence.md): full GPy **1.16.0** modelling equivalence through `gpc` with GPy-shaped APIs, while parameter access targets GPy’s post-`paramz` `ParameterTree` / pytree destination (not a paramz clone).
+
+## Status
+
+- [x] Proposed - Initial idea documented
+- [x] Accepted - Approved, ready to start work (2026-12-12; plan execution)
+- [x] In Progress - Actively being implemented
+- [ ] Implemented - Work complete, awaiting verification
+- [ ] Closed - Verified and complete
+- [ ] Rejected - Will not be implemented
+- [ ] Deferred - Postponed
+
+## Summary
+
+GPyc `0.1.0a14` already covers most of GPy `v1.16.0` modelling. This programme closes the remaining product gaps and elevates the façade bar from “documented subset” ([REQ-000E](../requirements/req000E_gpy-facing-python-facade.md)) to **full capability + GPy-shaped APIs**, with parameters aligned to GPy’s scheduled paramz removal.
+
+**Waves**
+
+1. Classifier parity — sparse EP/EPDTC ([CIP-005D](./cip005D.md)) + IVM façade ([CIP-005E](./cip005E.md))
+2. Remaining modelling / naming gaps (SVI BGPLVM, Hensman `SVGP` rename, EP/Laplace knobs, [CIP-005A](./cip005A.md), public-name audit)
+3. Post-`paramz` ParameterTree API ([CIP-005F](./cip005F.md); storage prerequisite [CIP-005B](./cip005B.md) Part 4 after GPyc `0.1.0`)
+4. Packaging / teaching / matrix validation ([CIP-0055](./cip0055.md), notebooks, REQ-0024 Validated)
+
+Living matrix: [docs/gpy-116-capability-matrix.md](../docs/gpy-116-capability-matrix.md).
+
+## Motivation
+
+- **Interoperate With the GP Ecosystem**: GPy 1.16 users migrate without losing routes.
+- **Compose Through Interfaces**: New surfaces wrap existing C++ contracts.
+- **Assert Invariants and Verify Against Reference**: Matrix rows need parity tests vs GPy 1.16.0 or native gold standards.
+- **Flexibility Without a Performance Tax**: No Python in SCG / kernel hot paths; no paramz clone.
+
+## Detailed Description
+
+### Locked decisions
+
+1. **Bar:** API-shaped equivalence for every GPy 1.16 modelling capability.
+2. **Parameters:** Path / `ParameterTree` / pytree (CIP-0050 ties; CIP-005B leaf schema; CIP-005F façade). Attribute sugar only as wrappers over paths/trees.
+3. **Wave 1 first:** Sparse EP/EPDTC + IVM façade.
+
+### Non-goals
+
+- Cloning `paramz` / `Parameterized` / regex `IndexOperations`.
+- Bit-identical numerics.
+- Replacing native CLI as primary share format ([REQ-0009](../requirements/req0009_gpy-tutorial-parity-native.md)).
+- [CIP-0056](./cip0056.md) sparse LQ ≤1.3× (performance, not capability) — adjacent only.
+
+## Implementation Plan
+
+1. Phase 0: REQ-0024 + this CIP + capability matrix scaffold.
+2. Wave 1: Accept and implement CIP-005D / CIP-005E.
+3. Wave 2: Execute Ready backlog and accept CIP-005A; SVGP rename; name audit.
+4. Wave 3: Draft CIP-005F; implement after CIP-005B Part 4 / `0.1.0`.
+5. Wave 4: CIP-0055 Windows wheels; notebook ports; REQ-0024 Validated when matrix is green.
+
+## Backward Compatibility
+
+- Additive façades and sparse EP enablement. Collapsed `SVGP` DTCVAR alias gets a deprecation path when Hensman naming lands (Wave 2).
+- Path APIs unchanged; ParameterTree is additive.
+
+## Testing Strategy
+
+- Per child CIP: `checkGradients` and/or GPy 1.16.0 parity within `MATCHTOL` (or documented MC bands).
+- Capability matrix CI check (fail unmapped public names without a non-goal row) — Wave 4.
+
+## Related Requirements
+
+- [REQ-0024](../requirements/req0024_gpy-116-full-equivalence.md) (primary)
+- [REQ-000E](../requirements/req000E_gpy-facing-python-facade.md), [REQ-0008](../requirements/req0008_gpy-like-parameter-access.md), [REQ-0019](../requirements/req0019_nonconjugate-inference-ep-laplace.md)
+
+## Implementation Status
+
+- [x] Phase 0: REQ-0024 + CIP-005C + capability matrix scaffold
+- [x] Wave 1: CIP-005D sparse EP + CIP-005E IVM Closed
+- [x] Wave 2: modelling / naming gaps Closed (EP/Laplace knobs, SVGP rename, SVI BGPLVM, CIP-005A accepted, name-audit backlog)
+- [x] Wave 3: CIP-005F ParameterTree **Proposed** (implement after 005B Part 4 / `0.1.0`)
+- [x] Wave 4: CIP-0055 Accepted + Windows soft-gate scaffold + teaching examples
+- [ ] Matrix fully green (CIP-005A impl, CIP-0055 Close, CIP-005F) → REQ-0024 Validated; Close this CIP
+
+## Progress Updates
+
+### 2026-12-12 (Wave 3–4)
+CIP-005F remains Proposed (gated). CIP-0055 Accepted; `wheels.yml` / `pyproject.toml` Windows soft-gate + delvewheel; examples `sparse_ep_classification.py` / `ivm_unitsquare.py`. REQ-0024 stays In Progress until remaining matrix rows close.
+
+### 2026-12-12
+Proposed from delivery plan; Accepted immediately for plan execution. Spawned CIP-005D, CIP-005E, CIP-005F.
+
+## References
+
+- GPy 1.16.0 release; GPy `EPDTC`; GPy CIP-0017 ParameterTree
+- [docs/python-facade.md](../docs/python-facade.md) (gaps view)
+
+### 2026-12-12 (Wave 2 land)
+
+Wave 2 complete:
+- **EP/Laplace knobs**: Added `ep_eta`, `ep_delta` on `GPClassification` (via `CGp` ↔ `CEpInference`); added `laplace_tol`, `laplace_jitter`, `laplace_max_iters` (via `CGp` ↔ `CLaplaceInference`). Tests in `test_gp_classification.py` pass.
+- **SVGP rename**: `gpc.models.SVGP` now subclasses `CSvgp` (Hensman uncollapsed); passing `approx=` raises `FutureWarning` and delegates to old path. Tests in `test_csvgp.py` / `test_cip004c_gpy_models.py` / `test_ess.py` updated.
+- **SVI Bayesian GPLVM**: `PySviBayesGplvm` in `wrap_gplvm.cpp/h`; `CSviBayesGplvm.cpp` moved to `GPC_LIBGP_CXX_SOURCES`; `gpc.SviBayesianGPLVM` / `gpc.models.SviBayesianGPLVM` exposed. Smoke tests in `test_cip005C_wave2.py` pass.
+- **CIP-005A accepted**: status updated; backlog `2026-12-12_cip005A-multiclass-ess.md` created as Ready.
+- **Public-name audit backlog**: `2026-12-12_cip005C-gpy-public-name-audit.md` created as Ready.
+- **Docs**: `docs/gpy-116-capability-matrix.md` and `docs/python-facade.md` updated.

@@ -505,6 +505,96 @@ static int testCGpSoftmaxLaplace()
   return fail;
 }
 
+// CIP-005D: DTC EP with Z=X should match FTC EP log likelihood within 1e-5.
+static int testDtcEpMatchesFtcEp()
+{
+  const unsigned int n = 6;
+  CMatrix X(n, 1), Y(n, 1);
+  const double xs[] = {-1.5, -0.8, -0.2, 0.3, 0.9, 1.5};
+  const double ys[] = {1.0, 1.0, 1.0, 0.0, 0.0, 0.0};
+  for(unsigned int i = 0; i < n; i++)
+  {
+    X.setVal(xs[i], i, 0);
+    Y.setVal(ys[i], i, 0);
+  }
+
+  // FTC model.
+  CRbfKern kFtc(X);
+  kFtc.setVariance(1.0);
+  kFtc.setLengthScale(1.2);
+  CProbitNoise noiseFtc(&Y);
+  CGp ftcModel(&kFtc, &noiseFtc, &X, CGp::FTC, 0, 0);
+  ftcModel.setEpInference(true);
+  ftcModel.setVerbosity(0);
+  const double ftcLL = ftcModel.logLikelihood();
+
+  // DTC model with Z = X (numActive = n, same inducing = data points).
+  CRbfKern kDtc(X);
+  kDtc.setVariance(1.0);
+  kDtc.setLengthScale(1.2);
+  CProbitNoise noiseDtc(&Y);
+  CGp dtcModel(&kDtc, &noiseDtc, &X, CGp::DTC, n, 0);
+  dtcModel.setEpInference(true);
+  dtcModel.setVerbosity(0);
+  dtcModel.setInducingVals(X);
+  const double dtcLL = dtcModel.logLikelihood();
+
+  int fail = 0;
+  cout << "  FTC EP LL=" << ftcLL << "  DTC(Z=X) EP LL=" << dtcLL << endl;
+  fail += checkClose("DTC EP (Z=X) matches FTC EP LL", dtcLL, ftcLL, 1e-5);
+
+  // Finite LL check with M < N.
+  const unsigned int M = 3;
+  CMatrix Z(M, 1);
+  for(unsigned int i = 0; i < M; i++)
+    Z.setVal(xs[i * 2], i, 0);
+  CRbfKern kSparse(X);
+  kSparse.setVariance(1.0);
+  kSparse.setLengthScale(1.2);
+  CProbitNoise noiseSparse(&Y);
+  CGp sparseModel(&kSparse, &noiseSparse, &X, CGp::DTC, M, 0);
+  sparseModel.setEpInference(true);
+  sparseModel.setVerbosity(0);
+  sparseModel.setInducingVals(Z);
+  const double sparseLL = sparseModel.logLikelihood();
+  fail += checkClose("EPDTC M<N: LL is finite", std::isfinite(sparseLL) ? 1.0 : 0.0, 1.0, 0.0);
+  cout << "  EPDTC M=" << M << " N=" << n << " LL=" << sparseLL << endl;
+
+  // Gradient finite difference check on the sparse model.
+  CMatrix g(1, sparseModel.getOptNumParams());
+  sparseModel.logLikelihoodGradient(g);
+  CMatrix p0(1, sparseModel.getOptNumParams());
+  sparseModel.getOptParams(p0);
+  const unsigned int nk = kSparse.getNumParams();
+  for(unsigned int i = 0; i < nk && i < p0.getCols(); i++)
+  {
+    const double h = 1e-4;
+    CMatrix pp(p0), pm(p0);
+    pp.setVal(p0.getVal(i) + h, i);
+    pm.setVal(p0.getVal(i) - h, i);
+    sparseModel.setOptParams(pp);
+    const double Lp = sparseModel.logLikelihood();
+    sparseModel.setOptParams(pm);
+    const double Lm = sparseModel.logLikelihood();
+    sparseModel.setOptParams(p0);
+    const double fd = (Lp - Lm) / (2.0 * h);
+    fail += checkClose("EPDTC sparse kern grad vs FD",
+                       fabs(fd - g.getVal(i)) < 5e-3 * (1.0 + fabs(fd)) ? 1.0 : 0.0,
+                       1.0, 0.0);
+  }
+
+  // Predictive mean/var on a couple of test points.
+  CMatrix Xt(2, 1);
+  Xt.setVal(-2.0, 0, 0);
+  Xt.setVal(2.0, 1, 0);
+  CMatrix mu, var;
+  sparseModel.epLatentMeanVar(mu, var, Xt);
+  fail += checkClose("EPDTC predict rows", (double)mu.getRows(), 2.0, 0.0);
+  fail += checkClose("EPDTC predict var > 0 at x=-2", (var.getVal(0, 0) > 0.0) ? 1.0 : 0.0, 1.0, 0.0);
+  fail += checkClose("EPDTC predict var > 0 at x=2", (var.getVal(1, 0) > 0.0) ? 1.0 : 0.0, 1.0, 0.0);
+  return fail;
+}
+
 int main()
 {
   int fail = 0;
@@ -519,6 +609,8 @@ int main()
   fail += testCGpLaplaceOptimise();
   fail += testCGpLaplaceLatentPredict();
   fail += testSiteWorkspaceAttach();
+  cout << "==== testEp CIP-005D EPDTC ====" << endl;
+  fail += testDtcEpMatchesFtcEp();
   cout << "Total failures: " << fail << endl;
   return fail;
 }

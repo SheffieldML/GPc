@@ -161,9 +161,13 @@ void CGp::setEpInference(bool on)
 {
   if(on)
   {
-    if(isSparseApproximation() || getApproximationType() != FTC)
+    // CIP-005D: allow DTC sparse EP; other sparse approximations still unsupported.
+    if(isSparseApproximation() && getApproximationType() != DTC)
       throw ndlexceptions::Error(
-          "CGp::setEpInference: CIP-0033 EP requires FTC (dense) approximation.");
+          "CGp::setEpInference: sparse EP only supported for DTC approximation.");
+    if(!isSparseApproximation() && getApproximationType() != FTC)
+      throw ndlexceptions::Error(
+          "CGp::setEpInference: dense EP requires FTC approximation.");
     // CIP-003E: EP runs through the block engine for every likelihood and
     // needs it to supply cavity moments. (Before this, a single output was
     // treated as probit whatever the noise object was.)
@@ -219,15 +223,34 @@ void CGp::setLaplaceInference(bool on)
 double CGp::epLogLikelihood() const
 {
   const unsigned int n = getNumData();
-  CMatrix Kep(n, n);
-  pkern->compute(Kep, *pX);
   CMatrix m0;
   if(pmean)
   {
     m0.resize(n, getOutputDim());
-    pmean->compute(m0, *pX);  // prior mean of f; EP works on f directly (no scale/bias)
+    pmean->compute(m0, *pX);
   }
   const CMatrix* pm0 = pmean ? &m0 : 0;
+
+  // CIP-005D: sparse DTC EP path.
+  if(isSparseApproximation() && getApproximationType() == DTC)
+  {
+    ensureKUpToDate(); // fills K_uu (numActive×numActive) and K_uf (numActive×n)
+    CMatrix m0col;
+    if(pm0)
+    {
+      m0col.resize(n, 1);
+      for(unsigned int i = 0; i < n; i++)
+        m0col.setVal(pm0->getVal(i, 0), i, 0);
+    }
+    epLogMarginalCache = epEngine.runDTC(K_uu, K_uf, *py, epSites, epMu, epVarDiag,
+                                         pm0 ? &m0col : 0);
+    epUpToDate = true;
+    return epLogMarginalCache + pkern->priorLogProb();
+  }
+
+  // Dense FTC EP path.
+  CMatrix Kep(n, n);
+  pkern->compute(Kep, *pX);
   // epUsesBlockEngine() is currently always true; keep the block path only.
   SANITYCHECK(epUsesBlockEngine());
   epLogMarginalCache = epEngine.runBlock(std::vector<CMatrix>(1, Kep), *py, *pnoise,
@@ -242,25 +265,52 @@ void CGp::epLatentMeanVar(CMatrix& mu, CMatrix& varDiag, const CMatrix& Xin) con
     throw ndlexceptions::Error("epLatentMeanVar requires setEpInference(true).");
   if(!epUpToDate)
     (void)epLogLikelihood();
-  const unsigned int n = getNumData();
   const unsigned int nt = Xin.getRows();
+  const unsigned int D = getOutputDim();
+  mu.resize(nt, D);
+  varDiag.resize(nt, D);
+
+  // CIP-005D: sparse DTC EP predictive.
+  if(isSparseApproximation() && getApproximationType() == DTC)
+  {
+    // Kstar_u = k(X*, X_u): nt×numActive
+    CMatrix Kstar_u(nt, numActive);
+    pkern->compute(Kstar_u, Xin, X_u);
+    CMatrix kss(nt, 1);
+    for(unsigned int i = 0; i < nt; i++)
+      kss.setVal(pkern->diagComputeElement(Xin, i), i, 0);
+    CMatrix mk, vk;
+    epEngine.predictiveMeanVarDTC(Kstar_u, kss, mk, vk);
+    for(unsigned int i = 0; i < nt; i++)
+    {
+      mu.setVal(mk.getVal(i, 0), i, 0);
+      varDiag.setVal(vk.getVal(i, 0), i, 0);
+    }
+    if(pmean)
+    {
+      CMatrix mx(nt, D);
+      pmean->compute(mx, Xin);
+      mu.axpy(mx, 1.0);
+    }
+    return;
+  }
+
+  // Dense FTC path.
+  const unsigned int n = getNumData();
   CMatrix Kx(n, nt);
   pkern->compute(Kx, *pX, Xin);
   CMatrix kss(nt, 1);
   for(unsigned int i = 0; i < nt; i++)
     kss.setVal(pkern->diagComputeElement(Xin, i), i, 0);
   SANITYCHECK(epUsesBlockEngine());
-  const unsigned int D = getOutputDim();
-  mu.resize(nt, D);
-  varDiag.resize(nt, D);
   CMatrix mk, vk;
   for(unsigned int k = 0; k < D; k++)
   {
     epEngine.predictiveMeanVarBlock(k, Kx, kss, mk, vk);
     for(unsigned int i = 0; i < nt; i++)
     {
-      mu.setVal(mk.getVal(i), i, k);
-      varDiag.setVal(vk.getVal(i), i, k);
+      mu.setVal(mk.getVal(i, 0), i, k);
+      varDiag.setVal(vk.getVal(i, 0), i, k);
     }
   }
   if(pmean)
@@ -3248,10 +3298,28 @@ void CGp::updateG() const
 {
   if(epInference)
   {
-    // CIP-0033: dL/dK from GPy EP; map to kernel grads. No beta / scale path.
+    // CIP-0033/CIP-005D: dL/dK from EP; map to kernel grads.
     if(!epUpToDate)
       (void)epLogLikelihood();
     const unsigned int numKernParams = pkern->getNumParams();
+    g_param.zeros();
+
+    // CIP-005D: sparse DTC EP gradient path.
+    if(isSparseApproximation() && getApproximationType() == DTC
+       && epEngine.haveDtcGradCache())
+    {
+      // Compute dL/dKuu (numActive×numActive) and dL/dKuf (numActive×n).
+      epEngine.fillDLDKuuDTC(gK_uu);
+      epEngine.fillDLDKufDTC(gK_uf);
+      SANITYCHECK(pInducing != 0);
+      CMatrix* gXptr = isOptimiseX() ? &gXorW : 0;
+      pInducing->gradFromKuuKuf(g_param, gX_u, gXptr, *pkern, *pX,
+                                gK_uu, gK_uf, isOptimiseX(), true,
+                                &K_uu, &K_uf);
+      return;
+    }
+
+    // Dense FTC EP gradient path.
     CMatrix tempG(1, numKernParams);
     CMatrix dLdK(getNumData(), getNumData());
     if(epUsesBlockEngine())
@@ -3268,7 +3336,6 @@ void CGp::updateG() const
     else
       epEngine.fillDLDK(dLdK);
     dLdK.setSymmetric(true);  // sums of symmetric gradients are symmetric
-    g_param.zeros();
     pkern->getGradTransParams(tempG, *pX, dLdK, true);
     for(unsigned int i = 0; i < numKernParams; i++)
       g_param.setVal(tempG.getVal(i), i);

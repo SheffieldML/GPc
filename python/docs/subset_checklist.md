@@ -38,13 +38,14 @@ These are **open gaps or teaching holes**, not missing class names. Prefer CLI/n
 
 | Topic | Status | Owner |
 |---|---|---|
-| Sparse EP / EPDTC classification | Deferred — dense FTC EP/Laplace only | [CIP-0036](../../cip/cip0036.md) |
-| IVM as a `gpc` classifier | Native/CLI only; not wrapped | [ivm_unitsquare](../../docs/tutorials/ivm_unitsquare.md) |
-| SVI Bayesian GPLVM façade polish | CLI-first; Python Phase 4b Ready | [`2026-11-20_cip0030-phase4b-python-facade`](../../backlog/features/2026-11-20_cip0030-phase4b-python-facade.md) |
-| Multi-class / block ESS | Proposed | [CIP-005A](../../cip/cip005A.md) |
-| EP `eta`/`delta` and Laplace knobs on `CGp` / Python | Proposed | [`2026-12-07_cip0033-expose-ep-laplace-knobs`](../../backlog/features/2026-12-07_cip0033-expose-ep-laplace-knobs.md) |
+| Sparse EP / EPDTC classification | Done — `SparseGPClassification(..., inference="ep")` | [CIP-005D](../../cip/cip005D.md); [`examples/sparse_ep_classification.py`](../examples/sparse_ep_classification.py) |
+| IVM as a `gpc` classifier | Done — `gpc.IVM` | [CIP-005E](../../cip/cip005E.md); [`examples/ivm_unitsquare.py`](../examples/ivm_unitsquare.py) |
+| SVI Bayesian GPLVM façade polish | Done — `gpc.SviBayesianGPLVM` | CIP-005C Wave 2 / CIP-0030 |
+| Multi-class / block ESS | Accepted; Ready backlog | [CIP-005A](../../cip/cip005A.md) |
+| EP `eta`/`delta` and Laplace knobs on `CGp` / Python | Done on `GPClassification` | CIP-005C Wave 2 |
 | Sparse `likelihood.variance` teaching | Docs follow-on | [`2026-11-21_cip0027-python-sparse-likelihood-variance`](../../backlog/features/2026-11-21_cip0027-python-sparse-likelihood-variance.md) |
-| Windows binary wheels | Proposed | [CIP-0055](../../cip/cip0055.md) |
-| Full GPy/`paramz` object graph, regex indexing | Non-goal | [REQ-000E](../../requirements/req000E_gpy-facing-python-facade.md) |
+| Windows binary wheels | In Progress (soft-gate) | [CIP-0055](../../cip/cip0055.md) |
+| `ParameterTree` / post-paramz API | Proposed (gated on CIP-005B / `0.1.0`) | [CIP-005F](../../cip/cip005F.md) |
+| Full GPy/`paramz` object graph, regex indexing | Non-goal (use paths / ParameterTree) | [REQ-0024](../../requirements/req0024_gpy-116-full-equivalence.md) |
 
 **Share-format reminder:** Jupyter is an optional ease-of-use surface. GPy notebooks remain the **spec/checklist**; CIP-0015 native CLI + gnuplot remain the primary verified share format ([docs/tutorials/README.md](../../docs/tutorials/README.md)).

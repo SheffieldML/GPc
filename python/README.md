@@ -66,7 +66,7 @@ GitHub Actions workflow [`.github/workflows/wheels.yml`](../.github/workflows/wh
 - **macOS:** `delocate` vendors the same; `MACOSX_DEPLOYMENT_TARGET` is aligned to Homebrew bottle `minOS` on the runner (currently `macos-15` → typically 15.x). Wheels are self-contained (no Homebrew at import). Lowering the macOS floor further needs rebuilding OpenBLAS/gfortran from source, not stock brew bottles.
 - **CI checks:** `python/scripts/check_native_deps.py` plus `pytest` on the repaired wheel.
 
-Windows wheels are deferred to [CIP-0055](../cip/cip0055.md) (CIP-002C Phase D trim).
+Windows wheels: [CIP-0055](../cip/cip0055.md) **In Progress** (soft-gated `windows-2022` cibuildwheel + delvewheel repair in `.github/workflows/wheels.yml`). Unix wheels remain the verified path until a repaired Windows wheel smokes in a clean venv.
 
 **Threading / concurrency:** one `gpc` model is **not free-threaded** — do not call `optimize` / `predict` on the same instance from multiple threads. The GIL stays held across `optimize`. Independent models with separate kernels may run on different threads; `ndlutil` RNG is per-thread ([CIP-001F](../cip/cip001F.md) / [REQ-0010](../requirements/req0010_documented-concurrency-contract.md)). For wheel installs set `OPENBLAS_NUM_THREADS=1` or `gpc.set_num_threads(1)` (and avoid nesting with OpenMP; see [docs/build-and-ci.md](../docs/build-and-ci.md) / [docs/numerics.md](../docs/numerics.md)) unless you have measured otherwise. CI wheel tests set this already.
 

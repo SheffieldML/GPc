@@ -96,9 +96,13 @@ Living matrix: [docs/gpy-116-capability-matrix.md](../docs/gpy-116-capability-ma
 - [x] Wave 2: modelling / naming gaps Closed (EP/Laplace knobs, SVGP rename, SVI BGPLVM, CIP-005A accepted, name-audit backlog)
 - [x] Wave 3: CIP-005F ParameterTree **Proposed** (implement after 005B Part 4 / `0.1.0`)
 - [x] Wave 4: CIP-0055 Accepted + Windows soft-gate scaffold + teaching examples
-- [ ] Matrix fully green (CIP-005A impl, CIP-0055 Close, CIP-005F) → REQ-0024 Validated; Close this CIP
+- [x] CIP-0055 Closed (hard-gated Windows wheels + publish path; 2026-12-12)
+- [ ] Matrix fully green (CIP-005A impl, CIP-005F) → REQ-0024 Validated; Close this CIP
 
 ## Progress Updates
+
+### 2026-12-12 (CIP-0055 Closed)
+Windows wheels green on main (Wheels #239); hard-gated `wheels.yml`; `publish-wheels.yml` builds `windows-2022`; CIP-0055 **Closed**. REQ-0024 / this CIP still wait on CIP-005A impl and CIP-005F.
 
 ### 2026-12-12 (Wave 3–4)
 CIP-005F remains Proposed (gated). CIP-0055 Accepted; `wheels.yml` / `pyproject.toml` Windows soft-gate + delvewheel; examples `sparse_ep_classification.py` / `ivm_unitsquare.py`. REQ-0024 stays In Progress until remaining matrix rows close.

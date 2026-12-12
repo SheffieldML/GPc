@@ -17,6 +17,7 @@ from ._gpc import GPClassification as _GPClassification
 from ._gpc import GPLVM as _GPLVM
 from ._gpc import GPRegression as _GPRegression
 from ._gpc import GpcError
+from ._gpc import IVM as _IVM
 from ._gpc import MRD as _MRD
 from ._gpc import OptimiserEvent
 from ._gpc import CSvgp as _CSvgp
@@ -998,6 +999,7 @@ class SparseGPClassification(SparseGPRegression):
         Z: np.ndarray | None = None,
         num_inducing: int = 10,
         name: str = "sparse_gp_classification",
+        inference: str = "laplace",
         **kwargs: Any,
     ) -> None:
         X_arr = np.asarray(X, dtype=float)
@@ -1011,8 +1013,12 @@ class SparseGPClassification(SparseGPRegression):
             Z = X_arr[idx].copy()
         self.name = str(name)
         self.likelihood = likelihood
-        approx = kwargs.pop("approx", "dtcvar")
+        # CIP-005D: EP inference requires approx=DTC; default is Laplace (dtcvar).
+        ep = inference.lower() in ("ep",)
+        approx = kwargs.pop("approx", "dtc" if ep else "dtcvar")
         super().__init__(X_arr, Y, Z, kernel=kernel, approx=approx, **kwargs)
+        if ep:
+            self.ep_inference = True  # CIP-005D: enable EPDTC (requires approx='dtc')
 
     def predict(self, Xtest: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         mu, var = self.predict_noiseless(Xtest)
@@ -1756,6 +1762,95 @@ class StateSpace(_StateSpace):
         )
 
 
+class IVM:
+    """CIP-005E: Informative Vector Machine active-set GP classifier.
+
+    Wraps CIvm: greedy active-set construction via differential entropy
+    reduction (or random selection) with ADF EP likelihood updates.
+
+    Parameters
+    ----------
+    X : array-like, shape (N, Q)
+    Y : array-like, shape (N, 1) — binary labels (0/1 or ±1)
+    kernel : str, default 'rbf'
+        Kernel for the GP prior: 'rbf', 'mlp', or 'linear'.
+    num_active : int, default 10
+        Active set size M (at most N).
+    select_crit : str, default 'entropy'
+        Selection criterion: 'entropy' or 'random'.
+    verbosity : int, default 0
+        Verbosity level passed to CIvm (0 = silent).
+    """
+
+    def __init__(
+        self,
+        X,
+        Y,
+        kernel: str = "rbf",
+        num_active: int = 10,
+        select_crit: str = "entropy",
+        verbosity: int = 0,
+    ):
+        import numpy as np
+        X = np.asarray(X, dtype=np.float64)
+        Y = np.asarray(Y, dtype=np.float64).reshape(-1, 1)
+        self._model = _IVM(X, Y, kernel, int(num_active), select_crit, verbosity)
+
+    def select_points(self):
+        """Run greedy active-set selection (num_active iterations)."""
+        self._model.select_points()
+        return self
+
+    def optimize(self, kern_iters: int = 100, noise_iters: int = 100):
+        """Select active set and optimise kernel + noise hyperparameters."""
+        self._model.optimize(kern_iters, noise_iters)
+        return self
+
+    def predict_proba(self, Xtest):
+        """Return P(y=1 | X*) via probit squash of posterior latent.
+
+        Parameters
+        ----------
+        Xtest : array-like, shape (Ntest, Q)
+
+        Returns
+        -------
+        prob : ndarray, shape (Ntest, 1)
+        """
+        import numpy as np
+        return self._model.predict_proba(np.asarray(Xtest, dtype=np.float64))
+
+    def predict_noiseless(self, Xtest):
+        """Return (mean, var) of the latent posterior at test points.
+
+        Returns
+        -------
+        (mean, var) : tuple of ndarray, each shape (Ntest, 1)
+        """
+        import numpy as np
+        return self._model.predict_noiseless(np.asarray(Xtest, dtype=np.float64))
+
+    @property
+    def n(self):
+        """Number of training points."""
+        return self._model.n
+
+    @property
+    def input_dim(self):
+        """Input dimensionality."""
+        return self._model.input_dim
+
+    @property
+    def num_active(self):
+        """Active set size (M)."""
+        return self._model.num_active
+
+    @property
+    def kernel_type(self):
+        """Kernel name string."""
+        return self._model.kernel_type
+
+
 __all__ = [
     "GPRegression",
     "SparseGPRegression",
@@ -1775,4 +1870,5 @@ __all__ = [
     "WarpedGP",
     "InputWarpedGP",
     "StateSpace",
+    "IVM",
 ]

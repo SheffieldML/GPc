@@ -12,6 +12,7 @@
 #include "wrap_gp.h"
 #include "wrap_gplvm.h"
 #include "wrap_interchange.h"
+#include "wrap_ivm.h"
 #include "wrap_likelihood.h"
 #include "wrap_svgp.h"
 
@@ -115,6 +116,7 @@ PYBIND11_MODULE(_gpc, m)
   bind_gplvm(m);
   bind_deepgp(m);
   bind_svgp(m);
+  bind_ivm(m);
   bind_likelihood(m);
   bind_interchange(m);
 }

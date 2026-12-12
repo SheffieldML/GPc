@@ -45,13 +45,15 @@ set(GPC_LIBGP_CXX_SOURCES
   # CIP-0016: interchange format reader/writer (gp import/export, gpc.interchange).
   ${GPC_ROOT}/CJson.cpp
   ${GPC_ROOT}/CInterchange.cpp
+  # CIP-005E: IVM active-set GP classifier (needed by python gpc.models.IVM).
+  ${GPC_ROOT}/CIvm.cpp
 )
 
 set(GPC_LIBGP_FORTRAN_SOURCES
   ${GPC_ROOT}/ndlfortran.f
 )
 
-set(GPC_IVM_EXTRA_SOURCES ${GPC_ROOT}/CIvm.cpp)
+set(GPC_IVM_EXTRA_SOURCES)
 # CGplvm / CBayesGplvm / CMltools / SVGP / Adam / CDeepGp live in gpc_lib.
 set(GPC_GPLVM_EXTRA_SOURCES)
 # SVI Bayesian GPLVM only — collapsed Bayes GPLVM and SVGP/Adam are in gpc_lib.

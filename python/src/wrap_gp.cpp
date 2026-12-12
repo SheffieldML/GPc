@@ -2796,6 +2796,15 @@ void PySparseGPRegression::set_sparse_linalg(const std::string& mode)
   model->setSparseLinalgMode(parseSparseLinalgMode(mode));
 }
 
+void PySparseGPRegression::set_ep_inference(bool ep)
+{
+  if(ep && approxType != "dtc")
+    throw ndlexceptions::Error(
+        "set_ep_inference: EP is only supported with approx='dtc'.");
+  model->setEpInference(ep);
+  epInference = ep;
+}
+
 void PySparseGPRegression::set_by_path(const std::string& path, double val)
 {
   model->setByPath(path, val);
@@ -3528,6 +3537,21 @@ void bind_gp(py::module_& m)
           &PySparseGPRegression::pep_alpha,
           &PySparseGPRegression::set_pep_alpha,
           "PEP power parameter alpha in (0, 1] (CIP-0051).")
+      .def_property(
+          "ep_inference",
+          &PySparseGPRegression::ep_inference,
+          &PySparseGPRegression::set_ep_inference,
+          "CIP-005D: use EP inference (requires approx='dtc').")
+      .def_property(
+          "ep_eta",
+          &PySparseGPRegression::ep_eta,
+          &PySparseGPRegression::set_ep_eta,
+          "EP damping step-size eta (0, 1].")
+      .def_property(
+          "ep_delta",
+          &PySparseGPRegression::ep_delta,
+          &PySparseGPRegression::set_ep_delta,
+          "EP site-update fraction delta (0, 1].")
       .def_property(
           "sparse_linalg",
           &PySparseGPRegression::sparse_linalg,

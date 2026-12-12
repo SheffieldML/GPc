@@ -157,6 +157,14 @@ public:
   double pep_alpha() const { return model ? model->getPepAlpha() : 0.5; }
   void set_pep_alpha(double a) { if(model) model->setPepAlpha(a); }
 
+  // CIP-005D: enable/disable EP inference (DTC approximation only).
+  void set_ep_inference(bool ep);
+  bool ep_inference() const { return epInference; }
+  void set_ep_eta(double eta) { if(model) model->setEpEta(eta); }
+  void set_ep_delta(double delta) { if(model) model->setEpDelta(delta); }
+  double ep_eta() const { return model ? model->getEpEta() : 1.0; }
+  double ep_delta() const { return model ? model->getEpDelta() : 1.0; }
+
   std::vector<std::string> hermite_warnings() const
   {
     return model ? model->hermiteWarnings() : std::vector<std::string>();
@@ -229,6 +237,7 @@ private:
   bool learnWindowWidth;
   bool learnWindowWidths;
   bool oddParity;
+  bool epInference = false;
   std::unique_ptr<CCmpndKern> kern;
   std::unique_ptr<CGaussianNoise> noise;
   std::unique_ptr<CGp> model;

@@ -51,6 +51,11 @@ jobs:
         with:
           arch: x64
 
+      # Match compile.yml Windows: VS generator cannot identify ifx; Ninja can.
+      - name: Install Ninja (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ninja -y
+
       - name: Bootstrap vcpkg OpenBLAS + LAPACK (Windows)
         if: runner.os == 'Windows'
         shell: cmd
@@ -64,12 +69,17 @@ jobs:
           set "FC=ifx"
           set "F77=ifx"
           "%GPC_VCPKG_ROOT%\vcpkg.exe" install openblas:x64-windows lapack-reference:x64-windows
-          echo CMAKE_TOOLCHAIN_FILE=%GPC_VCPKG_ROOT%\scripts\buildsystems\vcpkg.cmake>> "%GITHUB_ENV%"
-          echo CMAKE_PREFIX_PATH=%GPC_VCPKG_ROOT%\installed\x64-windows>> "%GITHUB_ENV%"
-          echo VCPKG_TARGET_TRIPLET=x64-windows>> "%GITHUB_ENV%"
+          rem cibuildwheel/scikit-build must match compile.yml: Ninja + cl + ifx.
+          rem Bare CMAKE_Fortran_COMPILER=ifx is not enough under the default VS generator.
+          echo CMAKE_GENERATOR=Ninja>> "%GITHUB_ENV%"
+          echo CMAKE_CXX_COMPILER=cl>> "%GITHUB_ENV%"
           echo CMAKE_Fortran_COMPILER=ifx>> "%GITHUB_ENV%"
           echo FC=ifx>> "%GITHUB_ENV%"
           echo F77=ifx>> "%GITHUB_ENV%"
+          echo CMAKE_TOOLCHAIN_FILE=%GPC_VCPKG_ROOT%\scripts\buildsystems\vcpkg.cmake>> "%GITHUB_ENV%"
+          echo CMAKE_PREFIX_PATH=%GPC_VCPKG_ROOT%\installed\x64-windows>> "%GITHUB_ENV%"
+          echo VCPKG_TARGET_TRIPLET=x64-windows>> "%GITHUB_ENV%"
+          echo CMAKE_ARGS=-DCMAKE_TOOLCHAIN_FILE=%GPC_VCPKG_ROOT%\scripts\buildsystems\vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows -DCMAKE_PREFIX_PATH=%GPC_VCPKG_ROOT%\installed\x64-windows>> "%GITHUB_ENV%"
           echo PATH=%GPC_VCPKG_ROOT%\installed\x64-windows\bin;%PATH%>> "%GITHUB_ENV%"
 
       - name: Install macOS OpenBLAS + gfortran; align deployment target

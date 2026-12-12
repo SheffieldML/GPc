@@ -96,9 +96,9 @@ environment = { CMAKE_BUILD_TYPE = "Release", PIP_ONLY_BINARY = "numpy", OPENBLA
 
 # CIP-0055: MSVC + ifx + vcpkg OpenBLAS (mirrors .github/workflows/compile.yml windows job).
 # delvewheel repairs OpenBLAS / Fortran runtime DLLs into the wheel.
-# CMAKE_Fortran_COMPILER must be set explicitly: cibuildwheel's isolated env does
-# not inherit FC=ifx from the job shell the way compile.yml does at configure time.
+# Use Ninja (not the default VS generator): VS cannot identify Intel ifx, which is
+# what failed PR #233 soft-gate. CMAKE_ARGS / PREFIX / toolchain come from wheels.yml.
 [tool.cibuildwheel.windows]
 before-build = "pip install delvewheel"
 repair-wheel-command = "delvewheel repair -w {dest_dir} {wheel}"
-environment = { CMAKE_BUILD_TYPE = "Release", PIP_ONLY_BINARY = "numpy", OPENBLAS_NUM_THREADS = "1", CMAKE_Fortran_COMPILER = "ifx", FC = "ifx", F77 = "ifx" }
+environment = { CMAKE_BUILD_TYPE = "Release", PIP_ONLY_BINARY = "numpy", OPENBLAS_NUM_THREADS = "1", CMAKE_GENERATOR = "Ninja", CMAKE_CXX_COMPILER = "cl", CMAKE_Fortran_COMPILER = "ifx", FC = "ifx", F77 = "ifx" }

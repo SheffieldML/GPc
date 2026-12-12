@@ -72,3 +72,52 @@ def test_csvgp_and_deepgp_have_no_method():
     for model in (csvgp, deep):
         with pytest.raises(TypeError, match="elliptical slice"):
             gpc.inference.elliptical_slice(model, num_samples=2, burn_in=0)
+
+
+def test_softmax_multiclass_smoke():
+    """CIP-005A: softmax CapPointDerivs ESS returns (S, N, C) samples."""
+    n, k = 6, 3
+    rng = np.random.default_rng(0)
+    X = np.linspace(0.0, 1.0, n)[:, None]
+    labels = rng.integers(0, k, size=n)
+    m = gpc.models.GPRegression(
+        X,
+        labels[:, None].astype(float),
+        kernel=gpc.kern.RBF(1),
+        likelihood=gpc.likelihoods.Softmax(k, num_samples=32, seed=1),
+        inference="laplace",
+    )
+    res = gpc.inference.elliptical_slice(m, num_samples=12, burn_in=4, thin=1, seed=5)
+    assert res.samples.shape == (12, n, k)
+    assert res.log_likelihood.shape == (12,)
+    assert np.all(np.isfinite(res.samples))
+    assert np.all(np.isfinite(res.log_likelihood))
+    assert len(res.names) == n * k
+    means = res.mean()
+    assert set(means) == set(res.names)
+    fd, path = tempfile.mkstemp(suffix=".csv")
+    os.close(fd)
+    try:
+        res.to_csv(path)
+        text = open(path).readline()
+        assert text.startswith("iteration,log_likelihood,f[0,0]")
+    finally:
+        os.remove(path)
+
+
+def test_robustmax_laplace_refused():
+    """CIP-005A: robust-max lacks CapPointDerivs (no Laplace / ESS path)."""
+    n, k = 5, 3
+    X = np.linspace(0.0, 1.0, n)[:, None]
+    labels = np.array([0, 1, 2, 0, 1], dtype=float)[:, None]
+    # Dense GPRegression non-Gaussian path requires Laplace, which needs
+    # CapPointDerivs; robust-max is refused at model construction (C++ ESS
+    # refusal is covered in testEss).
+    with pytest.raises(gpc.GpcError, match="capability|CapPointDerivs|does not provide"):
+        gpc.models.GPRegression(
+            X,
+            labels,
+            kernel=gpc.kern.RBF(1),
+            likelihood=gpc.likelihoods.RobustMax(k),
+            inference="laplace",
+        )

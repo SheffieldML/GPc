@@ -481,37 +481,39 @@ void CGp::prepareEssPrior(CMatrix& Uchol, CMatrix& mean, CMatrix& f0) const
     throw ndlexceptions::Error(
         "CGp::prepareEssPrior: ESS requires a dense FTC prior (got "
         + getApproximationStr() + ").");
-  // Block likelihoods usually widen Y (softmax N×K), so check blockSize before
-  // outputDim to keep the refusal typed to the likelihood, not the shape.
-  if(pnoise->blockSize() != 1)
+  const unsigned int n = getNumData();
+  const unsigned int D = getOutputDim();
+  const unsigned int bs = pnoise->blockSize();
+  if(bs == 0 || D % bs != 0)
+    throw ndlexceptions::Error(
+        "CGp::prepareEssPrior: outputDim (" + ndlstrutil::itoa(D)
+        + ") must be a positive multiple of blockSize="
+        + ndlstrutil::itoa(bs) + " for noise type '" + pnoise->getType() + "'.");
+  // Block noises without CapPointDerivs (robust-max) stay typed refusals.
+  if(bs > 1 && (pnoise->capabilities() & CNoise::CapPointDerivs) == 0)
     throw ndlexceptions::Error(
         "CGp::prepareEssPrior: block likelihood type '" + pnoise->getType()
-        + "' is not supported.");
-  if(getOutputDim() != 1)
-    throw ndlexceptions::Error(
-        "CGp::prepareEssPrior: first delivery is single-output.");
-  const unsigned int n = getNumData();
+        + "' has no CapPointDerivs (ESS needs site log p(y|f)).");
   CMatrix K(n, n);
   pkern->compute(K, *pX);
   K.setSymmetric(true);
   assertEssKernelOnlyGram(K);
+  // Single N×N Cholesky; joint prior is I_D ⊗ K (CIP-005A).
   Uchol.resize(n, n);
   Uchol.jitChol(K);
-  mean.resize(n, 1);
+  mean.resize(n, D);
   if(pmean)
     pmean->compute(mean, *pX);
   else
     mean.zeros();
-  // Initial f: Laplace mode, else prior mean (zeros when no CMean). Not Alpha.
+  // Initial f: Laplace mode (N×D), else prior mean. Not Alpha.
   if(isLaplaceInference())
   {
     if(!laplaceUpToDate)
       (void)logLikelihood();
-    if(laplaceFhat.getRows() == n && laplaceFhat.getCols() >= 1)
+    if(laplaceFhat.getRows() == n && laplaceFhat.getCols() == D)
     {
-      f0.resize(n, 1);
-      for(unsigned int i = 0; i < n; i++)
-        f0.setVal(laplaceFhat.getVal(i, 0), i);
+      f0.deepCopy(laplaceFhat);
       return;
     }
   }

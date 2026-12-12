@@ -24,15 +24,15 @@ This elevates [REQ-000E](./req000E_gpy-facing-python-facade.md) (keep **Implemen
 
 ## Acceptance Criteria
 
-- [ ] A capability matrix lists GPy 1.16.0 public modelling surfaces (`GPy.models`, `GPy.kern`, `GPy.likelihoods`, `GPy.inference`, classification / sparse / latent / sampling) with columns for C++ ownership, `gpc` entry point, parity test, and teaching notebook
-- [ ] Every matrix row is either **green** (usable construct / train / predict or sample path) or an explicit **non-goal** with rationale
-- [ ] Sparse EP / EPDTC classification works from `gpc` (Wave 1)
-- [ ] IVM is reachable from `gpc` for the native active-set classifier path (Wave 1)
-- [ ] Remaining Wave-2 modelling gaps (SVI BGPLVM façade, Hensman `SVGP` naming, EP/Laplace knobs, multi-class ESS, public-name audit) are closed or non-goaled
+- [x] A capability matrix lists GPy 1.16.0 public modelling surfaces (`GPy.models`, `GPy.kern`, `GPy.likelihoods`, `GPy.inference`, classification / sparse / latent / sampling) with columns for C++ ownership, `gpc` entry point, parity test, and teaching notebook
+- [x] Every matrix row is either **green** (usable construct / train / predict or sample path) or an explicit **non-goal** with rationale
+- [x] Sparse EP / EPDTC classification works from `gpc` (Wave 1)
+- [x] IVM is reachable from `gpc` for the native active-set classifier path (Wave 1)
+- [x] Remaining Wave-2 modelling gaps (SVI BGPLVM façade, Hensman `SVGP` naming, EP/Laplace knobs, multi-class ESS, public-name audit) are closed or non-goaled
 - [ ] Parameter API identity aligns with post-`paramz` `ParameterTree` / path ergonomics (Wave 3); no `paramz` clone
-- [ ] Windows `pip install GPyc` needs no local maths toolchain ([CIP-0055](../cip/cip0055.md)) or is non-goaled with an explicit matrix row
-- [ ] Automated checks pin GPy **1.16.0** (or document native equivalence) within `ndlutil::MATCHTOL` or documented Monte Carlo bands
-- [ ] Non-goals: cloning `paramz` / `Parameterized` / regex-`IndexOperations`; bit-identical numerics; replacing native CLI as primary share format ([REQ-0009](./req0009_gpy-tutorial-parity-native.md)); putting Python allocations inside objective / gradient / kernel `compute`
+- [x] Windows `pip install GPyc` needs no local maths toolchain ([CIP-0055](../cip/cip0055.md)) or is non-goaled with an explicit matrix row
+- [x] Automated checks pin GPy **1.16.0** (or document native equivalence) within `ndlutil::MATCHTOL` or documented Monte Carlo bands ([REQ-0025](./req0025_release-validation-suite.md) / [CIP-0060](../cip/cip0060.md))
+- [x] Non-goals: cloning `paramz` / `Parameterized` / regex-`IndexOperations`; bit-identical numerics; replacing native CLI as primary share format ([REQ-0009](./req0009_gpy-tutorial-parity-native.md)); putting Python allocations inside objective / gradient / kernel `compute`
 
 ## Notes (Optional)
 
@@ -47,6 +47,9 @@ HOW is the umbrella [CIP-005C](../cip/cip005C.md) and child CIPs (005D sparse EP
 
 ### 2026-12-12 (Waves 1–4 scaffold)
 Wave 1 Closed (CIP-005D/005E). Wave 2 landed (SVGP Hensman rename, SVI BGPLVM, EP/Laplace knobs, CIP-005A Accepted, name-audit backlog). Wave 3 CIP-005F Proposed (gated on CIP-005B / `0.1.0`). Wave 4: CIP-0055 Accepted with soft-gated Windows cibuildwheel + teaching examples. Remaining for Validated: CIP-005A implementation, CIP-0055 Close (green Win wheel), CIP-005F after 005B Part 4.
+
+### 2026-12-12 (release gate + product closes)
+CIP-0055 Closed; CIP-005A Closed (multi-class ESS); public-name audit Completed; [REQ-0025](./req0025_release-validation-suite.md) Validated via [CIP-0060](../cip/cip0060.md). Remaining intentional gap for REQ-0024 Validated: [CIP-005F](../cip/cip005F.md) ParameterTree (after CIP-005B / `0.1.0`).
 
 ### 2026-12-12
 Requirement created from the GPy 1.16 full-equivalence delivery plan. Status → In Progress with CIP-005C Accepted and Wave 1 CIPs spawned.

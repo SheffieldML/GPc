@@ -1,7 +1,11 @@
-/* CIP-0053: Elliptical slice sampling of dense GP latents at fixed θ.
+/* CIP-0053 / CIP-005A: Elliptical slice sampling of dense GP latents at fixed θ.
 
    Target: p(f | y, θ) ∝ N(f; μ(X), K_θ) L(y | f), with K the kernel Gram
    (not noise-augmented). Murray, Adams & MacKay (AISTATS 2010).
+
+   Joint prior for multi-output / block likelihoods is I_D ⊗ K: a single N×N
+   Cholesky U is shared across output columns (CIP-005A). State is N×D with
+   D = outputDim (one-hot / Laplace fhat layout).
 
    Complements CHmc (hyperparameters via COptimisable). Current f lives here,
    not on CNoise. No allocations in the accept / bracket-shrink loop beyond
@@ -12,18 +16,17 @@
 #include "CMatrix.h"
 #include "CNoise.h"
 
-// Sum of site log p(y_i | f_i) for elementwise likelihoods (CIP-0053).
-// Gaussian uses ndlnoise::gaussianLogDensity; other Phase-1 families use
-// pointDerivsBlock (logp only). logDensScratch must be writable; it is resized
-// to y when the Gaussian path runs (no-op when the shape already matches).
-// hessScratch is the 1x1 negative-Hessian slot for pointDerivsBlock.
-// Throws a typed error for block / unsupported noise. Dimension checks run
-// before any site evaluation.
+// Sum of site log p(y | f). Elementwise (blockSize=1): per entry. Block
+// (blockSize=K>1, CapPointDerivs): per row, pointDerivsBlock on K-vectors.
+// Gaussian uses ndlnoise::gaussianLogDensity. logDensScratch is resized on the
+// Gaussian path; hessScratch holds the negative-Hessian slot (1×1 or K×K).
+// Throws a typed error without CapPointDerivs (e.g. robust-max) or when
+// output columns are not a multiple of blockSize.
 double essLogLikelihood(const CNoise& noise, const CMatrix& y, const CMatrix& f,
                         CMatrix& logDensScratch, CMatrix& hessScratch);
 
-// Site scores g_f = ∂log L / ∂f (N x 1) for CIP-0057 whitened joint HMC.
-// Returns the same scalar as essLogLikelihood; fills gF. Same noise contract.
+// Site scores g_f = ∂log L / ∂f (N×D). Returns the same scalar as
+// essLogLikelihood; fills gF. Same noise contract.
 double essLogLikelihoodGrad(const CNoise& noise, const CMatrix& y, const CMatrix& f,
                             CMatrix& gF, CMatrix& logDensScratch, CMatrix& hessScratch);
 
@@ -31,8 +34,9 @@ class CEss
 {
  public:
   // Uchol is upper-triangular with K = U^T U (GPc jitChol convention).
-  // meanOrNull is μ(X); null means zero mean. y and the latent state are N x 1
-  // for the first delivery (elementwise single-output).
+  // meanOrNull is μ(X) as N×D (null → zeros). y and the latent state are N×D;
+  // D=1 recovers CIP-0053 elementwise. Prior ellipse uses the shared U on each
+  // output column (I_D ⊗ K).
   CEss(const CMatrix& Uchol, const CMatrix& y, const CNoise& noise,
        const CMatrix* meanOrNull, unsigned long seed);
 
@@ -41,12 +45,14 @@ class CEss
 
   // One ESS transition. Always accepts after bracket shrink (Murray).
   bool step();
-  // Draw n states after the current one. samples is n x N; logLik is n x 1.
+  // Draw n states after the current one. samples is n × (N*D) with column-major
+  // flatten over outputs: samples(s, i + N*c) = f(i, c). logLik is n × 1.
   void sample(unsigned int n, CMatrix& samples, CMatrix& logLik);
 
   unsigned int likelihoodEvals() const { return nLikEvals; }
   double lastLogLik() const { return currentLogLik; }
   unsigned int dim() const { return N; }
+  unsigned int outputDim() const { return D; }
 
  private:
   double evalLogLik(const CMatrix& f);
@@ -56,16 +62,17 @@ class CEss
 
   const CNoise& noise;
   unsigned int N;
-  CMatrix U;          // N x N upper Cholesky
-  CMatrix y;          // N x 1 observations
-  CMatrix mean;       // N x 1
-  CMatrix state;      // N x 1 current f = ν + μ
-  CMatrix nu;         // N x 1 centred state
-  CMatrix nuPrime;    // N x 1 prior ellipse draw
-  CMatrix proposal;   // N x 1 proposed f
-  CMatrix zScratch;   // N x 1 standard normals
-  CMatrix logDensScratch; // N x 1 (Gaussian path)
-  CMatrix hessScratch;    // 1 x 1 for pointDerivsBlock
+  unsigned int D;
+  CMatrix U;          // N x N upper Cholesky (shared across outputs)
+  CMatrix y;          // N x D observations
+  CMatrix mean;       // N x D
+  CMatrix state;      // N x D current f = ν + μ
+  CMatrix nu;         // N x D centred state
+  CMatrix nuPrime;    // N x D prior ellipse draw
+  CMatrix proposal;   // N x D proposed f
+  CMatrix zScratch;   // N x D standard normals
+  CMatrix logDensScratch; // N x D (Gaussian path)
+  CMatrix hessScratch;    // 1 x 1 or K x K for pointDerivsBlock
   double currentLogLik;
   unsigned int nLikEvals;
   bool haveState;

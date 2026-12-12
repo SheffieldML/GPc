@@ -126,30 +126,48 @@ class HmcResult:
 class EssResult:
     """Output of :func:`elliptical_slice`.
 
-    ``samples`` has one row per retained draw and one column per training latent
-    (``f[0]`` … ``f[N-1]``). ``log_likelihood`` is the site log-density
-    ``log p(y|f)``, not the marginal likelihood.
+    ``samples`` is ``(S, N)`` for elementwise likelihoods, or ``(S, N, C)`` for
+    multi-class CapPointDerivs blocks (softmax; CIP-005A). Flat CSV export uses
+    column-major order over outputs when samples are 3-D
+    (``samples[:, i, c]`` → column ``i + N*c``). ``log_likelihood`` is the site
+    log-density ``log p(y|f)``, not the marginal likelihood.
     """
 
     names: list[str]
     samples: np.ndarray
     log_likelihood: np.ndarray
 
+    def _flat_samples(self) -> np.ndarray:
+        """``(S, N)`` or ``(S, N*C)`` with column-major flatten over classes."""
+        s = np.asarray(self.samples)
+        if s.ndim == 2:
+            return s
+        if s.ndim == 3:
+            # (S, N, C) → (S, N*C) with col = i + N*c
+            S, N, C = s.shape
+            out = np.empty((S, N * C), dtype=s.dtype)
+            for c in range(C):
+                out[:, c * N : (c + 1) * N] = s[:, :, c]
+            return out
+        raise ValueError(f"EssResult.samples must be 2-D or 3-D, got shape {s.shape}")
+
     def to_csv(self, path: str) -> None:
         """Write ``iteration,log_likelihood,<names>``."""
+        flat = self._flat_samples()
         header = ",".join(["iteration", "log_likelihood", *self.names])
         rows = np.column_stack(
             [
-                np.arange(self.samples.shape[0]),
+                np.arange(flat.shape[0]),
                 self.log_likelihood.reshape(-1),
-                self.samples,
+                flat,
             ]
         )
         np.savetxt(path, rows, delimiter=",", header=header, comments="", fmt="%.17g")
 
     def mean(self) -> dict[str, float]:
-        """Mean of each training latent across retained draws."""
-        return {n: float(self.samples[:, j].mean()) for j, n in enumerate(self.names)}
+        """Mean of each named latent across retained draws."""
+        flat = self._flat_samples()
+        return {n: float(flat[:, j].mean()) for j, n in enumerate(self.names)}
 
 
 @dataclass
@@ -203,9 +221,9 @@ def elliptical_slice(
     joint posterior over ``(f, theta)``. ``burn_in`` draws are discarded;
     ``thin`` keeps every thin-th state afterwards.
 
-    Refuses sparse approximations, SVGP, DeepGP, and models without a dense
-    single-output prior on the training latents. Raises :class:`gpc.GpcError`
-    when the C++ model exists but the prior is not FTC, and :class:`TypeError`
+    Dense FTC models only. Softmax multi-class returns ``(S, N, C)`` samples
+    (CIP-005A); robust-max is refused (no CapPointDerivs). Raises
+    :class:`gpc.GpcError` when the prior is not FTC, and :class:`TypeError`
     when the model has no elliptical-slice method.
     """
     if thin < 1:

@@ -1,5 +1,6 @@
 #include <cmath>
 #include <limits>
+#include <vector>
 #include "CEss.h"
 #include "CGp.h"
 #include "ndlutil.h"
@@ -13,19 +14,22 @@ namespace {
 #endif
 const double TWO_PI = 2.0 * M_PI;
 
-void requireEssNoise(const CNoise& noise)
+void requireEssNoise(const CNoise& noise, unsigned int outputCols)
 {
-  if(noise.blockSize() != 1)
+  const unsigned int bs = noise.blockSize();
+  if(bs == 0 || outputCols % bs != 0)
     throw ndlexceptions::Error(
-        "CEss: multi-class / block likelihoods (blockSize="
-        + ndlstrutil::itoa(noise.blockSize()) + ", type '" + noise.getType()
-        + "') are out of scope for the first delivery.");
+        "CEss: output columns (" + ndlstrutil::itoa(outputCols)
+        + ") must be a positive multiple of blockSize="
+        + ndlstrutil::itoa(bs) + " for noise type '" + noise.getType() + "'.");
   if(noise.getType() == "gaussian")
     return;
   if((noise.capabilities() & CNoise::CapPointDerivs) == 0)
     throw ndlexceptions::Error(
         "CEss: unsupported noise type '" + noise.getType()
-        + "' (need gaussian or CapPointDerivs elementwise likelihood).");
+        + "' (need gaussian or CapPointDerivs"
+        + (bs > 1 ? " block" : " elementwise")
+        + " likelihood).");
 }
 
 } // namespace
@@ -34,15 +38,13 @@ double essLogLikelihood(const CNoise& noise, const CMatrix& y, const CMatrix& f,
                         CMatrix& logDensScratch, CMatrix& hessScratch)
 {
   DIMENSIONMATCH(y.dimensionsMatch(f));
-  requireEssNoise(noise);
+  requireEssNoise(noise, y.getCols());
   const std::string t = noise.getType();
   if(t == "gaussian")
   {
     const CGaussianNoise& gn = dynamic_cast<const CGaussianNoise&>(noise);
     logDensScratch.resize(y.getRows(), y.getCols());
     const double* biasPtr = 0;
-    // Single-output bias; gaussianLogDensity expects one entry per column.
-    // Multi-column Gaussian is not the first-delivery ESS state (N x 1).
     double biasVal = 0.0;
     if(y.getCols() == 1 && gn.getOutputDim() >= 1)
     {
@@ -59,23 +61,49 @@ double essLogLikelihood(const CNoise& noise, const CMatrix& y, const CMatrix& f,
     return total;
   }
 
+  const unsigned int bs = noise.blockSize();
   double total = 0.0;
-  double g = 0.0;
-  hessScratch.resize(1, 1);
+  if(bs == 1)
+  {
+    double g = 0.0;
+    hessScratch.resize(1, 1);
+    for(unsigned int i = 0; i < y.getRows(); i++)
+    {
+      for(unsigned int j = 0; j < y.getCols(); j++)
+      {
+        double lp = 0.0;
+        const double yi = y.getVal(i, j);
+        double fEff = f.getVal(i, j);
+        if(t == "probit")
+        {
+          const CProbitNoise& pn = dynamic_cast<const CProbitNoise&>(noise);
+          if(j < pn.getOutputDim())
+            fEff += pn.getBiasVal(j);
+        }
+        noise.pointDerivsBlock(&yi, &fEff, 0, &lp, &g, hessScratch, 0);
+        if(!std::isfinite(lp))
+          return -std::numeric_limits<double>::infinity();
+        total += lp;
+      }
+    }
+    return total;
+  }
+
+  hessScratch.resize(bs, bs);
+  std::vector<double> yb(bs), fb(bs), gb(bs);
+  const unsigned int groups = y.getCols() / bs;
   for(unsigned int i = 0; i < y.getRows(); i++)
   {
-    for(unsigned int j = 0; j < y.getCols(); j++)
+    for(unsigned int g = 0; g < groups; g++)
     {
-      double lp = 0.0;
-      const double yi = y.getVal(i, j);
-      double fEff = f.getVal(i, j);
-      if(t == "probit")
+      const unsigned int j0 = g * bs;
+      for(unsigned int a = 0; a < bs; a++)
       {
-        const CProbitNoise& pn = dynamic_cast<const CProbitNoise&>(noise);
-        if(j < pn.getOutputDim())
-          fEff += pn.getBiasVal(j);
+        yb[a] = y.getVal(i, j0 + a);
+        fb[a] = f.getVal(i, j0 + a);
       }
-      noise.pointDerivsBlock(&yi, &fEff, 0, &lp, &g, hessScratch, 0);
+      double lp = 0.0;
+      noise.pointDerivsBlock(&yb[0], &fb[0], j0, &lp, &gb[0], hessScratch, 0);
       if(!std::isfinite(lp))
         return -std::numeric_limits<double>::infinity();
       total += lp;
@@ -88,7 +116,7 @@ double essLogLikelihoodGrad(const CNoise& noise, const CMatrix& y, const CMatrix
                             CMatrix& gF, CMatrix& logDensScratch, CMatrix& hessScratch)
 {
   DIMENSIONMATCH(y.dimensionsMatch(f));
-  requireEssNoise(noise);
+  requireEssNoise(noise, y.getCols());
   gF.resize(y.getRows(), y.getCols());
   const std::string t = noise.getType();
   if(t == "gaussian")
@@ -118,26 +146,54 @@ double essLogLikelihoodGrad(const CNoise& noise, const CMatrix& y, const CMatrix
     return total;
   }
 
+  const unsigned int bs = noise.blockSize();
   double total = 0.0;
-  hessScratch.resize(1, 1);
+  if(bs == 1)
+  {
+    hessScratch.resize(1, 1);
+    for(unsigned int i = 0; i < y.getRows(); i++)
+    {
+      for(unsigned int j = 0; j < y.getCols(); j++)
+      {
+        double lp = 0.0;
+        double g = 0.0;
+        const double yi = y.getVal(i, j);
+        double fEff = f.getVal(i, j);
+        if(t == "probit")
+        {
+          const CProbitNoise& pn = dynamic_cast<const CProbitNoise&>(noise);
+          if(j < pn.getOutputDim())
+            fEff += pn.getBiasVal(j);
+        }
+        noise.pointDerivsBlock(&yi, &fEff, 0, &lp, &g, hessScratch, 0);
+        if(!std::isfinite(lp))
+          return -std::numeric_limits<double>::infinity();
+        gF.setVal(g, i, j);
+        total += lp;
+      }
+    }
+    return total;
+  }
+
+  hessScratch.resize(bs, bs);
+  std::vector<double> yb(bs), fb(bs), gb(bs);
+  const unsigned int groups = y.getCols() / bs;
   for(unsigned int i = 0; i < y.getRows(); i++)
   {
-    for(unsigned int j = 0; j < y.getCols(); j++)
+    for(unsigned int g = 0; g < groups; g++)
     {
-      double lp = 0.0;
-      double g = 0.0;
-      const double yi = y.getVal(i, j);
-      double fEff = f.getVal(i, j);
-      if(t == "probit")
+      const unsigned int j0 = g * bs;
+      for(unsigned int a = 0; a < bs; a++)
       {
-        const CProbitNoise& pn = dynamic_cast<const CProbitNoise&>(noise);
-        if(j < pn.getOutputDim())
-          fEff += pn.getBiasVal(j);
+        yb[a] = y.getVal(i, j0 + a);
+        fb[a] = f.getVal(i, j0 + a);
       }
-      noise.pointDerivsBlock(&yi, &fEff, 0, &lp, &g, hessScratch, 0);
+      double lp = 0.0;
+      noise.pointDerivsBlock(&yb[0], &fb[0], j0, &lp, &gb[0], hessScratch, 0);
       if(!std::isfinite(lp))
         return -std::numeric_limits<double>::infinity();
-      gF.setVal(g, i, j);
+      for(unsigned int a = 0; a < bs; a++)
+        gF.setVal(gb[a], i, j0 + a);
       total += lp;
     }
   }
@@ -146,21 +202,22 @@ double essLogLikelihoodGrad(const CNoise& noise, const CMatrix& y, const CMatrix
 
 CEss::CEss(const CMatrix& Uchol, const CMatrix& yin, const CNoise& n,
            const CMatrix* meanOrNull, unsigned long seed)
-  : noise(n), N(yin.getRows()), U(Uchol), y(yin),
-    mean(yin.getRows(), 1), state(yin.getRows(), 1),
-    nu(yin.getRows(), 1), nuPrime(yin.getRows(), 1),
-    proposal(yin.getRows(), 1), zScratch(yin.getRows(), 1),
-    logDensScratch(yin.getRows(), 1), hessScratch(1, 1),
+  : noise(n), N(yin.getRows()), D(yin.getCols()), U(Uchol), y(yin),
+    mean(yin.getRows(), yin.getCols()), state(yin.getRows(), yin.getCols()),
+    nu(yin.getRows(), yin.getCols()), nuPrime(yin.getRows(), yin.getCols()),
+    proposal(yin.getRows(), yin.getCols()), zScratch(yin.getRows(), yin.getCols()),
+    logDensScratch(yin.getRows(), yin.getCols()),
+    hessScratch(n.blockSize(), n.blockSize()),
     currentLogLik(0.0), nLikEvals(0), haveState(false)
 {
-  requireEssNoise(noise);
-  DIMENSIONMATCH(yin.getCols() == 1);
+  requireEssNoise(noise, D);
+  DIMENSIONMATCH(D >= 1);
   DIMENSIONMATCH(Uchol.getRows() == N);
   DIMENSIONMATCH(Uchol.getCols() == N);
   if(meanOrNull != 0)
   {
     DIMENSIONMATCH(meanOrNull->getRows() == N);
-    DIMENSIONMATCH(meanOrNull->getCols() == 1);
+    DIMENSIONMATCH(meanOrNull->getCols() == D);
     mean.deepCopy(*meanOrNull);
   }
   else
@@ -173,7 +230,7 @@ CEss::CEss(const CMatrix& Uchol, const CMatrix& yin, const CNoise& n,
 void CEss::setState(const CMatrix& f)
 {
   DIMENSIONMATCH(f.getRows() == N);
-  DIMENSIONMATCH(f.getCols() == 1);
+  DIMENSIONMATCH(f.getCols() == D);
   state.deepCopy(f);
   centredFromState();
   currentLogLik = evalLogLik(state);
@@ -182,14 +239,16 @@ void CEss::setState(const CMatrix& f)
 
 void CEss::centredFromState()
 {
-  for(unsigned int i = 0; i < N; i++)
-    nu.setVal(state.getVal(i) - mean.getVal(i), i);
+  for(unsigned int c = 0; c < D; c++)
+    for(unsigned int i = 0; i < N; i++)
+      nu.setVal(state.getVal(i, c) - mean.getVal(i, c), i, c);
 }
 
 void CEss::stateFromCentred()
 {
-  for(unsigned int i = 0; i < N; i++)
-    state.setVal(nu.getVal(i) + mean.getVal(i), i);
+  for(unsigned int c = 0; c < D; c++)
+    for(unsigned int i = 0; i < N; i++)
+      state.setVal(nu.getVal(i, c) + mean.getVal(i, c), i, c);
 }
 
 double CEss::evalLogLik(const CMatrix& f)
@@ -200,17 +259,16 @@ double CEss::evalLogLik(const CMatrix& f)
 
 void CEss::drawPriorEllipse()
 {
-  // ν' = U^T z, z ~ N(0, I); K = U^T U.
-  for(unsigned int i = 0; i < N; i++)
-    zScratch.setVal(ndlutil::randn(), i);
-  nuPrime.gemv(U, zScratch, 1.0, 0.0, "t");
+  for(unsigned int c = 0; c < D; c++)
+    for(unsigned int i = 0; i < N; i++)
+      zScratch.setVal(ndlutil::randn(), i, c);
+  nuPrime.gemm(U, zScratch, 1.0, 0.0, "t", "n");
 }
 
 bool CEss::step()
 {
   if(!haveState)
   {
-    // Default start: mean (ν = 0).
     state.deepCopy(mean);
     nu.zeros();
     currentLogLik = evalLogLik(state);
@@ -218,7 +276,6 @@ bool CEss::step()
   }
 
   drawPriorEllipse();
-  // ndlutil::rand is genrand_real3 → (0, 1), so log is safe.
   const double threshold = currentLogLik + std::log(ndlutil::rand());
 
   double theta = TWO_PI * ndlutil::rand();
@@ -229,16 +286,18 @@ bool CEss::step()
   {
     const double c = std::cos(theta);
     const double s = std::sin(theta);
-    for(unsigned int i = 0; i < N; i++)
-    {
-      const double nui = nu.getVal(i) * c + nuPrime.getVal(i) * s;
-      proposal.setVal(nui + mean.getVal(i), i);
-    }
+    for(unsigned int col = 0; col < D; col++)
+      for(unsigned int i = 0; i < N; i++)
+      {
+        const double nui = nu.getVal(i, col) * c + nuPrime.getVal(i, col) * s;
+        proposal.setVal(nui + mean.getVal(i, col), i, col);
+      }
     const double ll = evalLogLik(proposal);
     if(ll > threshold)
     {
-      for(unsigned int i = 0; i < N; i++)
-        nu.setVal(proposal.getVal(i) - mean.getVal(i), i);
+      for(unsigned int col = 0; col < D; col++)
+        for(unsigned int i = 0; i < N; i++)
+          nu.setVal(proposal.getVal(i, col) - mean.getVal(i, col), i, col);
       stateFromCentred();
       currentLogLik = ll;
       return true;
@@ -254,8 +313,6 @@ bool CEss::step()
 void CGp::ellipticalSlice(unsigned int numSamples, unsigned int burnIn, unsigned int thin,
                           unsigned long seed, CMatrix& samples, CMatrix& logLik) const
 {
-  // Defined here so CGp.o does not reference CEss. Link lines that only need
-  // the GP (bgplvm, matio drivers, benches) stay free of CEss.o.
   if(numSamples == 0)
     throw ndlexceptions::Error("CGp::ellipticalSlice: numSamples must be positive.");
   if(thin == 0)
@@ -286,13 +343,14 @@ void CGp::ellipticalSlice(unsigned int numSamples, unsigned int burnIn, unsigned
 
 void CEss::sample(unsigned int n, CMatrix& samples, CMatrix& logLik)
 {
-  samples.resize(n, N);
+  samples.resize(n, N * D);
   logLik.resize(n, 1);
   for(unsigned int s = 0; s < n; s++)
   {
     step();
-    for(unsigned int i = 0; i < N; i++)
-      samples.setVal(state.getVal(i), s, i);
+    for(unsigned int c = 0; c < D; c++)
+      for(unsigned int i = 0; i < N; i++)
+        samples.setVal(state.getVal(i, c), s, i + N * c);
     logLik.setVal(currentLogLik, s, 0);
   }
 }

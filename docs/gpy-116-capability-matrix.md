@@ -1,9 +1,12 @@
 # GPy 1.16.0 capability matrix (`gpc`)
 
 Single source for [REQ-0024](../requirements/req0024_gpy-116-full-equivalence.md) / [CIP-005C](../cip/cip005C.md).  
-Pin: **GPy 1.16.0**. Status legend: `ok` | `thin` | `missing` | `nongoal`.
+Pin: **GPy 1.16.0**. Status legend: `ok` | `thin` | `missing` | `nongoal`.  
+**Audit (2026-12-12):** public-name pass over `gpc.models` / `__all__` vs this matrix — `Present` ≡ `ok`/`thin`, `Missing` ≡ `missing`, `Out-of-scope` ≡ `nongoal`. Release gate: [CIP-0060](../cip/cip0060.md) / `python/scripts/check_capability_matrix.py`.
 
 The gaps table in [python-facade.md](./python-facade.md) is a short view of `missing`/`thin` rows here.
+
+Last audit refresh: **2026-12-12**.
 
 ## Models / inference
 
@@ -27,9 +30,10 @@ The gaps table in [python-facade.md](./python-facade.md) is a short view of `mis
 | `WarpedGP` / `InputWarpedGP` / `TPRegression` | CIP-0052 | façades | CIP-0052 | thin | ok | CIP-0052 |
 | `StateSpace` + `sde_*` | CIP-004B | façades | CIP-004B | thin | ok | CIP-004B |
 | `GPCoregionalizedRegression` / ICM | CIP-0038 | façades | CIP-0038 | thin | ok | CIP-0038 |
+| `GPHeteroscedasticRegression` | CIP-0051 | façade | CIP-0051 | thin | ok | Present |
 | HMC hypers | `CHmc` | `inference.hmc` | CIP-003B | thin | ok | CIP-003B |
 | ESS latents (elementwise) | `CEss` | `elliptical_slice` | CIP-0053 | `ess_probit` | ok | CIP-0053 |
-| ESS multi-class | — | — | — | — | missing | CIP-005A |
+| ESS multi-class | `CEss` \(I_K\otimes K\) | `elliptical_slice` `(S,N,C)` | CIP-005A | softmax smoke | ok | CIP-005A |
 | Whitened joint HMC | CIP-0057 | façade | CIP-0057 | tutorial | ok | CIP-0057 |
 | INLA hypers | CIP-0044 | `inference.inla` | CIP-0044 | thin | ok | CIP-0044 |
 | EP/Laplace knobs (`eta`/`delta`) | `CEpInference` | `GPClassification.ep_eta/delta` | `test_gp_classification` | — | ok | CIP-005C Wave 2 |
@@ -51,8 +55,10 @@ The gaps table in [python-facade.md](./python-facade.md) is a short view of `mis
 | Surface | Status | Track |
 |---|---|---|
 | Linux/macOS wheels | ok | CIP-002C |
-| Windows wheels | thin (soft-gate job In Progress) | CIP-0055 |
+| Windows wheels | ok (soft-gate soak; CIP-0055 Closed) | CIP-0055 |
 | Tutorial ↔ façade checklist | thin | `python/docs/subset_checklist.md` |
+| Release idioms / matrix CI | ok | CIP-0060 |
+| Emukit / BO downstream | nongoal until CIP-0061 | REQ-0026 |
 
 ## Update rule
 

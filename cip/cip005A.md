@@ -3,7 +3,7 @@ author: "Neil Lawrence"
 created: "2026-12-07"
 id: "005A"
 last_updated: "2026-12-12"
-status: "Accepted"
+status: "Closed"
 compressed: false
 related_requirements: ["0020"]
 related_cips: ["0053", "003A", "0057", "0058"]
@@ -24,9 +24,9 @@ title: "Multi-class elliptical slice sampling of dense GP latents"
 
 - [x] Proposed - Initial idea documented
 - [x] Accepted - Approved, ready to start work
-- [ ] In Progress - Actively being implemented
-- [ ] Implemented - Work complete, awaiting verification
-- [ ] Closed - Verified and complete
+- [x] In Progress - Actively being implemented
+- [x] Implemented - Work complete, awaiting verification
+- [x] Closed - Verified and complete
 - [ ] Rejected - Will not be implemented
 - [ ] Deferred - Postponed
 
@@ -77,12 +77,15 @@ CIP-0053 explicitly deferred multi-class so elementwise ESS, CLI, and Python cou
 ## Implementation Status
 
 - [x] Draft this CIP (Proposed); CIP-0053 deferred checkbox retained as historical
-- [ ] Accept → backlog
-- [ ] Block ESS core + tests
-- [ ] CGp / façade / docs
-- [ ] REQ-0020 multi-class criteria Validated; Close
+- [x] Accept → backlog
+- [x] Block ESS core + tests
+- [x] CGp / façade / docs
+- [x] REQ-0020 multi-class criteria Validated; Close
 
 ## Progress Updates
+
+### 2026-12-12
+In Progress: multi-column `CEss` with shared \(N\times N\) Cholesky (\(I_D\otimes K\)); `essLogLikelihood` block path via CapPointDerivs; `prepareEssPrior` multi-output; Python `(S,N,C)` reshape; robust-max typed refuse.
 
 ### 2026-12-07
 Proposed to carry CIP-0053’s deferred multi-class phase as its own CIP.

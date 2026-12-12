@@ -4,6 +4,10 @@
 #include <cmath>
 #include <sstream>
 
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
 #include <pybind11/functional.h>
 #include <pybind11/stl.h>
 
@@ -307,7 +311,7 @@ bool dictGetDoubleList(const py::dict& d, const char* key, std::vector<double>& 
   if(!d.contains(key) || d[key].is_none())
     return false;
   py::sequence seq = py::reinterpret_borrow<py::sequence>(d[key]);
-  for(ssize_t i = 0; i < py::len(seq); ++i)
+  for(py::ssize_t i = 0; i < py::len(seq); ++i)
     out.push_back(py::cast<double>(seq[i]));
   return true;
 }
@@ -327,18 +331,18 @@ CMatrix matrixFromNested(const py::object& obj, const char* what)
   if(obj.is_none())
     throw ndlexceptions::Error(std::string(what) + " must be given as a list of rows");
   py::sequence rows = py::reinterpret_borrow<py::sequence>(obj);
-  const ssize_t nr = py::len(rows);
+  const py::ssize_t nr = py::len(rows);
   if(nr == 0)
     throw ndlexceptions::Error(std::string(what) + " must be non-empty");
   py::sequence first = py::reinterpret_borrow<py::sequence>(rows[0]);
-  const ssize_t nc = py::len(first);
+  const py::ssize_t nc = py::len(first);
   CMatrix M(static_cast<unsigned int>(nr), static_cast<unsigned int>(nc));
-  for(ssize_t r = 0; r < nr; ++r)
+  for(py::ssize_t r = 0; r < nr; ++r)
   {
     py::sequence row = py::reinterpret_borrow<py::sequence>(rows[r]);
     if(py::len(row) != nc)
       throw ndlexceptions::Error(std::string(what) + " rows must all have the same length");
-    for(ssize_t c = 0; c < nc; ++c)
+    for(py::ssize_t c = 0; c < nc; ++c)
       M.setVal(py::cast<double>(row[c]), static_cast<unsigned int>(r), static_cast<unsigned int>(c));
   }
   return M;
@@ -538,12 +542,12 @@ void applyAtomicParams(CKern& k, const py::dict& d)
       if(static_cast<unsigned int>(py::len(rows)) != inDim)
         throw ndlexceptions::Error("LinearFull W must have input_dim rows");
       CMatrix W(inDim, rank);
-      for(ssize_t r = 0; r < py::len(rows); ++r)
+      for(py::ssize_t r = 0; r < py::len(rows); ++r)
       {
         py::sequence cols = py::reinterpret_borrow<py::sequence>(rows[r]);
         if(static_cast<unsigned int>(py::len(cols)) != rank)
           throw ndlexceptions::Error("LinearFull W must have rank columns");
-        for(ssize_t c = 0; c < py::len(cols); ++c)
+        for(py::ssize_t c = 0; c < py::len(cols); ++c)
           W.setVal(py::cast<double>(cols[c]), static_cast<unsigned int>(r), static_cast<unsigned int>(c));
       }
       lf->setW(W);
@@ -554,7 +558,7 @@ void applyAtomicParams(CKern& k, const py::dict& d)
       if(static_cast<unsigned int>(py::len(vals)) != inDim)
         throw ndlexceptions::Error("LinearFull kappa must have input_dim entries");
       CMatrix kappa(1, inDim);
-      for(ssize_t j = 0; j < py::len(vals); ++j)
+      for(py::ssize_t j = 0; j < py::len(vals); ++j)
         kappa.setVal(py::cast<double>(vals[j]), 0, static_cast<unsigned int>(j));
       lf->setKappa(kappa);
     }
@@ -606,7 +610,7 @@ void applyAtomicParams(CKern& k, const py::dict& d)
     auto setVec = [&](const char* key, const std::string& prefix) {
       if(!d.contains(key) || d[key].is_none()) return;
       py::sequence seq = py::reinterpret_borrow<py::sequence>(d[key]);
-      for(ssize_t i = 0; i < py::len(seq); ++i)
+      for(py::ssize_t i = 0; i < py::len(seq); ++i)
         k.setByPath(prefix + std::to_string(static_cast<long long>(i)), py::cast<double>(seq[i]));
     };
     setVec("lengthscale", "lengthscale_");
@@ -615,10 +619,10 @@ void applyAtomicParams(CKern& k, const py::dict& d)
     if(d.contains("W") && !d["W"].is_none())
     {
       py::sequence rows = py::reinterpret_borrow<py::sequence>(d["W"]);
-      for(ssize_t r = 0; r < py::len(rows); ++r)
+      for(py::ssize_t r = 0; r < py::len(rows); ++r)
       {
         py::sequence cols = py::reinterpret_borrow<py::sequence>(rows[r]);
-        for(ssize_t c = 0; c < py::len(cols); ++c)
+        for(py::ssize_t c = 0; c < py::len(cols); ++c)
           k.setByPath("W_" + std::to_string(static_cast<long long>(r)) + "_" +
                       std::to_string(static_cast<long long>(c)), py::cast<double>(cols[c]));
       }
@@ -630,7 +634,7 @@ void applyAtomicParams(CKern& k, const py::dict& d)
     auto setVec = [&](const char* key, const std::string& prefix) {
       if(!d.contains(key) || d[key].is_none()) return;
       py::sequence seq = py::reinterpret_borrow<py::sequence>(d[key]);
-      for(ssize_t i = 0; i < py::len(seq); ++i)
+      for(py::ssize_t i = 0; i < py::len(seq); ++i)
         k.setByPath(prefix + std::to_string(static_cast<long long>(i)), py::cast<double>(seq[i]));
     };
     setVec("lengthscale", "lengthscale_");
@@ -639,10 +643,10 @@ void applyAtomicParams(CKern& k, const py::dict& d)
     if(d.contains("W") && !d["W"].is_none())
     {
       py::sequence rows = py::reinterpret_borrow<py::sequence>(d["W"]);
-      for(ssize_t r = 0; r < py::len(rows); ++r)
+      for(py::ssize_t r = 0; r < py::len(rows); ++r)
       {
         py::sequence cols = py::reinterpret_borrow<py::sequence>(rows[r]);
-        for(ssize_t c = 0; c < py::len(cols); ++c)
+        for(py::ssize_t c = 0; c < py::len(cols); ++c)
           k.setByPath("W_" + std::to_string(static_cast<long long>(r)) + "_" +
                       std::to_string(static_cast<long long>(c)), py::cast<double>(cols[c]));
       }
@@ -654,7 +658,7 @@ void applyAtomicParams(CKern& k, const py::dict& d)
     if(d.contains("variances"))
     {
       py::sequence vars = py::reinterpret_borrow<py::sequence>(d["variances"]);
-      for(ssize_t i = 0; i < py::len(vars); ++i)
+      for(py::ssize_t i = 0; i < py::len(vars); ++i)
       {
         const std::string path = "variance_" + std::to_string(static_cast<long long>(i));
         k.setByPath(path, py::cast<double>(vars[i]));
@@ -2796,6 +2800,15 @@ void PySparseGPRegression::set_sparse_linalg(const std::string& mode)
   model->setSparseLinalgMode(parseSparseLinalgMode(mode));
 }
 
+void PySparseGPRegression::set_ep_inference(bool ep)
+{
+  if(ep && approxType != "dtc")
+    throw ndlexceptions::Error(
+        "set_ep_inference: EP is only supported with approx='dtc'.");
+  model->setEpInference(ep);
+  epInference = ep;
+}
+
 void PySparseGPRegression::set_by_path(const std::string& path, double val)
 {
   model->setByPath(path, val);
@@ -3422,7 +3435,29 @@ void bind_gp(py::module_& m)
       .def_property_readonly("output_dim", &PyGPClassification::output_dim)
       .def_property_readonly("kernel_type", &PyGPClassification::kernel_type)
       .def_property_readonly("inference", &PyGPClassification::inference)
-      .def_property_readonly("approx", &PyGPClassification::approx);
+      .def_property_readonly("approx", &PyGPClassification::approx)
+      // CIP-005C Wave 2: EP power / damping knobs (GPy EP.eta / EP.delta).
+      .def_property("ep_eta",
+                    &PyGPClassification::ep_eta,
+                    &PyGPClassification::set_ep_eta,
+                    "EP power-EP exponent η (default 1.0 = standard EP).")
+      .def_property("ep_delta",
+                    &PyGPClassification::ep_delta,
+                    &PyGPClassification::set_ep_delta,
+                    "EP damping/step-size δ (default 1.0 = full updates).")
+      // CIP-005C Wave 2: Laplace Newton solver knobs.
+      .def_property("laplace_tol",
+                    &PyGPClassification::laplace_tol,
+                    &PyGPClassification::set_laplace_tol,
+                    "Laplace Newton mode-search tolerance (default 1e-4).")
+      .def_property("laplace_jitter",
+                    &PyGPClassification::laplace_jitter,
+                    &PyGPClassification::set_laplace_jitter,
+                    "Laplace Cholesky jitter for numerical stability (default 1e-6).")
+      .def_property("laplace_max_iters",
+                    &PyGPClassification::laplace_max_iters,
+                    &PyGPClassification::set_laplace_max_iters,
+                    "Laplace maximum Newton iterations (default 30).");
   defineMeanValues(clsCls);
   defineSampling(clsCls);  // set_prior / HMC / INLA (CIP-003B / CIP-0044)
 
@@ -3528,6 +3563,21 @@ void bind_gp(py::module_& m)
           &PySparseGPRegression::pep_alpha,
           &PySparseGPRegression::set_pep_alpha,
           "PEP power parameter alpha in (0, 1] (CIP-0051).")
+      .def_property(
+          "ep_inference",
+          &PySparseGPRegression::ep_inference,
+          &PySparseGPRegression::set_ep_inference,
+          "CIP-005D: use EP inference (requires approx='dtc').")
+      .def_property(
+          "ep_eta",
+          &PySparseGPRegression::ep_eta,
+          &PySparseGPRegression::set_ep_eta,
+          "EP damping step-size eta (0, 1].")
+      .def_property(
+          "ep_delta",
+          &PySparseGPRegression::ep_delta,
+          &PySparseGPRegression::set_ep_delta,
+          "EP site-update fraction delta (0, 1].")
       .def_property(
           "sparse_linalg",
           &PySparseGPRegression::sparse_linalg,

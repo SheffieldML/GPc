@@ -2,8 +2,8 @@
 author: "Neil Lawrence"
 created: "2026-12-07"
 id: "005A"
-last_updated: "2026-12-07"
-status: "Proposed"
+last_updated: "2026-12-12"
+status: "Accepted"
 compressed: false
 related_requirements: ["0020"]
 related_cips: ["0053", "003A", "0057", "0058"]
@@ -23,7 +23,7 @@ title: "Multi-class elliptical slice sampling of dense GP latents"
 ## Status
 
 - [x] Proposed - Initial idea documented
-- [ ] Accepted - Approved, ready to start work
+- [x] Accepted - Approved, ready to start work
 - [ ] In Progress - Actively being implemented
 - [ ] Implemented - Work complete, awaiting verification
 - [ ] Closed - Verified and complete

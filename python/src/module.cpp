@@ -1,9 +1,17 @@
-#include <dlfcn.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/numpy.h>
 #include <pybind11/stl.h>
 
 #include <string>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
 
 #include "CMatrix.h"
 #include "matrix_numpy.h"
@@ -12,6 +20,7 @@
 #include "wrap_gp.h"
 #include "wrap_gplvm.h"
 #include "wrap_interchange.h"
+#include "wrap_ivm.h"
 #include "wrap_likelihood.h"
 #include "wrap_svgp.h"
 
@@ -37,6 +46,32 @@ void registerExceptions(py::module_& m)
       PyErr_SetString(exc.ptr(), msg.c_str());
     }
   });
+}
+
+// CIP-0041 B5 / CIP-0055: resolve OpenBLAS thread control at run time so builds
+// against a BLAS without those symbols (Accelerate, reference BLAS) still load.
+// Windows has no dlsym(RTLD_DEFAULT); search already-loaded OpenBLAS DLLs.
+void* lookupOpenBlasSymbol(const char* name)
+{
+#ifdef _WIN32
+  static const char* const kModules[] = {
+      "libopenblas.dll",
+      "openblas.dll",
+      "libopenblas",
+      nullptr,
+  };
+  for(const char* const* mod = kModules; *mod != nullptr; ++mod)
+  {
+    HMODULE h = GetModuleHandleA(*mod);
+    if(h == nullptr)
+      continue;
+    if(FARPROC p = GetProcAddress(h, name))
+      return reinterpret_cast<void*>(p);
+  }
+  return nullptr;
+#else
+  return dlsym(RTLD_DEFAULT, name);
+#endif
 }
 
 }  // namespace
@@ -86,15 +121,14 @@ PYBIND11_MODULE(_gpc, m)
         py::arg("matrix"),
         "Copy CMatrix to a NumPy array.");
 
-  // CIP-0041 B5: BLAS thread control.  Resolved at run time so that builds against a BLAS
-  // without the call (Accelerate, reference BLAS) still load; there it is a no-op.
   m.def("set_num_threads",
         [](int n) {
           if(n < 1)
             throw ndlexceptions::Error("set_num_threads: n must be >= 1");
           typedef void (*set_fn)(int);
-          set_fn f = reinterpret_cast<set_fn>(dlsym(RTLD_DEFAULT, "openblas_set_num_threads"));
-          if(f == 0)
+          set_fn f = reinterpret_cast<set_fn>(
+              lookupOpenBlasSymbol("openblas_set_num_threads"));
+          if(f == nullptr)
             return false;
           f(n);
           return true;
@@ -105,8 +139,9 @@ PYBIND11_MODULE(_gpc, m)
   m.def("get_num_threads",
         []() {
           typedef int (*get_fn)(void);
-          get_fn f = reinterpret_cast<get_fn>(dlsym(RTLD_DEFAULT, "openblas_get_num_threads"));
-          const int n = (f == 0) ? 1 : f();
+          get_fn f = reinterpret_cast<get_fn>(
+              lookupOpenBlasSymbol("openblas_get_num_threads"));
+          const int n = (f == nullptr) ? 1 : f();
           return n < 1 ? 1 : n;  // OpenBLAS can report 0 before its pool starts
         },
         "BLAS thread count, or 1 when the linked BLAS has no thread control.");
@@ -115,6 +150,7 @@ PYBIND11_MODULE(_gpc, m)
   bind_gplvm(m);
   bind_deepgp(m);
   bind_svgp(m);
+  bind_ivm(m);
   bind_likelihood(m);
   bind_interchange(m);
 }

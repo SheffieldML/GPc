@@ -53,5 +53,7 @@ def test_save_load_roundtrip(tmp_path: Path):
 
 
 def test_distinct_from_svgp_alias():
+    # CIP-005C Wave 2: SVGP now wraps CSvgp (Hensman uncollapsed), not SparseGPRegression.
     assert gpc.models.CSvgp is not gpc.models.SVGP
-    assert issubclass(gpc.models.SVGP, gpc.models.SparseGPRegression)
+    assert issubclass(gpc.models.SVGP, gpc.models.CSvgp)
+    assert not issubclass(gpc.models.SVGP, gpc.models.SparseGPRegression)

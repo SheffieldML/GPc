@@ -1,10 +1,10 @@
 ---
 id: "2026-11-20_cip0030-phase4b-python-facade"
 title: "CIP-0030 follow-on: Python façade for CSviBayesGplvm"
-status: "Ready"
+status: "Completed"
 priority: "Medium"
 created: "2026-11-20"
-last_updated: "2026-11-20"
+last_updated: "2026-12-12"
 category: "features"
 related_cips: ["0030", "001D"]
 owner: "Neil Lawrence"
@@ -38,3 +38,7 @@ Expose `CSviBayesGplvm` through the CIP-001D `gpc` façade (`wrap_svi_bgplvm` + 
 ### 2026-11-20
 
 Deferred from Phase 4 CLI/stream landing; CLI is the first-class surface for now.
+
+### 2026-12-12
+
+Completed as part of CIP-005C Wave 2. Added `CSviBayesGplvm.cpp` to `GPC_LIBGP_CXX_SOURCES`, wrote `PySviBayesGplvm` in `wrap_gplvm.cpp/h`, bound as `SviBayesGplvm` pybind11 class, exposed as `gpc.SviBayesianGPLVM` / `gpc.models.SviBayesianGPLVM`. Smoke tests in `test_cip005C_wave2.py` pass.

@@ -1,12 +1,12 @@
 ---
 id: "2026-12-07_cip0033-expose-ep-laplace-knobs"
 title: "Expose EP eta/delta and Laplace knobs on CGp / Python"
-status: "Proposed"
+status: "Completed"
 priority: "Low"
 created: "2026-12-07"
-last_updated: "2026-12-07"
+last_updated: "2026-12-12"
 category: "features"
-related_cips: ["0033"]
+related_cips: ["0033", "005C"]
 owner: "Neil Lawrence"
 dependencies: []
 tags:
@@ -25,9 +25,9 @@ tags:
 
 ## Acceptance Criteria
 
-- [ ] `CGp` setters/getters for EP \(\eta\), \(\delta\), and documented Laplace knobs
-- [ ] Python bindings + smoke tests
-- [ ] Docs note defaults match today’s behaviour
+- [x] `CGp` setters/getters for EP \(\eta\), \(\delta\), and documented Laplace knobs
+- [x] Python bindings + smoke tests
+- [x] Docs note defaults match today’s behaviour
 
 ## Related
 
@@ -39,3 +39,7 @@ tags:
 ### 2026-12-07
 
 Task created from CIP-0053 close-out review (not in CIP-0058/0059 first delivery).
+
+### 2026-12-12
+
+Completed as part of CIP-005C Wave 2. Added getters to `CLaplaceInference`, individual setters/getters on `CGp`, pybind11 bindings on `PyGPClassification` for `ep_eta`, `ep_delta`, `laplace_tol`, `laplace_jitter`, `laplace_max_iters`. Tests in `test_gp_classification.py` pass.

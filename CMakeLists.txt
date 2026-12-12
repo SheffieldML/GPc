@@ -13,6 +13,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
+# MSVC: expose M_PI and friends from <cmath> (CIP-0055 Windows wheels).
+if(MSVC)
+  add_compile_definitions(_USE_MATH_DEFINES)
+endif()
+
 option(GPC_USE_MATIO "Enable libmatio numeric .mat I/O (_NDLMATIO)" OFF)
 option(GPC_BUILD_EXTRA_CLIS "Also build ivm, gplvm, bgplvm, ppa" ON)
 option(GPC_BUILD_GP_CLI "Build the gp executable" ON)

@@ -17,11 +17,13 @@ from ._gpc import GPClassification as _GPClassification
 from ._gpc import GPLVM as _GPLVM
 from ._gpc import GPRegression as _GPRegression
 from ._gpc import GpcError
+from ._gpc import IVM as _IVM
 from ._gpc import MRD as _MRD
 from ._gpc import OptimiserEvent
 from ._gpc import CSvgp as _CSvgp
 from ._gpc import SparseGPRegression as _SparseGPRegression
 from ._gpc import StateSpace as _StateSpace
+from ._gpc import SviBayesGplvm as _SviBayesGplvm
 from .util import multioutput as mo
 
 
@@ -889,12 +891,69 @@ class DeepGP(_DeepGP):
         )
 
 
+class SviBayesianGPLVM(_SviBayesGplvm):
+    """SVI Bayesian GPLVM (CIP-005C Wave 2 / CIP-0030 Phase 4b).
+
+    Wraps ``CSviBayesGplvm`` — uncollapsed Bayesian GPLVM trained via
+    minibatch Adam on ``q(X) = ∏ N(μ_n, diag S_n)`` and global parameters.
+
+    Parameters
+    ----------
+    Y : array (N×D)
+        Observations.
+    input_dim : int
+        Latent dimensionality q.
+    num_inducing : int
+        Number of inducing points M.
+    beta : float
+        Noise precision (Gaussian likelihood).
+    kernel : str
+        ``"rbf"`` or ``"rbfard"`` (default ``"rbf"``).
+    name : str
+        Display name.
+    """
+
+    def __init__(
+        self,
+        Y: np.ndarray,
+        input_dim: int = 2,
+        num_inducing: int = 10,
+        beta: float = 1.0,
+        kernel: Any = "rbf",
+        name: str = "SviBayesianGPLVM",
+        verbosity: int = 0,
+        **kwargs: Any,
+    ) -> None:
+        if kwargs:
+            raise TypeError(f"SviBayesianGPLVM got unexpected keyword arguments: {sorted(kwargs)}")
+        self.name = str(name)
+        kern_str = kernel if isinstance(kernel, str) else "rbf"
+        super().__init__(
+            np.asarray(Y, dtype=float),
+            int(input_dim),
+            int(num_inducing),
+            float(beta),
+            kern_str,
+            int(verbosity),
+        )
+
+    def __str__(self) -> str:  # noqa: D105
+        return (
+            f"Name : {self.name}\n"
+            f"ELBO : {self.elbo():.6g}\n"
+            f"N={self.n} M={self.num_inducing} q={self.input_dim} D={self.output_dim} "
+            f"beta=1/β={1.0:.4g} kernel={self.kernel_type}"
+        )
+
+
 class CSvgp(_CSvgp):
     """Uncollapsed stochastic variational GP (CIP-002A ``CSvgp``).
 
-    Distinct from :class:`SVGP`, which is the CIP-004C GPy-name alias of
-    :class:`SparseGPRegression` (collapsed DTCVAR). Use this class for Adam +
-    CVI natural gradients on an explicit whitened ``q(u)``.
+    Distinct from :class:`SVGP`, which now wraps CSvgp (Hensman uncollapsed;
+    CIP-005C Wave 2). Both :class:`SVGP` and :class:`CSvgp` target the
+    same uncollapsed model; ``CSvgp`` has a stricter string-only kernel API
+    while ``SVGP`` accepts the GPy ``(X,Y,Z,kernel,...)`` signature.
+    Use :class:`SparseGPRegression` for collapsed DTCVAR.
     """
 
     def __init__(
@@ -934,10 +993,19 @@ class CSvgp(_CSvgp):
         )
 
 
-class SVGP(SparseGPRegression):
-    """GPy-aligned ``SVGP`` alias backed by GPc's sparse variational core (CIP-004C).
+class SVGP(CSvgp):
+    """GPy-aligned ``SVGP`` wrapping ``CSvgp`` (Hensman uncollapsed; CIP-005C Wave 2).
 
-    For the uncollapsed Hensman-style model see :class:`CSvgp` (CIP-002A).
+    ``SVGP(X, Y, Z, kernel=..., beta=..., ...)`` mirrors GPy's
+    ``GPy.core.SVGP`` — uncollapsed stochastic variational GP with explicit
+    ``q(u)`` via Adam + CVI natural gradients.
+
+    For the **collapsed** DTCVAR model use :class:`SparseGPRegression`.
+
+    .. deprecated:: 0.1.0
+       If you constructed ``SVGP`` before GPyc 0.1.0a15 and relied on the
+       collapsed DTCVAR behaviour, switch to ``SparseGPRegression(X, Y, Z, ...)``
+       which is an exact drop-in for that path.
     """
 
     def __init__(
@@ -952,33 +1020,36 @@ class SVGP(SparseGPRegression):
         Y_metadata: Any = None,
         batchsize: int | None = None,
         num_latent_functions: int | None = None,
+        beta: float = 100.0,
+        inducing: str = "points",
+        verbosity: int = 0,
         **kwargs: Any,
     ) -> None:
+        if kwargs.get("approx") in ("dtcvar", "dtc", "fitc", "pitc"):
+            warnings.warn(
+                "SVGP no longer aliases SparseGPRegression (collapsed DTCVAR). "
+                "Use SparseGPRegression(X, Y, Z, approx=...) for collapsed inference. "
+                "SVGP now wraps CSvgp (Hensman uncollapsed, Adam + CVI). "
+                "CIP-005C Wave 2 rename.",
+                FutureWarning,
+                stacklevel=2,
+            )
         if mean_function is not None:
             raise NotImplementedError("SVGP mean_function is not yet supported in GPc")
+        # Discard GPy-specific arguments silently for compat
+        _ = likelihood, Y_metadata, batchsize, num_latent_functions
+        kern_str = kernel if isinstance(kernel, str) else "rbf"
+        super().__init__(
+            np.asarray(X, dtype=float),
+            np.asarray(Y, dtype=float),
+            np.asarray(Z, dtype=float),
+            kernel=kern_str,
+            beta=float(beta),
+            inducing=inducing,
+            verbosity=int(verbosity),
+        )
+        # Override name after super().__init__ (which sets name='CSvgp').
         self.name = str(name)
-        self.likelihood = likelihood
-        self.Y_metadata = Y_metadata
-        self.batchsize = batchsize
-        self.num_latent_functions = num_latent_functions
-        approx = kwargs.pop("approx", "dtcvar")
-        super().__init__(X, Y, Z, kernel=kernel, approx=approx, **kwargs)
-
-    def __str__(self) -> str:  # noqa: D105
-        return format_model_description(
-            self.describe(),
-            name=self.name,
-            objective=self.objective(),
-        )
-
-    def _repr_html_(self) -> str:
-        from ._display import format_model_description_html
-
-        return format_model_description_html(
-            self.describe(),
-            name=self.name,
-            objective=self.objective(),
-        )
 
 
 class SparseGPClassification(SparseGPRegression):
@@ -998,6 +1069,7 @@ class SparseGPClassification(SparseGPRegression):
         Z: np.ndarray | None = None,
         num_inducing: int = 10,
         name: str = "sparse_gp_classification",
+        inference: str = "laplace",
         **kwargs: Any,
     ) -> None:
         X_arr = np.asarray(X, dtype=float)
@@ -1011,8 +1083,12 @@ class SparseGPClassification(SparseGPRegression):
             Z = X_arr[idx].copy()
         self.name = str(name)
         self.likelihood = likelihood
-        approx = kwargs.pop("approx", "dtcvar")
+        # CIP-005D: EP inference requires approx=DTC; default is Laplace (dtcvar).
+        ep = inference.lower() in ("ep",)
+        approx = kwargs.pop("approx", "dtc" if ep else "dtcvar")
         super().__init__(X_arr, Y, Z, kernel=kernel, approx=approx, **kwargs)
+        if ep:
+            self.ep_inference = True  # CIP-005D: enable EPDTC (requires approx='dtc')
 
     def predict(self, Xtest: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         mu, var = self.predict_noiseless(Xtest)
@@ -1756,6 +1832,95 @@ class StateSpace(_StateSpace):
         )
 
 
+class IVM:
+    """CIP-005E: Informative Vector Machine active-set GP classifier.
+
+    Wraps CIvm: greedy active-set construction via differential entropy
+    reduction (or random selection) with ADF EP likelihood updates.
+
+    Parameters
+    ----------
+    X : array-like, shape (N, Q)
+    Y : array-like, shape (N, 1) — binary labels (0/1 or ±1)
+    kernel : str, default 'rbf'
+        Kernel for the GP prior: 'rbf', 'mlp', or 'linear'.
+    num_active : int, default 10
+        Active set size M (at most N).
+    select_crit : str, default 'entropy'
+        Selection criterion: 'entropy' or 'random'.
+    verbosity : int, default 0
+        Verbosity level passed to CIvm (0 = silent).
+    """
+
+    def __init__(
+        self,
+        X,
+        Y,
+        kernel: str = "rbf",
+        num_active: int = 10,
+        select_crit: str = "entropy",
+        verbosity: int = 0,
+    ):
+        import numpy as np
+        X = np.asarray(X, dtype=np.float64)
+        Y = np.asarray(Y, dtype=np.float64).reshape(-1, 1)
+        self._model = _IVM(X, Y, kernel, int(num_active), select_crit, verbosity)
+
+    def select_points(self):
+        """Run greedy active-set selection (num_active iterations)."""
+        self._model.select_points()
+        return self
+
+    def optimize(self, kern_iters: int = 100, noise_iters: int = 100):
+        """Select active set and optimise kernel + noise hyperparameters."""
+        self._model.optimize(kern_iters, noise_iters)
+        return self
+
+    def predict_proba(self, Xtest):
+        """Return P(y=1 | X*) via probit squash of posterior latent.
+
+        Parameters
+        ----------
+        Xtest : array-like, shape (Ntest, Q)
+
+        Returns
+        -------
+        prob : ndarray, shape (Ntest, 1)
+        """
+        import numpy as np
+        return self._model.predict_proba(np.asarray(Xtest, dtype=np.float64))
+
+    def predict_noiseless(self, Xtest):
+        """Return (mean, var) of the latent posterior at test points.
+
+        Returns
+        -------
+        (mean, var) : tuple of ndarray, each shape (Ntest, 1)
+        """
+        import numpy as np
+        return self._model.predict_noiseless(np.asarray(Xtest, dtype=np.float64))
+
+    @property
+    def n(self):
+        """Number of training points."""
+        return self._model.n
+
+    @property
+    def input_dim(self):
+        """Input dimensionality."""
+        return self._model.input_dim
+
+    @property
+    def num_active(self):
+        """Active set size (M)."""
+        return self._model.num_active
+
+    @property
+    def kernel_type(self):
+        """Kernel name string."""
+        return self._model.kernel_type
+
+
 __all__ = [
     "GPRegression",
     "SparseGPRegression",
@@ -1768,6 +1933,7 @@ __all__ = [
     "DeepGP",
     "CSvgp",
     "SVGP",
+    "SviBayesianGPLVM",
     "SparseGPClassification",
     "SparseGPClassificationUncertainInput",
     "GPHeteroscedasticRegression",
@@ -1775,4 +1941,5 @@ __all__ = [
     "WarpedGP",
     "InputWarpedGP",
     "StateSpace",
+    "IVM",
 ]

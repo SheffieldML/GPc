@@ -1,0 +1,59 @@
+# GPy 1.16.0 capability matrix (`gpc`)
+
+Single source for [REQ-0024](../requirements/req0024_gpy-116-full-equivalence.md) / [CIP-005C](../cip/cip005C.md).  
+Pin: **GPy 1.16.0**. Status legend: `ok` | `thin` | `missing` | `nongoal`.
+
+The gaps table in [python-facade.md](./python-facade.md) is a short view of `missing`/`thin` rows here.
+
+## Models / inference
+
+| GPy 1.16 surface | C++ | `gpc` | Parity test | Notebook | Status | Track |
+|---|---|---|---|---|---|---|
+| `GPRegression` | `CGp` FTC | `models.GPRegression` | python tests | `toy_1d_regression` | ok | CIP-001D |
+| `SparseGPRegression` / VarDTC | `CGp` DTCVAR | `SparseGPRegression` | python tests | `sparse_gp_regression_1d` | ok | CIP-0026/27 |
+| Collapsed sparse alias `SVGP` | — | `models.SVGP` wraps `CSvgp`; FutureWarning on old `approx` usage | `test_cip005C_wave2` | thin | ok | CIP-005C Wave 2 |
+| Hensman `core.SVGP` | `CSvgp` | `models.CSvgp` | `testSvgp` | thin | ok | CIP-005C Wave 2 |
+| `GPClassification` EP/Laplace FTC | `CGp` EP/Laplace | `GPClassification` | CIP-0036 | `basic_classification` | ok | CIP-0033/36 |
+| EP `eta`/`delta` knobs | `CEpInference` | `GPClassification.ep_eta/ep_delta` | `test_gp_classification` | — | ok | CIP-005C Wave 2 |
+| Laplace `tol`/`jitter`/`max_iters` | `CLaplaceInference` | `GPClassification.laplace_*` | `test_gp_classification` | — | ok | CIP-005C Wave 2 |
+| Sparse EP / EPDTC classification | `CGp` EPDTC | `SparseGPClassification(..., inference="ep")` | CIP-005D | `examples/sparse_ep_classification.py` | ok | CIP-005D |
+| IVM classifier | `CIvm` | `models.IVM` / `gpc.IVM` | CIP-005E | `examples/ivm_unitsquare.py` | ok | CIP-005E |
+| `GPLVM` / `BayesianGPLVM` / `MRD` | `CGplvm` / `CBayesGplvm` / `CMrd` | matching façades | CIP-0039 | thin | ok | CIP-0039 |
+| SVI Bayesian GPLVM | `CSviBayesGplvm` | `models.SviBayesianGPLVM` | `test_cip005C_wave2` | — | ok | CIP-005C Wave 2 / CIP-0030 |
+| `BayesianGPLVMMiniBatch` | CIP-0051 | façade | CIP-0051 | thin | ok | CIP-0051 |
+| `SparseGPClassificationUncertainInput` | CIP-0051 | façade | CIP-0051 | thin | ok | CIP-0051 |
+| `PEP` sparse | `CGp` PEP | approx=`pep` | CIP-0051 | thin | ok | CIP-0051 |
+| `DeepGP` | `CDeepGp` | `models.DeepGP` | CIP-0035 | thin | ok | CIP-0035 |
+| `WarpedGP` / `InputWarpedGP` / `TPRegression` | CIP-0052 | façades | CIP-0052 | thin | ok | CIP-0052 |
+| `StateSpace` + `sde_*` | CIP-004B | façades | CIP-004B | thin | ok | CIP-004B |
+| `GPCoregionalizedRegression` / ICM | CIP-0038 | façades | CIP-0038 | thin | ok | CIP-0038 |
+| HMC hypers | `CHmc` | `inference.hmc` | CIP-003B | thin | ok | CIP-003B |
+| ESS latents (elementwise) | `CEss` | `elliptical_slice` | CIP-0053 | `ess_probit` | ok | CIP-0053 |
+| ESS multi-class | — | — | — | — | missing | CIP-005A |
+| Whitened joint HMC | CIP-0057 | façade | CIP-0057 | tutorial | ok | CIP-0057 |
+| INLA hypers | CIP-0044 | `inference.inla` | CIP-0044 | thin | ok | CIP-0044 |
+| EP/Laplace knobs (`eta`/`delta`) | `CEpInference` | `GPClassification.ep_eta/delta` | `test_gp_classification` | — | ok | CIP-005C Wave 2 |
+
+## Kernels / likelihoods / means / params
+
+| GPy 1.16 surface | C++ | `gpc` | Status | Track |
+|---|---|---|---|---|
+| `GPy.kern` catalogue (1.16rc + sde) | `CKern` | `gpc.kern` | ok | CIP-0038/4A/4B/48 |
+| `GPy.likelihoods` + links | `CNoise` / `CLink` | `gpc.likelihoods` | ok | CIP-003A/4E |
+| `MixedNoise` | `CMixedNoise` | façade | ok | CIP-004F |
+| Mean functions | `CMean` | `gpc.mappings` | ok | CIP-0042 |
+| Path get/set / constrain / priors / tie | CIP-0014/4D/50 | façades | ok | CIP-0014+ |
+| `paramz` attribute graph / regex index | — | — | nongoal | REQ-0024 |
+| `ParameterTree` / pytree API | CIP-005B Part 4 | CIP-005F | missing | CIP-005F |
+
+## Packaging / teaching
+
+| Surface | Status | Track |
+|---|---|---|
+| Linux/macOS wheels | ok | CIP-002C |
+| Windows wheels | thin (soft-gate job In Progress) | CIP-0055 |
+| Tutorial ↔ façade checklist | thin | `python/docs/subset_checklist.md` |
+
+## Update rule
+
+When closing a child CIP under CIP-005C, update the matching row(s) here and the short gaps table in [python-facade.md](./python-facade.md).

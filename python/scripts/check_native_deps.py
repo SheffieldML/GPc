@@ -68,6 +68,30 @@ def _main() -> int:
         print("Linux: ldd OK")
         return 0
 
+    if system == "Windows":
+        # CIP-0055: delvewheel vendors OpenBLAS / Fortran runtime next to the
+        # extension (package.libs or beside the .pyd). Fail if nothing OpenBLAS-
+        # like is present after repair.
+        search_roots = [so.parent, so.parent / "gpc.libs", so.parent / ".libs"]
+        dlls: list[pathlib.Path] = []
+        for root in search_roots:
+            if root.is_dir():
+                dlls.extend(root.glob("*.dll"))
+                dlls.extend(root.glob("**/*.dll"))
+        names = {d.name.lower() for d in dlls}
+        has_openblas = any("openblas" in n for n in names)
+        if not has_openblas:
+            print(
+                "Windows: no OpenBLAS DLL found beside _gpc after repair "
+                f"(searched {[str(r) for r in search_roots]})",
+                file=sys.stderr,
+            )
+            if names:
+                print("DLLs present:", ", ".join(sorted(names)), file=sys.stderr)
+            return 1
+        print(f"Windows: OpenBLAS DLL present among {len(names)} repaired DLL(s)")
+        return 0
+
     print(f"skip native-dep check on {system}")
     return 0
 

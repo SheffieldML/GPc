@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
-"""CIP-0060: run wheel pytest suites away from the source-tree package dir.
+"""CIP-0060: wheel pytest after cibuildwheel installs the repaired wheel.
 
-cibuildwheel's ``{package}`` directory still contains source ``gpc/`` without
-``_gpc``. Collecting tests next to that tree (or treating ``release_validation``
-as a package) puts the source tree on ``sys.path`` and shadows the installed
-wheel. Copy both suites to a temp directory first, then invoke pytest twice so
-``-m release`` never collects ``tests/``.
+Do **not** copy ``tests/`` out of ``{package}``: several modules resolve the
+repo root via ``Path(__file__).parents[2]`` and break under a temp tree.
+
+``release_validation`` used to be a Python package (``__init__.py``), which made
+pytest put ``{package}`` on ``sys.path`` and shadow the installed wheel with
+source-tree ``gpc`` (no ``_gpc``). Package markers are gone and persistence
+imports are lazy, so both suites run in place with ``pythonpath`` cleared.
+
+Unit tests and ``-m release`` stay as separate invocations so the marker never
+collects all of ``tests/`` first.
 """
 
 from __future__ import annotations
 
 import pathlib
-import shutil
 import subprocess
 import sys
-import tempfile
 
 
 def main(argv: list[str]) -> int:
@@ -28,36 +31,39 @@ def main(argv: list[str]) -> int:
         print(f"missing tests/ or release_validation/ under {pkg}", file=sys.stderr)
         return 2
 
-    td = pathlib.Path(tempfile.mkdtemp(prefix="gpc-wheel-tests-"))
-    try:
-        shutil.copytree(tests, td / "tests")
-        shutil.copytree(release, td / "rv")
-        # Never treat the copied trees as importable packages next to source gpc.
-        for marker in (
-            td / "tests" / "__init__.py",
-            td / "rv" / "__init__.py",
-            td / "rv" / "idioms" / "__init__.py",
-        ):
-            marker.unlink(missing_ok=True)
+    # Prove the installed wheel wins before spending time on the suite.
+    probe = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import gpc, gpc._gpc; print(gpc.__file__); print(gpc._gpc.__file__)",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if probe.returncode != 0:
+        sys.stderr.write(probe.stdout)
+        sys.stderr.write(probe.stderr)
+        print("run_wheel_tests: installed gpc._gpc import failed", file=sys.stderr)
+        return probe.returncode
+    print("run_wheel_tests: using", probe.stdout.strip().replace("\n", " | "))
 
-        # Match the prior green unit-test invocation; only clear pyproject pythonpath.
-        common = ["-q", "-o", "pythonpath="]
-        subprocess.check_call(
-            [sys.executable, "-m", "pytest", str(td / "tests"), *common]
-        )
-        subprocess.check_call(
-            [
-                sys.executable,
-                "-m",
-                "pytest",
-                str(td / "rv"),
-                "-m",
-                "release",
-                *common,
-            ]
-        )
-    finally:
-        shutil.rmtree(td, ignore_errors=True)
+    common = ["-q", "-o", "pythonpath="]
+    subprocess.check_call(
+        [sys.executable, "-m", "pytest", str(tests), *common]
+    )
+    subprocess.check_call(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            str(release),
+            "-m",
+            "release",
+            *common,
+        ]
+    )
     return 0
 
 

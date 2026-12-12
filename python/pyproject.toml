@@ -66,14 +66,14 @@ archs = ["auto64"]
 test-extras = ["test"]
 # Clear pythonpath from pyproject (local editable uses pythonpath=["."]); otherwise
 # pytest imports the source tree gpc/ without _gpc instead of the installed wheel.
-# Run unit tests and release_validation as separate pytest invocations: a joint
-# `tests release_validation -m release` still *collects* all of tests/ (and
-# imports source-tree gpc without _gpc) before the marker filter applies.
+# Copy suites out of {package} before pytest: collecting release_validation next to
+# source-tree gpc/ (or treating it as a package) puts /project/python on sys.path
+# and shadows the installed wheel. Joint `tests … -m release` also collects all of
+# tests/ before the marker filter — keep the suites as separate invocations.
 test-command = [
   "python {package}/scripts/check_native_deps.py",
   "python {package}/scripts/check_capability_matrix.py",
-  "pytest {package}/tests -q -o pythonpath=",
-  "pytest {package}/release_validation -m release -q -o pythonpath=",
+  "python -c \"import pathlib,shutil,subprocess,sys,tempfile; pkg=pathlib.Path(r'{package}'); td=pathlib.Path(tempfile.mkdtemp()); shutil.copytree(pkg/'tests', td/'tests'); shutil.copytree(pkg/'release_validation', td/'rv'); subprocess.check_call([sys.executable,'-m','pytest',str(td/'tests'),'-q','-o','pythonpath=']); subprocess.check_call([sys.executable,'-m','pytest',str(td/'rv'),'-m','release','-q','-o','pythonpath='])\"",
 ]
 # CIP-0055: Windows enabled (hard-gated in wheels.yml); musl still skipped.
 environment = { PIP_ONLY_BINARY = "numpy", OPENBLAS_NUM_THREADS = "1" }

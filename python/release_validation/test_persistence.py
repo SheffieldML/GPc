@@ -7,8 +7,6 @@ import copy
 import numpy as np
 import pytest
 
-from gpc import interchange as I
-
 pytestmark = pytest.mark.release
 
 X = [[-2.0], [-1.0], [0.0], [1.0], [2.5]]
@@ -33,6 +31,8 @@ FTC = {
 
 
 def test_ftc_wire_roundtrip_objective_finite():
+    from gpc import interchange as I
+
     m = I.from_wire(FTC)
     assert np.isfinite(m.objective())
     back = I.to_wire(m, FTC)
@@ -41,6 +41,8 @@ def test_ftc_wire_roundtrip_objective_finite():
 
 
 def test_sparse_dtcvar_wire_lengthscale_roundtrip():
+    from gpc import interchange as I
+
     doc = {
         "schema_version": "0.1",
         "type": "models.sparse_gp_regression",
@@ -66,6 +68,8 @@ def test_sparse_dtcvar_wire_lengthscale_roundtrip():
 
 
 def test_interchange_refuses_unknown_kernel():
+    from gpc import interchange as I
+
     d = copy.deepcopy(FTC)
     d["kernel"]["parts"][0]["type"] = "kern.nonesuch"
     with pytest.raises(I.InterchangeError):

@@ -710,6 +710,61 @@ int main()
     else
       cout << "PASS softmax block essLogLikelihood" << endl;
 
+    // CIP-005A: block CapPointDerivs site gradients (essLogLikelihoodGrad).
+    CMatrix gF;
+    const double llSmG = essLogLikelihoodGrad(sm, yMc, fMc, gF, scratch, hess);
+    bool gradOk = std::isfinite(llSmG) && fabs(llSmG - expectSm) < 1e-12
+                  && gF.getRows() == 2 && gF.getCols() == 2;
+    for(unsigned int i = 0; gradOk && i < 2; i++)
+    {
+      double yb[2], fb[2], gb[2], lp = 0.0;
+      CMatrix W(2, 2);
+      for(unsigned int a = 0; a < 2; a++)
+      {
+        yb[a] = yMc.getVal(i, a);
+        fb[a] = fMc.getVal(i, a);
+      }
+      sm.pointDerivsBlock(yb, fb, 0, &lp, gb, W, 0);
+      for(unsigned int a = 0; a < 2; a++)
+        if(fabs(gF.getVal(i, a) - gb[a]) > 1e-12)
+          gradOk = false;
+    }
+    if(!gradOk)
+    {
+      cout << "FAIL softmax essLogLikelihoodGrad" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS softmax block essLogLikelihoodGrad" << endl;
+
+    // Column count must be a multiple of blockSize.
+    CMatrix yBad(2, 3), fBadCols(2, 3);
+    yBad.zeros();
+    fBadCols.zeros();
+    threw = false;
+    msg.clear();
+    try { essLogLikelihood(sm, yBad, fBadCols, scratch, hess); }
+    catch(const ndlexceptions::Error& e) { threw = true; msg = e.getMessage(); }
+    if(!threw || msg.find("blockSize") == string::npos)
+    {
+      cout << "FAIL expected softmax column/blockSize mismatch, got '" << msg << "'" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS refuse softmax column/blockSize mismatch" << endl;
+
+    CMatrix fMcNan(fMc);
+    fMcNan.setVal(std::numeric_limits<double>::quiet_NaN(), 0, 0);
+    const double llSmNan = essLogLikelihood(sm, yMc, fMcNan, scratch, hess);
+    const double llSmGNan = essLogLikelihoodGrad(sm, yMc, fMcNan, gF, scratch, hess);
+    if(std::isfinite(llSmNan) || std::isfinite(llSmGNan))
+    {
+      cout << "FAIL expected non-finite softmax block site sums" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS non-finite softmax block essLogLikelihood / Grad" << endl;
+
     CEss essSm(U2, yMc, sm, 0, 3);
     essSm.setState(fMc);
     CMatrix smSamp, smLl;

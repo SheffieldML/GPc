@@ -45,5 +45,8 @@ HOW is the umbrella [CIP-005C](../cip/cip005C.md) and child CIPs (005D sparse EP
 
 ## Progress Updates
 
+### 2026-12-12 (Waves 1–4 scaffold)
+Wave 1 Closed (CIP-005D/005E). Wave 2 landed (SVGP Hensman rename, SVI BGPLVM, EP/Laplace knobs, CIP-005A Accepted, name-audit backlog). Wave 3 CIP-005F Proposed (gated on CIP-005B / `0.1.0`). Wave 4: CIP-0055 Accepted with soft-gated Windows cibuildwheel + teaching examples. Remaining for Validated: CIP-005A implementation, CIP-0055 Close (green Win wheel), CIP-005F after 005B Part 4.
+
 ### 2026-12-12
 Requirement created from the GPy 1.16 full-equivalence delivery plan. Status → In Progress with CIP-005C Accepted and Wave 1 CIPs spawned.

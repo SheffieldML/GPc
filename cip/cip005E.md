@@ -73,11 +73,14 @@ Native `./ivm` and tutorials ([docs/tutorials/ivm_unitsquare.md](../docs/tutoria
 
 ## Implementation Status
 
-- [ ] `wrap_ivm` + module export
-- [ ] `gpc.models.IVM`
-- [ ] Pytest + docs / matrix; Close
+- [x] `wrap_ivm` + module export
+- [x] `gpc.models.IVM` / `gpc.IVM`
+- [x] Pytest + docs / matrix; Close
 
 ## Progress Updates
+
+### 2026-12-12
+Closed: IVM façade + tests green; teaching script `python/examples/ivm_unitsquare.py`.
 
 ### 2026-12-12
 Spawned from CIP-005C Accept; In Progress.

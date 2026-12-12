@@ -16,8 +16,8 @@ The gaps table in [python-facade.md](./python-facade.md) is a short view of `mis
 | `GPClassification` EP/Laplace FTC | `CGp` EP/Laplace | `GPClassification` | CIP-0036 | `basic_classification` | ok | CIP-0033/36 |
 | EP `eta`/`delta` knobs | `CEpInference` | `GPClassification.ep_eta/ep_delta` | `test_gp_classification` | — | ok | CIP-005C Wave 2 |
 | Laplace `tol`/`jitter`/`max_iters` | `CLaplaceInference` | `GPClassification.laplace_*` | `test_gp_classification` | — | ok | CIP-005C Wave 2 |
-| Sparse EP / EPDTC classification | `CGp` EPDTC | `GPClassification` / `SparseGPClassification` | CIP-005D | planned | ok | CIP-005D |
-| IVM classifier | `CIvm` | `models.IVM` | CIP-005E | `ivm_unitsquare` (native) | ok | CIP-005E |
+| Sparse EP / EPDTC classification | `CGp` EPDTC | `SparseGPClassification(..., inference="ep")` | CIP-005D | `examples/sparse_ep_classification.py` | ok | CIP-005D |
+| IVM classifier | `CIvm` | `models.IVM` / `gpc.IVM` | CIP-005E | `examples/ivm_unitsquare.py` | ok | CIP-005E |
 | `GPLVM` / `BayesianGPLVM` / `MRD` | `CGplvm` / `CBayesGplvm` / `CMrd` | matching façades | CIP-0039 | thin | ok | CIP-0039 |
 | SVI Bayesian GPLVM | `CSviBayesGplvm` | `models.SviBayesianGPLVM` | `test_cip005C_wave2` | — | ok | CIP-005C Wave 2 / CIP-0030 |
 | `BayesianGPLVMMiniBatch` | CIP-0051 | façade | CIP-0051 | thin | ok | CIP-0051 |
@@ -51,7 +51,7 @@ The gaps table in [python-facade.md](./python-facade.md) is a short view of `mis
 | Surface | Status | Track |
 |---|---|---|
 | Linux/macOS wheels | ok | CIP-002C |
-| Windows wheels | missing | CIP-0055 |
+| Windows wheels | thin (soft-gate job In Progress) | CIP-0055 |
 | Tutorial ↔ façade checklist | thin | `python/docs/subset_checklist.md` |
 
 ## Update rule

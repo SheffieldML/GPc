@@ -94,10 +94,14 @@ Living matrix: [docs/gpy-116-capability-matrix.md](../docs/gpy-116-capability-ma
 - [x] Phase 0: REQ-0024 + CIP-005C + capability matrix scaffold
 - [x] Wave 1: CIP-005D sparse EP + CIP-005E IVM Closed
 - [x] Wave 2: modelling / naming gaps Closed (EP/Laplace knobs, SVGP rename, SVI BGPLVM, CIP-005A accepted, name-audit backlog)
-- [ ] Wave 3: CIP-005F ParameterTree (after 005B / 0.1.0)
-- [ ] Wave 4: CIP-0055 + matrix green → REQ-0024 Validated; Close this CIP
+- [x] Wave 3: CIP-005F ParameterTree **Proposed** (implement after 005B Part 4 / `0.1.0`)
+- [x] Wave 4: CIP-0055 Accepted + Windows soft-gate scaffold + teaching examples
+- [ ] Matrix fully green (CIP-005A impl, CIP-0055 Close, CIP-005F) → REQ-0024 Validated; Close this CIP
 
 ## Progress Updates
+
+### 2026-12-12 (Wave 3–4)
+CIP-005F remains Proposed (gated). CIP-0055 Accepted; `wheels.yml` / `pyproject.toml` Windows soft-gate + delvewheel; examples `sparse_ep_classification.py` / `ivm_unitsquare.py`. REQ-0024 stays In Progress until remaining matrix rows close.
 
 ### 2026-12-12
 Proposed from delivery plan; Accepted immediately for plan execution. Spawned CIP-005D, CIP-005E, CIP-005F.

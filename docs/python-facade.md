@@ -37,7 +37,7 @@ Deferred from 001D close: richer CIP-001E optimiser/model display landed with [C
 | SVI Bayesian GPLVM | Minibatch BGPLVM in Python | `gpc.SviBayesianGPLVM` via `CSviBayesGplvm` | CIP-005C Wave 2 ✅ |
 | EP/Laplace knobs | `eta` / `delta` / iteration controls on the model | `GPClassification.ep_eta/delta`, `laplace_tol/jitter/max_iters` | CIP-005C Wave 2 ✅ |
 | Multi-class latent ESS | Block softmax / robust-max slice | Elementwise ESS only | [CIP-005A](../cip/cip005A.md) Accepted |
-| Windows `pip install` | Wheel on Win | Linux/macOS wheels only | [CIP-0055](../cip/cip0055.md) |
+| Windows `pip install` | Wheel on Win | Soft-gated Windows cibuildwheel In Progress | [CIP-0055](../cip/cip0055.md) |
 | `paramz` graph | Attribute/`__setattr__` / regex indexing | Path get/set + optional `m['…']` sugar | REQ-000E non-goal |
 
 Porting map for the common cookbook: [`python/docs/gpy_side_by_side.md`](../python/docs/gpy_side_by_side.md). Tutorial ↔ façade matrix: [`python/docs/subset_checklist.md`](../python/docs/subset_checklist.md).

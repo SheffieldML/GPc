@@ -94,12 +94,15 @@ Mirror GPy `EPDTC.expectation_propagation(Kmm, Kmn, Y, likelihood)`:
 
 ## Implementation Status
 
-- [ ] `CEpInference::runDTC` + \(N=M\) match FTC
-- [ ] `CGp` sparse EP wiring + `testEp`
-- [ ] Python façade + pytest
-- [ ] Matrix / docs; Close
+- [x] `CEpInference::runDTC` + \(N=M\) / FTC gates in `testEp`
+- [x] `CGp` sparse EP wiring + `testEp`
+- [x] Python façade + pytest (`test_cip005D_epdtc.py`)
+- [x] Matrix / docs; Close
 
 ## Progress Updates
+
+### 2026-12-12
+Closed: EPDTC + façade + tests green on `cip005C-gpy116-equivalence`.
 
 ### 2026-12-12
 Spawned from CIP-005C Accept; In Progress.

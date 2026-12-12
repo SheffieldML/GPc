@@ -70,16 +70,20 @@ jobs:
           set "F77=ifx"
           "%GPC_VCPKG_ROOT%\vcpkg.exe" install openblas:x64-windows lapack-reference:x64-windows
           rem cibuildwheel/scikit-build must match compile.yml: Ninja + cl + ifx.
-          rem Bare CMAKE_Fortran_COMPILER=ifx is not enough under the default VS generator.
+          rem Forward-slash CMake paths: single '\' in CMAKE_ARGS is an escape
+          rem (D:\a\... became D:aGPcGPc/... on PR #233).
+          set "VCPKG_CMAKE=%GPC_VCPKG_ROOT:\=/%"
+          set "TOOLCHAIN=%VCPKG_CMAKE%/scripts/buildsystems/vcpkg.cmake"
+          set "PREFIX=%VCPKG_CMAKE%/installed/x64-windows"
           echo CMAKE_GENERATOR=Ninja>> "%GITHUB_ENV%"
           echo CMAKE_CXX_COMPILER=cl>> "%GITHUB_ENV%"
           echo CMAKE_Fortran_COMPILER=ifx>> "%GITHUB_ENV%"
           echo FC=ifx>> "%GITHUB_ENV%"
           echo F77=ifx>> "%GITHUB_ENV%"
-          echo CMAKE_TOOLCHAIN_FILE=%GPC_VCPKG_ROOT%\scripts\buildsystems\vcpkg.cmake>> "%GITHUB_ENV%"
-          echo CMAKE_PREFIX_PATH=%GPC_VCPKG_ROOT%\installed\x64-windows>> "%GITHUB_ENV%"
+          echo CMAKE_TOOLCHAIN_FILE=%TOOLCHAIN%>> "%GITHUB_ENV%"
+          echo CMAKE_PREFIX_PATH=%PREFIX%>> "%GITHUB_ENV%"
           echo VCPKG_TARGET_TRIPLET=x64-windows>> "%GITHUB_ENV%"
-          echo CMAKE_ARGS=-DCMAKE_TOOLCHAIN_FILE=%GPC_VCPKG_ROOT%\scripts\buildsystems\vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows -DCMAKE_PREFIX_PATH=%GPC_VCPKG_ROOT%\installed\x64-windows>> "%GITHUB_ENV%"
+          echo CMAKE_ARGS=-DCMAKE_TOOLCHAIN_FILE=%TOOLCHAIN% -DVCPKG_TARGET_TRIPLET=x64-windows -DCMAKE_PREFIX_PATH=%PREFIX%>> "%GITHUB_ENV%"
           echo PATH=%GPC_VCPKG_ROOT%\installed\x64-windows\bin;%PATH%>> "%GITHUB_ENV%"
 
       - name: Install macOS OpenBLAS + gfortran; align deployment target

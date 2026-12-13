@@ -81,6 +81,12 @@ class Kern:
                 X2a = X2a[:, None]
         return kern_K(self.to_parts(), Xa, X2a)
 
+    def parameter_tree(self, X: Any | None = None) -> Any:
+        """Immutable CIP-005F ``ParameterTree`` snapshot of this kernel."""
+        from .core import ParameterTree
+
+        return ParameterTree.from_kern(self, X)
+
     def _grad_params(self, X: Any, cov: Any, X2: Any | None = None) -> Any:
         """Gradient of ``sum(cov * K(X, X2))`` with respect to the parameters (1-D array).
 

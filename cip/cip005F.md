@@ -25,7 +25,7 @@ title: "Python ParameterTree façade aligned with GPy post-paramz"
 
 - [x] Proposed - Initial idea documented
 - [x] Accepted - Approved, ready to start work
-- [x] In Progress - Actively being implemented (worktree `GPc-cip005F` / `cip005F-phase-b-node`)
+- [x] In Progress - Actively being implemented (worktree `GPc-cip005F` / `cip005F-phase-c-python`)
 - [ ] Implemented - Work complete, awaiting verification
 - [ ] Closed - Verified and complete
 - [ ] Rejected - Will not be implemented
@@ -104,7 +104,7 @@ GPy `Leaf` (CIP-0017, `parameter_tree.py` on GPy `main`):
 - [x] Accept after CIP-005B Part 4 / `0.1.0`
 - [x] Phase A: richer C++ `CParamLeaf` (transforms, fixed, priors; values as `paramBlock` view)
 - [x] Phase B: C++ `Node` + flatten order
-- [ ] Phase C: Python `ParameterTree` / pytree
+- [x] Phase C: Python `ParameterTree` / pytree
 - [ ] Close
 
 ## Progress Updates
@@ -126,6 +126,10 @@ In Progress on worktree `GPc-cip005F` / branch `cip005F-richer-leaves`. `CParamL
 ### 2026-12-13 (Phase B)
 
 `CParamNode` nests leaves by dotted `getParamName` (GPy component order). `flattenParamTree` / `unflattenParamTree` emit unconstrained free coordinates and honour kernel-level ties (`setParamTreeTie`) the way CIP-0050 reduces `getOptParams`. Path resolution reuses CIP-0014 `paramIndex`. Python remains Phase C.
+
+### 2026-12-13 (Phase C)
+
+Python `gpc.core.ParameterTree` (`Leaf` / `Node`, `from_kern` / `from_model`, `flatten` / `unflatten`, optional JAX pytree). Kernel snapshots call `kern_param_tree`; `GPRegression.parameter_tree().flatten()` matches `getOptParams`. Capability matrix row is `thin` (not paramz).
 
 ## References
 

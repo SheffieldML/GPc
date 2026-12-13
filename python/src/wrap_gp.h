@@ -35,6 +35,10 @@ public:
   void set_by_path(const std::string& path, double val);
   double get_by_path(const std::string& path) const;
   std::vector<std::string> param_paths() const;
+  // CIP-005F Phase C: GPy ParameterTree snapshot of the live kernel + opt vector.
+  py::dict param_tree() const;
+  py::array_t<double> opt_params() const;
+  void set_opt_params(py::array_t<double, py::array::c_style | py::array::forcecast> values);
   // CIP-003B: access for the sampling bindings.
   CGp& gp() { return *model; }
 

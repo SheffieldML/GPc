@@ -25,6 +25,9 @@ INFRA_ALLOW = {
     "ModelDescription",
     "ParamRow",
     "OptimiserTableProgress",
+    "Leaf",
+    "Node",
+    "ParameterTree",
 }
 
 # GPy-facing model classes expected from gpc.models (static; avoids importing _gpc).

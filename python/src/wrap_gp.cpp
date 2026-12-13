@@ -1485,6 +1485,175 @@ py::array_t<double> kern_K(
   return matrixToNumpy(K);
 }
 
+// CIP-005F Phase C: snapshot a C++ parameter tree for gpc.core.ParameterTree.
+py::array_t<double> matrixRowTo1d(const CMatrix& m)
+{
+  const unsigned int n = m.getCols();
+  py::array_t<double> out(static_cast<py::ssize_t>(n));
+  auto r = out.mutable_unchecked<1>();
+  for(unsigned int i = 0; i < n; i++)
+    r(i) = m.getVal(i);
+  return out;
+}
+
+py::dict paramLeafToPy(const CParamLeaf& leaf, const CMatrix& block)
+{
+  py::dict d;
+  d["kind"] = "leaf";
+  d["name"] = leaf.name;
+  py::list shape;
+  if(leaf.shape.empty())
+    shape.append(1u);
+  else
+  {
+    for(size_t i = 0; i < leaf.shape.size(); i++)
+      shape.append(leaf.shape[i]);
+  }
+  d["shape"] = py::tuple(shape);
+  const unsigned int n = leaf.span();
+  py::array_t<double> values(static_cast<py::ssize_t>(n));
+  auto v = values.mutable_unchecked<1>();
+  for(unsigned int i = 0; i < n; i++)
+  {
+    if(block.getRows() == 1 && leaf.offset + i < block.getCols())
+      v(i) = block.getVal(leaf.offset + i);
+    else
+      v(i) = 0.0;
+  }
+  d["values"] = values;
+  d["offset"] = leaf.offset;
+  d["size"] = n;
+
+  py::list transforms;
+  for(size_t t = 0; t < leaf.transforms.size(); t++)
+  {
+    const CParamLeaf::TransformAttach& att = leaf.transforms[t];
+    const std::string ttype = (att.transform != 0) ? att.transform->getType() : std::string("none");
+    py::list idx;
+    for(size_t k = 0; k < att.localIndices.size(); k++)
+      idx.append(att.localIndices[k]);
+    transforms.append(py::make_tuple(ttype, py::tuple(idx)));
+  }
+  d["transforms"] = py::tuple(transforms);
+
+  py::array_t<bool> fixed(static_cast<py::ssize_t>(n));
+  auto f = fixed.mutable_unchecked<1>();
+  for(unsigned int i = 0; i < n; i++)
+    f(i) = (i < leaf.fixed.size() && leaf.fixed[i] != 0);
+  d["fixed"] = fixed;
+
+  py::list priors;
+  for(size_t p = 0; p < leaf.priors.size(); p++)
+  {
+    const CParamLeaf::PriorAttach& att = leaf.priors[p];
+    const std::string ptype = (att.prior != 0) ? att.prior->getType() : std::string("none");
+    py::list idx;
+    for(size_t k = 0; k < att.localIndices.size(); k++)
+      idx.append(att.localIndices[k]);
+    priors.append(py::make_tuple(ptype, py::tuple(idx)));
+  }
+  d["priors"] = py::tuple(priors);
+  return d;
+}
+
+py::object paramNodeToPy(const CParamNode& node,
+                         const std::vector<CParamLeaf>& leaves,
+                         const CMatrix& block)
+{
+  py::dict d;
+  d["kind"] = "node";
+  d["name"] = node.name;
+  py::list children;
+  for(size_t i = 0; i < node.children.size(); i++)
+    children.append(paramNodeToPy(node.children[i], leaves, block));
+  for(size_t i = 0; i < node.leafIndices.size(); i++)
+  {
+    const unsigned int li = node.leafIndices[i];
+    if(li < leaves.size())
+      children.append(paramLeafToPy(leaves[li], block));
+  }
+  d["children"] = py::tuple(children);
+  return d;
+}
+
+py::dict paramTreeSnapshot(CTransformable& obj)
+{
+  py::dict out;
+  const CMatrix& block = obj.getParamBlock();
+  const std::vector<CParamLeaf>& leaves = obj.getParamLeaves();
+  out["root"] = paramNodeToPy(obj.getParamRoot(), leaves, block);
+  py::list leafList;
+  for(size_t i = 0; i < leaves.size(); i++)
+    leafList.append(paramLeafToPy(leaves[i], block));
+  out["leaves"] = py::tuple(leafList);
+
+  CMatrix flat(1, 1);
+  obj.flattenParamTree(flat);
+  out["flatten"] = matrixRowTo1d(flat);
+
+  py::dict aliases;
+  for(unsigned int i = 0; i < obj.getNumParams(); i++)
+  {
+    if(!obj.isParamTreeFollower(i))
+      continue;
+    const int owner = obj.paramTreeOwner(i);
+    if(owner < 0)
+      continue;
+    unsigned int leafI = 0, localI = 0, leafO = 0, localO = 0;
+    if(!obj.findParamLeaf(i, leafI, localI))
+      continue;
+    if(!obj.findParamLeaf(static_cast<unsigned int>(owner), leafO, localO))
+      continue;
+    if(leafI < leaves.size() && leafO < leaves.size())
+      aliases[py::str(leaves[leafI].name)] = leaves[leafO].name;
+  }
+  out["aliases"] = aliases;
+  return out;
+}
+
+std::unique_ptr<CKern> kernFromPartsList(const py::list& parts, const CMatrix& X)
+{
+  if(parts.size() < 1)
+    throw ndlexceptions::Error("kernel parts list must be non-empty");
+  if(parts.size() == 1)
+    return buildKernFromPart(X, py::reinterpret_borrow<py::dict>(parts[0])).first;
+  auto cmpnd = std::make_unique<CCmpndKern>(X);
+  addPartsCompound(*cmpnd, X, parts);
+  return std::unique_ptr<CKern>(std::move(cmpnd));
+}
+
+py::dict kern_param_tree(
+    py::object partsObj,
+    py::array_t<double, py::array::c_style | py::array::forcecast> Xin)
+{
+  if(!kernelIsPartsList(partsObj))
+    throw ndlexceptions::Error("kern_param_tree expects a parts list from gpc.kern.to_parts()");
+  py::list parts = py::reinterpret_borrow<py::list>(partsObj);
+  CMatrix X = matrixFromNumpy(Xin);
+  if(X.getRows() < 1 || X.getCols() < 1)
+    throw ndlexceptions::Error("X must have positive shape");
+  std::unique_ptr<CKern> kern = kernFromPartsList(parts, X);
+  return paramTreeSnapshot(*kern);
+}
+
+py::dict kern_unflatten_param_tree(
+    py::object partsObj,
+    py::array_t<double, py::array::c_style | py::array::forcecast> Xin,
+    py::array_t<double, py::array::c_style | py::array::forcecast> vecIn)
+{
+  if(!kernelIsPartsList(partsObj))
+    throw ndlexceptions::Error("kern_unflatten_param_tree expects a parts list from gpc.kern.to_parts()");
+  py::list parts = py::reinterpret_borrow<py::list>(partsObj);
+  CMatrix X = matrixFromNumpy(Xin);
+  std::unique_ptr<CKern> kern = kernFromPartsList(parts, X);
+  auto r = vecIn.unchecked<1>();
+  CMatrix opt(1, static_cast<unsigned int>(r.shape(0)));
+  for(unsigned int i = 0; i < opt.getCols(); i++)
+    opt.setVal(r(i), i);
+  kern->unflattenParamTree(opt);
+  return paramTreeSnapshot(*kern);
+}
+
 py::list matrixListToNumpy(const std::vector<CMatrix>& mats)
 {
   py::list out;
@@ -2382,6 +2551,35 @@ double PyGPRegression::get_by_path(const std::string& path) const
 std::vector<std::string> PyGPRegression::param_paths() const
 {
   return model->paramPaths();
+}
+
+py::dict PyGPRegression::param_tree() const
+{
+  py::dict snap = paramTreeSnapshot(*kern);
+  snap["opt_params"] = opt_params();
+  snap["likelihood_type"] = likelihoodType;
+  return snap;
+}
+
+py::array_t<double> PyGPRegression::opt_params() const
+{
+  const unsigned int n = model->getOptNumParams();
+  CMatrix v(1, n);
+  model->getOptParams(v);
+  return matrixRowTo1d(v);
+}
+
+void PyGPRegression::set_opt_params(
+    py::array_t<double, py::array::c_style | py::array::forcecast> values)
+{
+  const unsigned int n = model->getOptNumParams();
+  auto r = values.unchecked<1>();
+  if(static_cast<unsigned int>(r.shape(0)) != n)
+    throw ndlexceptions::Error("set_opt_params: vector length does not match getOptNumParams().");
+  CMatrix p(1, n);
+  for(unsigned int i = 0; i < n; i++)
+    p.setVal(r(i), i);
+  model->setOptParams(p);
 }
 
 void PyGPRegression::optimize(unsigned int iters, bool messages, py::object callback)
@@ -3387,6 +3585,16 @@ void bind_gp(py::module_& m)
       .def("param_paths",
            &PyGPRegression::param_paths,
            "List trainable parameter paths for this model.")
+      .def("param_tree",
+           &PyGPRegression::param_tree,
+           "CIP-005F: C++ parameter-tree snapshot (kernel Node/Leaf + opt_params).")
+      .def("opt_params",
+           &PyGPRegression::opt_params,
+           "Transformed optimiser vector (CGp::getOptParams).")
+      .def("set_opt_params",
+           &PyGPRegression::set_opt_params,
+           py::arg("values"),
+           "Set the transformed optimiser vector (CGp::setOptParams).")
       .def("optimize",
            &PyGPRegression::optimize,
            py::arg("iters") = 100,
@@ -3762,6 +3970,19 @@ void bind_gp(py::module_& m)
       py::arg("X2") = py::none(),
       "Evaluate covariance K(X) or K(X, X2) from a gpc.kern parts list.\n\n"
       "Builds a temporary CCmpndKern (no GP / likelihood). Used by Kern.K.");
+  m.def(
+      "kern_param_tree",
+      &kern_param_tree,
+      py::arg("parts"),
+      py::arg("X"),
+      "CIP-005F: snapshot CParamNode / CParamLeaf / flattenParamTree for a parts list.");
+  m.def(
+      "kern_unflatten_param_tree",
+      &kern_unflatten_param_tree,
+      py::arg("parts"),
+      py::arg("X"),
+      py::arg("vector"),
+      "CIP-005F: unflattenParamTree on a temporary kernel, then snapshot.");
   m.def(
       "kern_grad_params",
       &kern_grad_params,

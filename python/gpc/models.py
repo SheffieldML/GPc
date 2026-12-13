@@ -233,6 +233,12 @@ class GPRegression(_GPRegression):
             ),
         )
 
+    def parameter_tree(self) -> Any:
+        """Immutable CIP-005F ``ParameterTree`` snapshot (kernel + ``getOptParams``)."""
+        from .core import ParameterTree
+
+        return ParameterTree.from_model(self)
+
 
 def _emit_hermite_warnings(model: Any) -> None:
     """Surface the CIP-003D layout warnings (W1-W4) as ``UserWarning``.

@@ -55,6 +55,25 @@ m.ties()  # list of path tuples
 
 Invariants refuse fixed↔free mixes and incompatible transforms. HMC and Adam honour the reduced free vector. Streams may carry an optional tie section.
 
+## ParameterTree (CIP-005F)
+
+`gpc.core.ParameterTree` is a GPy 1.20-shaped snapshot of the C++ tree (`CParamNode` / `CParamLeaf` / `flattenParamTree`). It does not replace path get/set.
+
+```python
+import gpc
+
+k = gpc.kern.RBF(1) + gpc.kern.White(1)
+tree = k.parameter_tree()
+vec = tree.flatten()                 # unconstrained free coordinates
+constrained = tree.unflatten(vec)    # leaf name → values; does not mutate k
+
+m = gpc.models.GPRegression(X, Y, kernel=k)
+mt = m.parameter_tree()
+assert mt.flatten().shape == m.opt_params().shape
+```
+
+JAX pytree registration is optional: if JAX is importable, `ParameterTree` flattens to the optimiser vector. `paramz` attribute graphs remain a non-goal.
+
 ## Checks
 
 ```bash

@@ -49,11 +49,16 @@ def counts(path):
     return by_caller
 
 
-def main(p1, p3, top=12):
+def per_step(p1, p3):
     c1, c3 = counts(p1), counts(p3)
     d = collections.Counter({k: (c3[k] - c1.get(k, 0)) / 2 for k in set(c3) | set(c1)})
     d = collections.Counter({k: v for k, v in d.items() if v > 0})
     out = sum(v for k, v in d.items() if not k.startswith("[CMatrix]"))
+    return d, out
+
+
+def main(p1, p3, top=12):
+    d, out = per_step(p1, p3)
     print(f"# {p3}: element accesses per step: {sum(d.values()):,.0f}; outside CMatrix: {out:,.0f}")
     for c, n in d.most_common(top):
         print(f"{n:12,.0f}  {c}")

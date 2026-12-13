@@ -242,12 +242,8 @@ void CSvgp::ensureFullData() const
   A.trsm(cholKuu, 1.0, "L", "U", "T", "N");  // A = U^{-T} K_uf = L^{-1} K_uf
 
   diagK.resize(N, 1);
-  diagQ.resize(N, 1);
-  for(unsigned int i = 0; i < N; i++)
-  {
-    diagK.setVal(pkern->diagComputeElement(*pX, i), i);
-    diagQ.setVal(A.dotColCol(i, A, i), i);
-  }
+  pkern->diagCompute(diagK, *pX);
+  A.columnNormsSquared(diagQ);
   fullDataValid = true;
 }
 
@@ -1035,34 +1031,81 @@ double CSvgp::elboGrad(CMatrix& gKern, CMatrix& gZ, double& gBeta,
   gBeta = 0.0;
 
   CMatrix mj(M, 1);
-  double gMu = 0.0, gVar = 0.0;
   expectedLogLikBatch(batch, wsMu, wsVar, 1.0, wsGMu, wsGVar);
   if(pmean)
   {
     gatherXB(batch, wsXB);
     meanGradsAt(gMeanOrNull, 0, wsXB, c);
   }
+  CMatrix AbarB(M, B);
+  AbarB.zeros();
+  CMatrix gLambdaB(B, 1);
+  gLambdaB.zeros();
+  CMatrix coefMu(B, 1);
   for(unsigned int j = 0; j < outputDim; j++)
   {
     mj.copyColCol(0, qMean, j);
     wsSAB.resize(M, B);
     wsSAB.symm(qCov[j], *pA, 1.0, 0.0, "u", "l");
-    for(unsigned int k = 0; k < B; k++)
+    if(legacyPaths)
     {
-      const unsigned int i = batch[k];
-      const double yv = py->getVal(i, j);
-      const double mu = wsMu.getVal(k, j);
-      const double var = wsVar.getVal(k, j);
-      gMu = wsGMu.getVal(k, j); gVar = wsGVar.getVal(k, j);
-      gBeta += c * expectedLogLikBetaDeriv(yv, mu, var);
-      gLambda.addVal(c * gVar, i);
-      // ∂L/∂a = c gMu m~ + 2 c gVar (S~ a - a)
-      for(unsigned int r = 0; r < M; r++)
+      double gMu = 0.0, gVar = 0.0;
+      for(unsigned int k = 0; k < B; k++)
       {
-        const double da = c * gMu * mj.getVal(r)
-          + 2.0 * c * gVar * (wsSAB.getVal(r, k) - pA->getVal(r, k));
-        Abar.setVal(Abar.getVal(r, i) + da, r, i);
+        const unsigned int i = batch[k];
+        const double yv = py->getVal(i, j);
+        const double mu = wsMu.getVal(k, j);
+        const double var = wsVar.getVal(k, j);
+        gMu = wsGMu.getVal(k, j); gVar = wsGVar.getVal(k, j);
+        gBeta += c * expectedLogLikBetaDeriv(yv, mu, var);
+        gLambda.addVal(c * gVar, i);
+        for(unsigned int r = 0; r < M; r++)
+        {
+          const double da = c * gMu * mj.getVal(r)
+            + 2.0 * c * gVar * (wsSAB.getVal(r, k) - pA->getVal(r, k));
+          Abar.setVal(Abar.getVal(r, i) + da, r, i);
+        }
       }
+      continue;
+    }
+    wsABS.deepCopy(wsSAB);
+    wsABS.axpy(*pA, -1.0);
+    coefMu.copyColCol(0, wsGMu, j);
+    coefMu.scale(c);
+    CMatrix coefVar(B, 1);
+    coefVar.copyColCol(0, wsGVar, j);
+    gLambdaB.axpy(coefVar, c);
+    if(pnoise == 0)
+    {
+      CMatrix ycol;
+      ycol.gatherColFromRows(*py, j, batch);
+      CMatrix mucol(B, 1);
+      mucol.copyColCol(0, wsMu, j);
+      CMatrix varcol(B, 1);
+      varcol.copyColCol(0, wsVar, j);
+      CMatrix r(ycol);
+      r.axpy(mucol, -1.0);
+      CMatrix r2(r);
+      r2.dotMultiply(r);
+      r2.axpy(varcol, 1.0);
+      gBeta += c * (0.5 / beta * (double)B - 0.5 * r2.sum());
+    }
+    coefVar.scale(2.0 * c);
+    wsABS.scaleColsFrom(coefVar);
+    AbarB.axpy(wsABS, 1.0);
+    AbarB.ger(mj, coefMu, 1.0);
+  }
+  if(!legacyPaths)
+  {
+    if(isFullOrderedBatch(batch))
+    {
+      Abar.copy(AbarB);
+      gLambda.copy(gLambdaB);
+    }
+    else
+    {
+      Abar.addScatteredCols(AbarB, batch);
+      gLambda.addScatteredCol0(gLambdaB, batch);
     }
   }
 
@@ -1071,13 +1114,8 @@ double CSvgp::elboGrad(CMatrix& gKern, CMatrix& gZ, double& gBeta,
   trsmAdjointUT(KufBar, Ubar, cholKuu, A, Abar);
   CMatrix KuuBar;
   cholAdjointUpperBlocked(KuuBar, cholKuu, Ubar);
-  for(unsigned int i = 0; i < M; i++)
-    for(unsigned int j = 0; j < i; j++)
-    {
-      const double v = 0.5 * KuuBar.getVal(i, j);
-      KuuBar.setVal(v, i, j);
-      KuuBar.setVal(v, j, i);
-    }
+  KuuBar.scaleStrictLower(0.5);
+  KuuBar.copySymmetric("l");
   KuuBar.setSymmetric(true);
 
   gKern.resize(1, nKern);
@@ -1088,8 +1126,7 @@ double CSvgp::elboGrad(CMatrix& gKern, CMatrix& gZ, double& gBeta,
 
   CMatrix tempG(1, nKern);
   pkern->getDiagGradTransParams(tempG, *pX, gLambda, false);
-  for(unsigned int i = 0; i < nKern; i++)
-    gKern.addVal(tempG.getVal(i), i);
+  gKern.axpy(tempG, 1.0);
 
   // gKern already in unconstrained space via getGradTransParams / getDiagGradTransParams.
   gBeta *= betaTransform->gradfact(beta);
@@ -1600,18 +1637,17 @@ void CSvgp::accumulateDataTermQGrads(const CMatrix& Ab, double c, CMatrix& gM,
   CMatrix coef(B, 1);
   for(unsigned int j = 0; j < outputDim; j++)
   {
-    for(unsigned int k = 0; k < B; k++)
-      coef.setVal(c * wsGMu.getVal(k, j), k);
+    coef.copyColCol(0, wsGMu, j);
+    coef.scale(c);
     gM.gemvColCol(j, Ab, coef, 0, 1.0, 1.0, "n");
     wsABS.deepCopy(Ab);
-    for(unsigned int k = 0; k < B; k++)
-      wsABS.scaleCol(k, c * wsGVar.getVal(k, j));
+    CMatrix coefV(B, 1);
+    coefV.copyColCol(0, wsGVar, j);
+    coefV.scale(c);
+    wsABS.scaleColsFrom(coefV);
     CMatrix G(M, M);
     G.gemm(wsABS, Ab, 1.0, 0.0, "n", "t");
-    // Mirror the upper triangle so the result is exactly symmetric.
-    for(unsigned int r = 0; r < M; r++)
-      for(unsigned int s = 0; s < r; s++)
-        G.setVal(G.getVal(s, r), r, s);
+    G.copySymmetric("u");
     gS[j].axpy(G, 1.0);
     gS[j].setSymmetric(true);
   }
@@ -1720,9 +1756,12 @@ void CSvgp::packQGradsFromMS(CMatrix& gQ, const CMatrix& gM,
     CMatrix gL(M, M);
     gL.zeros();
     gL.gemm(Gsym, qChol[j], 2.0, 0.0, "n", "n");
-    // Diagonal of ∂L/∂L carries an extra L_ii factor (exp-parameterisation).
-    for(unsigned int i = 0; i < M; i++)
-      gL.setVal(gL.getVal(i, i) * qChol[j].getVal(i, i), i, i);
+    CMatrix dG;
+    CMatrix dL;
+    gL.copyDiagToCol(dG);
+    qChol[j].copyDiagToCol(dL);
+    dG.dotMultiply(dL);
+    gL.setDiagFromCol(dG);
 
     gM.copyColToRowSegment(gQ, j, counter);
     counter += M;
@@ -1855,11 +1894,11 @@ void CSvgp::klGradPackedQ(CMatrix& gQ) const
     counter += M;
     // Packed KL factor gradient: off-diag L_rc, diag L_ii^2 - 1 (inside CMatrix).
     Lwork.copy(qChol[j]);
-    for(unsigned int i = 0; i < M; i++)
-    {
-      const double lii = Lwork.getVal(i, i);
-      Lwork.setVal(lii * lii - 1.0, i, i);
-    }
+    CMatrix dL;
+    Lwork.copyDiagToCol(dL);
+    dL.dotMultiply(dL);
+    dL.add(-1.0);
+    Lwork.setDiagFromCol(dL);
     Lwork.packLowerTri(gQ, counter);
     counter += nPacked;
   }

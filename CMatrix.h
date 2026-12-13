@@ -503,6 +503,10 @@ public:
   void clampNonneg();
   void zeroDiag();
   void setDiagFromCol(const CMatrix& d);
+  void copyDiagToCol(CMatrix& out) const;
+  void scaleDiagFromCol(const CMatrix& d);
+  void addScatteredCols(const CMatrix& src, const std::vector<unsigned int>& idx);
+  void addScatteredCol0(const CMatrix& src, const std::vector<unsigned int>& idx, double alpha=1.0);
   // Scale the matrix by a constant alpha.
   void scale(double alpha)
   {
@@ -1132,6 +1136,11 @@ public:
   {
     for(unsigned int i = 0; i<nrows*ncols; i++)
       vals[i] = std::sqrt(vals[i]);
+  }
+  void elemInv()
+  {
+    for(unsigned int i = 0; i<nrows*ncols; i++)
+      vals[i] = 1.0/vals[i];
   }
   void maxc(double lo)
   {

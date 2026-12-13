@@ -1,7 +1,6 @@
-# CIP-005B Phase 5: warn-only E1 element-access scaling harness (CIP-002E soft tier).
-# Does not fail the merge. PRs run the slim Phase 1 gate (cases-ci.txt);
-# workflow_dispatch runs the full cases.txt baseline.
-name: Elemcount (warn)
+# CIP-005B Phase 5: hard E1 size-growth gate on PR (pairs-ci.txt).
+# workflow_dispatch still runs the full cases.txt baseline (no pair gate).
+name: Elemcount
 
 on:
   workflow_dispatch:
@@ -22,7 +21,6 @@ on:
 jobs:
   elemcount:
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v5
       - name: Install toolchain + valgrind

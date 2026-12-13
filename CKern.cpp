@@ -13,7 +13,7 @@ using namespace std;
 // that dgemm amortises, or when the block is large (sparse K_uf at q=2).
 // Small n,q keep the scalar path (CIP-0025 knee: n≈100, q<8).
 static const unsigned int kGemmDistMinQ = 8;
-static const unsigned int kGemmDistMinNM = 1024;
+static const unsigned int kGemmDistMinNM = 256;
 
 static bool useGemmDistance(unsigned int q, unsigned int inputDim,
                             bool defaultActive, unsigned int nRows,
@@ -822,9 +822,7 @@ void CKern::getDiagGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGra
   if(isStationary())
   {
     g.zeros();
-    double s = 0.0;
-    for(unsigned int i=0; i<cvGrad.getRows(); i++)
-      s += cvGrad.getVal(i);
+    const double s = cvGrad.sum();
     for(unsigned int p=0; p<getNumParams(); p++)
     {
       if(getParamName(p)=="variance")
@@ -2362,12 +2360,9 @@ void CRbfKern::inducingGradZ(CMatrix& gZ, const CMatrix& Z, const CMatrix& X,
   CMatrix rowSum(M, 1);
   rowSum.zeros();
   rowSum.sumRow(Wuf, 1.0, 0.0);
-  for(unsigned int i=0; i<M; i++)
-  {
-    const double rs = rowSum.getVal(i);
-    for(unsigned int q=0; q<d; q++)
-      gZ.addVal(-rs * Z.getVal(i, q), i, q);
-  }
+  CMatrix Zs(Z);
+  Zs.scaleRowsFrom(rowSum);
+  gZ.axpy(Zs, -1.0);
 
   CMatrix KuuLocal(M, M);
   const CMatrix* pKuu = KuuCached;
@@ -2389,23 +2384,18 @@ void CRbfKern::inducingGradZ(CMatrix& gZ, const CMatrix& Z, const CMatrix& X,
   CMatrix rowSumU(M, 1);
   rowSumU.zeros();
   rowSumU.sumRow(Wuu, 1.0, 0.0);
-  for(unsigned int i=0; i<M; i++)
-  {
-    const double rs = rowSumU.getVal(i);
-    for(unsigned int q=0; q<d; q++)
-      gZuu.addVal(-rs * Z.getVal(i, q), i, q);
-  }
+  CMatrix Zu(Z);
+  Zu.scaleRowsFrom(rowSumU);
+  gZuu.axpy(Zu, -1.0);
   gZ.axpy(gZuu, 1.0);
 
   // Diagonal ∂k(z,z)/∂z correction (zero for RBF; kept for API parity).
   CMatrix dgKX(M, d);
   getDiagGradX(dgKX, Z);
-  for(unsigned int i=0; i<M; i++)
-  {
-    const double gii = gKuu.getVal(i, i);
-    for(unsigned int q=0; q<d; q++)
-      gZ.addVal(dgKX.getVal(i, q) * gii, i, q);
-  }
+  CMatrix gii;
+  gKuu.copyDiagToCol(gii);
+  dgKX.scaleRowsFrom(gii);
+  gZ.axpy(dgKX, 1.0);
 }
 void CRbfKern::inducingGradX(CMatrix& gX, const CMatrix& Z, const CMatrix& X,
                              const CMatrix& gKuf, const CMatrix* KufCached) const
@@ -2436,15 +2426,13 @@ void CRbfKern::inducingGradX(CMatrix& gX, const CMatrix& Z, const CMatrix& X,
   W.dotMultiply(gKuf);
   CMatrix T(N, d);
   T.gemm(W, Z, inverseWidth, 0.0, "t", "n");
-  for(unsigned int b=0; b<N; b++)
-  {
-    double cs = 0.0;
-    for(unsigned int m=0; m<M; m++)
-      cs += W.getVal(m, b);
-    cs *= inverseWidth;
-    for(unsigned int j=0; j<d; j++)
-      T.setVal(T.getVal(b, j) - cs * X.getVal(b, j), b, j);
-  }
+  CMatrix onesM(M, 1);
+  onesM.ones();
+  CMatrix cs(N, 1);
+  cs.gemv(W, onesM, inverseWidth, 0.0, "t");
+  CMatrix Xs(X);
+  Xs.scaleRowsFrom(cs);
+  T.axpy(Xs, -1.0);
   gX.axpy(T, 1.0);
 }
 double CRbfKern::getWhite() const

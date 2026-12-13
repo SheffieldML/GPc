@@ -322,6 +322,53 @@ int testCip005BPrimitives()
   }
 
   {
+    CMatrix S(3, 3);
+    S.zeros();
+    S.setVal(2.0, 0, 0); S.setVal(3.0, 1, 1); S.setVal(4.0, 2, 2);
+    S.setVal(1.0, 1, 0); S.setVal(5.0, 2, 0); S.setVal(6.0, 2, 1);
+    CMatrix d;
+    S.copyDiagToCol(d);
+    CMatrix s(3, 1);
+    s.setVal(10.0, 0); s.setVal(0.5, 1); s.setVal(2.0, 2);
+    S.scaleDiagFromCol(s);
+    CMatrix dst(3, 4);
+    dst.zeros();
+    CMatrix src(3, 2);
+    src.setVal(1.0, 0, 0); src.setVal(2.0, 1, 0); src.setVal(3.0, 2, 0);
+    src.setVal(4.0, 0, 1); src.setVal(5.0, 1, 1); src.setVal(6.0, 2, 1);
+    vector<unsigned int> cidx(2);
+    cidx[0] = 3; cidx[1] = 1;
+    dst.addScatteredCols(src, cidx);
+    CMatrix v(4, 1);
+    v.zeros();
+    CMatrix add(2, 1);
+    add.setVal(7.0, 0); add.setVal(8.0, 1);
+    vector<unsigned int> ridx2(2);
+    ridx2[0] = 0; ridx2[1] = 3;
+    v.addScatteredCol0(add, ridx2, 1.0);
+    CMatrix e(2, 1);
+    e.setVal(4.0, 0); e.setVal(0.25, 1);
+    e.elemInv();
+    bool ok5 = (fabs(d.getVal(0) - 2.0) <= MAXDIFF &&
+                fabs(d.getVal(2) - 4.0) <= MAXDIFF &&
+                fabs(S.getVal(0, 0) - 20.0) <= MAXDIFF &&
+                fabs(S.getVal(1, 1) - 1.5) <= MAXDIFF &&
+                fabs(dst.getVal(1, 3) - 2.0) <= MAXDIFF &&
+                fabs(dst.getVal(2, 1) - 6.0) <= MAXDIFF &&
+                fabs(v.getVal(0) - 7.0) <= MAXDIFF &&
+                fabs(v.getVal(3) - 8.0) <= MAXDIFF &&
+                fabs(e.getVal(0) - 0.25) <= MAXDIFF &&
+                fabs(e.getVal(1) - 4.0) <= MAXDIFF);
+    if(!ok5)
+    {
+      cout << "FAILURE: copyDiag/scaleDiag/scatter/elemInv." << endl;
+      fail++;
+    }
+    else
+      cout << "copyDiag/scaleDiag/scatter/elemInv matches." << endl;
+  }
+
+  {
     CMatrix X(2, 2);
     X.setVal(1.0, 0, 0); X.setVal(2.0, 1, 0);
     X.setVal(3.0, 0, 1); X.setVal(4.0, 1, 1);

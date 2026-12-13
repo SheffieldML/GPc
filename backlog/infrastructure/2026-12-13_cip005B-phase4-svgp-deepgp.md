@@ -28,7 +28,7 @@ Finish Parts 3 and 5 of [CIP-005B](../../cip/cip005B.md): rewrite remaining `CSv
 - [x] SVGP hot paths (`elboGrad`, marginals, expectedLogLikBatch, KL, …) without size-growing element access
 - [x] DeepGP `objectiveGradBatch` and related without size-growing element access
 - [x] Kernel scratch owned by model workspace, not kernel mutable fields on hot path
-- [ ] E1 gate: SVGP and deep-GP rows lose N / NM / per-batch-point growth terms
+- [x] E1 gate: SVGP and deep-GP rows in `pairs-ci.txt` (asserted by Phase 5 `gate_pairs.py`)
 - [x] Suites green (`CHECKS=full` `testSvgp`/`testDeepGp`); E1 before/after still CI `elemcount`
 
 ## Implementation Notes

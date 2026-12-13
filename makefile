@@ -159,7 +159,7 @@ benchGPc: bench/benchGPc.o CDeepGp.o CAdam.o CStochasticOptimisable.o CMltools.o
 
 # CIP-005B Phase 0: O0 callgrind element-access counts (needs valgrind).
 # OUTDIR defaults to /tmp/cip005B; override with `make elemcount ELEMCOUNT_OUT=/path`.
-# elemcount = full cases.txt; elemcount-ci = Phase 1 DTCVAR/FITC RBF gate only.
+# elemcount = full cases.txt; elemcount-ci = size-gate pairs (cases-ci.txt + pairs-ci.txt).
 ELEMCOUNT_OUT ?= /tmp/cip005B
 ELEMCOUNT_JOBS ?= 2
 elemcount:
@@ -168,6 +168,7 @@ elemcount:
 elemcount-ci:
 	cip/cip005B/evidence/build_O0.sh $(ELEMCOUNT_OUT)
 	cip/cip005B/evidence/run_cases.sh $(ELEMCOUNT_OUT) $(ELEMCOUNT_JOBS) cip/cip005B/evidence/cases-ci.txt
+	python3 -I cip/cip005B/evidence/gate_pairs.py $(ELEMCOUNT_OUT) cip/cip005B/evidence/pairs-ci.txt
 
 
 # CIP-0015 API demos (docs/tutorials/) — Stage 1 + Phase B

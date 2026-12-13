@@ -2517,10 +2517,7 @@ void CGp::_updateK() const
   case FITC:
   case PEP:
   case DTCVAR:
-    for(unsigned int i=0; i< getNumData(); i++) 
-    {
-      diagK.setVal(pkern->diagComputeElement(*pX, i), i);
-    }
+    pkern->diagCompute(diagK, *pX);
     break;
   case PITC:
     for(unsigned int b = 0; b < getNumBlocks(); b++)
@@ -2663,17 +2660,16 @@ void CGp::updateAD() const {
           diagD.add(1.0);
           V.deepCopy(K_uf);
           scaledM.deepCopy(m);
-          for(unsigned int j = 0; j < getNumData(); j++)
-          {
-            const double d = 1.0 / diagD.getVal(j);
-            V.scaleCol(j, d);
-            scaledM.scaleRow(j, sqrt(d));
-          }
+          CMatrix invD(diagD);
+          invD.elemInv();
+          CMatrix sqrtInv(invD);
+          sqrtInv.elemSqrt();
+          V.scaleColsFrom(invD);
+          scaledM.scaleRowsFrom(sqrtInv);
           // Whitened FITC LL/grads use B, diagD, LcholC — skip Legacy A/Ainv.
 
           V.deepCopy(B);
-          for(unsigned int j = 0; j < getNumData(); j++)
-            V.scaleCol(j, 1.0 / sqrt(diagD.getVal(j)));
+          V.scaleColsFrom(sqrtInv);
           Am.diag(1.0 / betaValF);
           Am.gemm(V, V, 1.0, 1.0, "n", "t");
           Am.setSymmetric(true);
@@ -2717,14 +2713,13 @@ void CGp::updateAD() const {
 	diagD.add(1.0);
 	
 	V.deepCopy(K_uf);
-	double d = 0.0;
 	scaledM.deepCopy(m);
-	for(unsigned int j=0; j<getNumData(); j++) 
-	{
-	  d = 1/diagD.getVal(j);
-	  V.scaleCol(j, d);
-	  scaledM.scaleRow(j, sqrt(d));
-	}
+	CMatrix invD(diagD);
+	invD.elemInv();
+	CMatrix sqrtInv(invD);
+	sqrtInv.elemSqrt();
+	V.scaleColsFrom(invD);
+	scaledM.scaleRowsFrom(sqrtInv);
 	A.deepCopy(K_uu);
 	A.gemm(K_uf, V, 1.0, 1.0/getBetaVal(), "n", "t");
 	A.setSymmetric(true);
@@ -2741,8 +2736,10 @@ void CGp::updateAD() const {
 	
 	V.deepCopy(K_uf);
 	V.trsm(LcholK, 1.0, "l", "u", "t", "n");
-	for(unsigned int j=0; j<getNumData(); j++)
-	  V.scaleCol(j, 1/sqrt(diagD.getVal(j)));
+	CMatrix sqrtInv2(diagD);
+	sqrtInv2.elemSqrt();
+	sqrtInv2.elemInv();
+	V.scaleColsFrom(sqrtInv2);
 	Am.diag(1/getBetaVal());
 	Am.gemm(V, V, 1.0, 1.0, "n", "t");
 	Am.setSymmetric(true);
@@ -2983,16 +2980,13 @@ double CGp::logLikelihood() const
       // d*N*HALFLOGTWOPI tail; backlog 2026-11-15_fitc-logtwopi-double-count).
       L+=((double)numActive - (double)getNumData())*log(getBetaVal());
       const double invAlphaPep = (getApproximationType() == PEP) ? (1.0 / pepAlpha) : 1.0;
-      for(unsigned int i=0; i<getNumData(); i++) 
-      {
-	L += invAlphaPep * log(diagD.getVal(i));
-      }
-      double temp = 0.0;
-      for(unsigned int i=0; i<numActive; i++) 
-      {
-	temp += log(Lm.getVal(i, i));
-      }
-      L += temp*2.0;
+      CMatrix logD(diagD);
+      logD.log();
+      L += invAlphaPep * logD.sum();
+      CMatrix dLm;
+      Lm.copyDiagToCol(dLm);
+      dLm.log();
+      L += 2.0 * dLm.sum();
       L *= (double)getOutputDim();
       for(unsigned int j=0; j<getOutputDim(); j++) 
       {
@@ -3792,10 +3786,11 @@ void CGp::gpCovGrads() const
         Cinv.setSymmetric(true);
         Cinv.pdinv(LcholC);
 
-        CMatrix Vfit(Mact, Ndat);
-        Vfit.deepCopy(B);
-        for(unsigned int j = 0; j < Ndat; j++)
-          Vfit.scaleCol(j, 1.0 / sqrt(diagD.getVal(j)));
+        CMatrix invSqrtD(diagD);
+        invSqrtD.elemSqrt();
+        invSqrtD.elemInv();
+        CMatrix Vfit(B);
+        Vfit.scaleColsFrom(invSqrtD);
 
         CMatrix Cbar(Mact, Mact);
         Cbar.deepCopy(Cinv);
@@ -3804,8 +3799,9 @@ void CGp::gpCovGrads() const
         Bbar.zeros();
         const double alphaPep = (getApproximationType() == PEP) ? pepAlpha : 1.0;
         CMatrix Dbar(Ndat, 1);
-        for(unsigned int j = 0; j < Ndat; j++)
-          Dbar.setVal(dOut / (alphaPep * diagD.getVal(j)), j);
+        Dbar.ones();
+        Dbar.scale(dOut / alphaPep);
+        Dbar.dotDivide(diagD);
 
         CMatrix w(Ndat, 1);
         CMatrix u(Mact, 1);
@@ -3815,33 +3811,26 @@ void CGp::gpCovGrads() const
         double uaSum = 0.0;
         for(unsigned int j = 0; j < getOutputDim(); j++)
         {
-          for(unsigned int i = 0; i < Ndat; i++)
-            w.setVal(m.getVal(i, j) / diagD.getVal(i), i);
+          w.copyColCol(0, m, j);
+          w.dotDivide(diagD);
           u.gemvColCol(0, B, w, 0, 1.0, 0.0, "n");
           a.symvColCol(0, Cinv, u, 0, 1.0, 0.0, "u");
           Cbar.gerColCol(a, 0, a, 0, betaVal * betaVal);
           Bbar.gerColCol(a, 0, w, 0, -2.0 * betaVal * betaVal);
-          // wbar = B^T ubar + β m_j, ubar = -2 β² a
           CMatrix wbar(Ndat, 1);
           wbar.gemvColCol(0, B, a, 0, -2.0 * betaVal * betaVal, 0.0, "t");
-          for(unsigned int i = 0; i < Ndat; i++)
-          {
-            const double mi = m.getVal(i, j);
-            const double Di = diagD.getVal(i);
-            wbar.setVal(wbar.getVal(i) + betaVal * mi, i);
-            Dbar.setVal(Dbar.getVal(i) - wbar.getVal(i) * mi / (Di * Di), i);
-            mwSum += mi * w.getVal(i);
-          }
+          CMatrix mj(Ndat, 1);
+          mj.copyColCol(0, m, j);
+          wbar.axpy(mj, betaVal);
+          CMatrix corr(wbar);
+          corr.dotMultiply(mj);
+          corr.dotDivide(diagD);
+          corr.dotDivide(diagD);
+          Dbar.axpy(corr, -1.0);
+          mwSum += mj.dotColCol(0, w, 0);
           uaSum += u.dotColCol(0, a, 0);
         }
-        // Symmetrise Cbar
-        for(unsigned int i = 0; i < Mact; i++)
-          for(unsigned int j = 0; j < i; j++)
-          {
-            const double v = 0.5 * (Cbar.getVal(i, j) + Cbar.getVal(j, i));
-            Cbar.setVal(v, i, j);
-            Cbar.setVal(v, j, i);
-          }
+        Cbar.copySymmetric("u");
         Cbar.setSymmetric(true);
 
         CMatrix Vbar(Mact, Ndat);
@@ -3869,29 +3858,36 @@ void CGp::gpCovGrads() const
         else
           Vbar.symm(Cbar, Vfit, 2.0 * betaVal, 0.0, "u", "l");
 
-        for(unsigned int j = 0; j < Ndat; j++)
-        {
-          const double s = sqrt(diagD.getVal(j));
-          Bbar.axpyColCol(j, Vbar, j, 1.0 / s);
-          const double vDot = Vbar.dotColCol(j, Vfit, j);
-          Dbar.setVal(Dbar.getVal(j) - vDot / (2.0 * diagD.getVal(j)), j);
-        }
+        CMatrix Vscaled(Vbar);
+        Vscaled.scaleColsFrom(invSqrtD);
+        Bbar.axpy(Vscaled, 1.0);
+        CMatrix vDot;
+        Vbar.columnDotPairs(Vfit, vDot);
+        vDot.dotDivide(diagD);
+        vDot.scale(0.5);
+        Dbar.axpy(vDot, -1.0);
 
         // gBeta (-2L) before q→B: explicit β + Dbar·(k-q)
         // <Cbar, V V^T> = (1/(2β)) <Vbar, V> since Vbar = 2β Cbar V
         const double vvT_Cbar = frobeniusDot(Vbar, Vfit) / (2.0 * betaVal);
-        gbetaM2L += vvT_Cbar + mwSum - 2.0 * betaVal * uaSum;
-        for(unsigned int j = 0; j < Ndat; j++)
-          gbetaM2L += alphaPep * Dbar.getVal(j) * (diagK.getVal(j) - B.norm2Col(j));
+        CMatrix qCols;
+        B.columnNormsSquared(qCols);
+        CMatrix kq(diagK);
+        kq.axpy(qCols, -1.0);
+        CMatrix dbk(Dbar);
+        dbk.dotMultiply(kq);
+        gbetaM2L += vvT_Cbar + mwSum - 2.0 * betaVal * uaSum
+          + alphaPep * dbk.sum();
 
-        // q → B: Bbar -= 2 * alphaPep * β Dbar_j B_{:,j}
-        for(unsigned int j = 0; j < Ndat; j++)
-          Bbar.axpyColCol(j, B, j, -2.0 * alphaPep * betaVal * Dbar.getVal(j));
+        CMatrix bcoef(Dbar);
+        bcoef.scale(-2.0 * alphaPep * betaVal);
+        CMatrix Bsc(B);
+        Bsc.scaleColsFrom(bcoef);
+        Bbar.axpy(Bsc, 1.0);
 
-        // gLambda = ∂L/∂k = -0.5 * alphaPep * Dbar * β
         gLambda.resize(Ndat, 1);
-        for(unsigned int j = 0; j < Ndat; j++)
-          gLambda.setVal(-0.5 * alphaPep * Dbar.getVal(j) * betaVal, j);
+        gLambda.deepCopy(Dbar);
+        gLambda.scale(-0.5 * alphaPep * betaVal);
 
         Bbar.scale(-0.5);
         gBeta.setVal(-0.5 * gbetaM2L, 0);
@@ -3910,10 +3906,9 @@ void CGp::gpCovGrads() const
       {
       // using V as temp storage here.
       V.deepCopy(K_uf);
-      for(unsigned int i=0; i<getNumData(); i++)
-      {
-	V.scaleCol(i, 1/diagD.getVal(i));
-      }
+      CMatrix invDfit(diagD);
+      invDfit.elemInv();
+      V.scaleColsFrom(invDfit);
       E.gemm(V, m, 1.0, 0.0, "n", "n");
       
       EET.gemm(E, E, 1.0, 0.0, "n", "t");
@@ -3938,21 +3933,14 @@ void CGp::gpCovGrads() const
       diagK_ufdAinvplusAinvEETAinvK_fu.sumCol(V, 1.0, 0.0);
       invK_uuK_uf.symm(invK_uu, K_uf, 1.0, 0.0, "l", "l");
       invK_uuK_ufDinv.deepCopy(invK_uuK_uf);
-      for(unsigned int i=0; i<getNumData(); i++)
-      {
-	invK_uuK_ufDinv.scaleCol(i, 1/diagD.getVal(i));
-      }
-      for(unsigned int i=0; i<getNumData(); i++)
-	diagMMT.setVal(m.dotRowRow(i, m, i), i); 
+      invK_uuK_ufDinv.scaleColsFrom(invDfit);
+      m.rowNormsSquared(diagMMT); 
       diagQ.deepCopy(diagK_ufdAinvplusAinvEETAinvK_fu);
       diagQ.axpy(diagD, -(double)getOutputDim());
       diagQ.axpy(diagMMT, getBetaVal());
       diagQ.axpy(diagK_ufAinvEMT, -2.0*getBetaVal());
       invK_uuK_ufDinvQ.deepCopy(invK_uuK_ufDinv);
-      for(unsigned int i=0; i<getNumData(); i++)
-      {
-	invK_uuK_ufDinvQ.scaleCol(i, diagQ.getVal(i));
-      }
+      invK_uuK_ufDinvQ.scaleColsFrom(diagQ);
       gK_uu.deepCopy(invK_uu);
       
       gK_uu.axpy(Ainv, -1.0/getBetaVal());
@@ -3966,10 +3954,7 @@ void CGp::gpCovGrads() const
       gK_uf.symm(Ainv, K_uf, -(double)getOutputDim(), -getBetaVal(), "l", "l");
       gK_uf.symm(AinvEETAinv, K_uf, -getBetaVal(), 1.0, "l", "l");
       gK_uf.axpy(AinvEMT, getBetaVal());
-      for(unsigned int j=0; j<getNumData(); j++)
-      {
-	gK_uf.scaleCol(j, 1/diagD.getVal(j));
-      }
+      gK_uf.scaleColsFrom(invDfit);
       gLambda.deepCopy(diagQ);
       gLambda.dotDivide(diagD);
       gLambda.scale(0.5*getBetaVal());

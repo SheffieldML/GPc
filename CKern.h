@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 #include <algorithm>
 #include "ndlassert.h"
@@ -412,10 +413,10 @@ class CKern : public CMatInterface, public CStreamInterface, public CTransformab
   // CIP-003B: add a prior to parameter `index` of this kernel, where for a
   // compound kernel the index runs over the concatenated component parameters
   // (the same indexing as getParam). Plain addPrior refuses on compounds.
-  virtual void addPriorAt(CDist* prior, unsigned int index)
-  {
-    CRegularisable::addPrior(prior, index);
-  }
+  virtual void addPrior(CDist* prior, unsigned int index);
+  virtual void addPriorAt(CDist* prior, unsigned int index);
+  void syncParamLeavesFromIndexLists() override;
+  virtual void collectPriors(unsigned int offset, vector<pair<unsigned int, CDist*> >& out) const;
   // For compound kernels when a new kernel is added.
   virtual unsigned int addKern(const CKern* kern)
   {
@@ -801,12 +802,15 @@ class CComponentKern : public CKern
       if(index < start+n)
       {
         components[i]->addPriorAt(prior, index-start);
+        if(paramLeavesCoverBlock())
+          syncParamLeavesFromIndexLists();
         return;
       }
       start += n;
     }
     throw ndlexceptions::Error("addPriorAt: parameter index out of range.");
   }
+  void collectPriors(unsigned int offset, vector<pair<unsigned int, CDist*> >& out) const override;
 
   // CIP-003B: priors live on the components; map the compound index.
   virtual bool paramHasPrior(unsigned int paramNo) const

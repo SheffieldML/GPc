@@ -3,7 +3,7 @@ author: "Neil Lawrence"
 created: "2026-12-12"
 id: "005F"
 last_updated: "2026-12-13"
-status: "Accepted"
+status: "In Progress"
 compressed: false
 related_requirements: ["0024", "0008", "000E"]
 related_cips: ["005C", "005B", "0050", "0014", "004D"]
@@ -25,7 +25,7 @@ title: "Python ParameterTree façade aligned with GPy post-paramz"
 
 - [x] Proposed - Initial idea documented
 - [x] Accepted - Approved, ready to start work
-- [ ] In Progress - Actively being implemented
+- [x] In Progress - Actively being implemented (worktree `GPc-cip005F` / `cip005F-richer-leaves`)
 - [ ] Implemented - Work complete, awaiting verification
 - [ ] Closed - Verified and complete
 - [ ] Rejected - Will not be implemented
@@ -102,7 +102,7 @@ GPy `Leaf` (CIP-0017, `parameter_tree.py` on GPy `main`):
 
 - [x] Draft Proposed (Wave 3 placeholder)
 - [x] Accept after CIP-005B Part 4 / `0.1.0`
-- [ ] Phase A: richer C++ `CParamLeaf` (transforms, fixed, priors; values as `paramBlock` view)
+- [x] Phase A: richer C++ `CParamLeaf` (transforms, fixed, priors; values as `paramBlock` view)
 - [ ] Phase B: C++ `Node` + flatten order
 - [ ] Phase C: Python `ParameterTree` / pytree
 - [ ] Close
@@ -118,6 +118,10 @@ Accepted: CIP-005B Phase 3 landed contiguous `paramBlock` + `CParamLeaf` on prio
 ### 2026-12-13 (richer leaves)
 
 Phase A added to this CIP: complete GPy `Leaf` fields on `CParamLeaf` in C++ before nesting or Python. Values stay a view into `paramBlock`. Backlog: `2026-12-13_cip005F-richer-leaves`.
+
+### 2026-12-13 (Phase A implementation)
+
+In Progress on worktree `GPc-cip005F` / branch `cip005F-richer-leaves`. `CParamLeaf` now carries `size`, grouped `transforms`, `fixed`, and `priors`. `syncParamLeavesFromIndexLists` fills them from `transArray`, `paramFixed`, and `CRegularisable` (compounds walk children). SCG/HMC still use `transArray`.
 
 ## References
 

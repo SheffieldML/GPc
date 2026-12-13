@@ -455,6 +455,16 @@ void CComponentKern::syncTransformsFromComponents()
   }
 }
 
+void CComponentKern::collectPriors(unsigned int offset, vector<pair<unsigned int, CDist*> >& out) const
+{
+  unsigned int start = offset;
+  for(size_t i = 0; i < components.size(); i++)
+  {
+    components[i]->collectPriors(start, out);
+    start += components[i]->getNumParams();
+  }
+}
+
 string CKern::getSampleParamName(unsigned int index) const
 {
   if(getParamName(index)=="inverseWidth")
@@ -893,9 +903,67 @@ void CKern::initParamBlockLeaves()
     CParamLeaf leaf;
     leaf.name = getParamName(i);
     leaf.offset = i;
+    leaf.size = 1;
     addParamLeaf(leaf);
   }
+  syncParamLeavesFromIndexLists();
   syncParamBlockFromParams();
+}
+
+void CKern::addPrior(CDist* prior, unsigned int index)
+{
+  CRegularisable::addPrior(prior, index);
+  if(paramLeavesCoverBlock())
+    syncParamLeavesFromIndexLists();
+}
+
+void CKern::addPriorAt(CDist* prior, unsigned int index)
+{
+  addPrior(prior, index);
+}
+
+void CKern::syncParamLeavesFromIndexLists()
+{
+  CTransformable::syncParamLeavesFromIndexLists();
+  vector<pair<unsigned int, CDist*> > listed;
+  collectPriors(0, listed);
+  vector<CParamLeaf>& leaves = getParamLeaves();
+  for(size_t pi = 0; pi < listed.size(); pi++)
+  {
+    const unsigned int global = listed[pi].first;
+    CDist* prior = listed[pi].second;
+    for(size_t li = 0; li < leaves.size(); li++)
+    {
+      CParamLeaf& leaf = leaves[li];
+      if(global < leaf.offset || global >= leaf.offset + leaf.size)
+        continue;
+      const unsigned int local = global - leaf.offset;
+      bool merged = false;
+      for(size_t p = 0; p < leaf.priors.size(); p++)
+      {
+        if(leaf.priors[p].prior != 0 && prior != 0
+           && leaf.priors[p].prior->getType() == prior->getType())
+        {
+          leaf.priors[p].localIndices.push_back(local);
+          merged = true;
+          break;
+        }
+      }
+      if(!merged)
+      {
+        CParamLeaf::PriorAttach attach;
+        attach.prior = prior;
+        attach.localIndices.push_back(local);
+        leaf.priors.push_back(attach);
+      }
+    }
+  }
+}
+
+void CKern::collectPriors(unsigned int offset, vector<pair<unsigned int, CDist*> >& out) const
+{
+  for(unsigned int i = 0; i < getNumPriors(); i++)
+    out.push_back(make_pair(getPriorIndex(i) + offset, getPrior(i)));
 }
 
 void CKern::syncParamBlockEntry(unsigned int paramNo, double val)
@@ -7199,13 +7267,16 @@ void CMlpardKern::setInitParam()
     CParamLeaf leaf;
     leaf.name = getParamName(i);
     leaf.offset = i;
+    leaf.size = 1;
     addParamLeaf(leaf);
   }
   CParamLeaf scalesLeaf;
   scalesLeaf.name = "inputScale";
   scalesLeaf.shape.push_back(getInputDim());
   scalesLeaf.offset = 3;
+  scalesLeaf.size = getInputDim();
   addParamLeaf(scalesLeaf);
+  syncParamLeavesFromIndexLists();
   syncParamBlockFromParams();
 }
 

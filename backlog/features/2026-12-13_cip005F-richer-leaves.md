@@ -1,7 +1,7 @@
 ---
 id: "2026-12-13_cip005F-richer-leaves"
 title: "CIP-005F Phase A: richer CParamLeaf (transforms, fixed, priors)"
-status: "Ready"
+status: "Completed"
 priority: "High"
 created: "2026-12-13"
 last_updated: "2026-12-13"
@@ -25,12 +25,12 @@ Values stay a view into `paramBlock` (`offset` + `size`). Attach non-owning poin
 
 ## Acceptance Criteria
 
-- [ ] `CParamLeaf` has `size`, `transforms`, `fixed`, `priors` as specified in CIP-005F
-- [ ] `initParamBlockLeaves` / a sync helper fills those fields from `transArray`, priors, and fix state
-- [ ] MLPARD `inputScale` remains one leaf of size `d` with attachments over local indices
-- [ ] Compound leaves still partition the flat block (no `Node` yet)
-- [ ] `testParamPaths` (or equivalent) asserts leaf metadata matches the indexed lists
-- [ ] SCG/HMC still use `transArray` / indexed priors (no inner-loop rewrite required)
+- [x] `CParamLeaf` has `size`, `transforms`, `fixed`, `priors` as specified in CIP-005F
+- [x] `initParamBlockLeaves` / a sync helper fills those fields from `transArray`, priors, and fix state
+- [x] MLPARD `inputScale` remains one leaf of size `d` with attachments over local indices
+- [x] Compound leaves still partition the flat block (no `Node` yet)
+- [x] `testParamPaths` (or equivalent) asserts leaf metadata matches the indexed lists
+- [x] SCG/HMC still use `transArray` / indexed priors (no inner-loop rewrite required)
 
 ## Implementation Notes
 
@@ -48,3 +48,7 @@ Values stay a view into `paramBlock` (`offset` + `size`). Attach non-owning poin
 ### 2026-12-13
 
 Task created after deciding richer C++ leaves land first, in CIP-005F rather than reopening CIP-005B.
+
+### 2026-12-13 (implementation)
+
+Completed on `cip005F-richer-leaves`. `make CHECKS=full testParamPaths` green. `CParamLeaf` schema, `syncParamLeavesFromIndexLists`, MLPARD vector leaf grouping. Phase B `Node` is a separate task.

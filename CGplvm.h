@@ -282,7 +282,9 @@ public:
   CMatrix nu;
   CMatrix g;
   CKern* pkern;
+  CStationaryWork kernWork;
   CKern* dynKern;
+  CStationaryWork dynKernWork;
   CScaleNoise* pnoise;
   vector<int> dynBreakList; // Sequence start frames (usually just 0)
   CMatrix* bK;   // the back kernel if back-constrained

@@ -26,6 +26,7 @@ CSvgp::CSvgp(CKern* kernel, const CMatrix* X, const CMatrix* y, const CMatrix& Z
   numInducing = Zin.getRows();
   outputDim = y->getCols();
   pInducing = new CInducingPoints(&Z);
+  bindKernWork();
   updateKernelMatrices();
   initVariationalPrior();
 }
@@ -1995,6 +1996,7 @@ void CSvgp::readParamsFromStream(istream& is)
     delete pkern;
   pkern = loaded;
   ownKern = true;
+  bindKernWork();
 
   delete pmean;
   pmean = 0;

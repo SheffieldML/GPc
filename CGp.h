@@ -665,6 +665,7 @@ public:
   
   CMatrix g;
   CKern* pkern;
+  CStationaryWork kernWork;
   CNoise* pnoise;
   
   unsigned int maxTries;

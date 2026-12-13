@@ -528,10 +528,11 @@ CGp::~CGp()
   pInducing = 0;
 }
 
-void CGp::initKernStoreage() 
+void CGp::initKernStoreage()
 {
   g_param.resize(1, pkern->getNumParams());
   kernParamFixed.assign(pkern->getNumParams(), false);
+  pkern->bindStationaryWork(&kernWork);
 }
 
 void CGp::initOptimiseXStoreage()

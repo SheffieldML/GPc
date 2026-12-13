@@ -321,6 +321,29 @@ int testCip005BPrimitives()
       cout << "Phase 4 CMatrix gather/scale primitives match." << endl;
   }
 
+  {
+    CMatrix X(2, 2);
+    X.setVal(1.0, 0, 0); X.setVal(2.0, 1, 0);
+    X.setVal(3.0, 0, 1); X.setVal(4.0, 1, 1);
+    CMatrix rn;
+    X.rowNormsSquared(rn);
+    CMatrix A(2, 2);
+    A.zeros();
+    A.addOuterSum(rn, rn);
+    A.zeroDiag();
+    bool ok = (fabs(rn.getVal(0) - 10.0) <= MAXDIFF &&
+               fabs(rn.getVal(1) - 20.0) <= MAXDIFF &&
+               fabs(A.getVal(0, 0)) <= MAXDIFF &&
+               fabs(A.getVal(0, 1) - 30.0) <= MAXDIFF);
+    if(!ok)
+    {
+      cout << "FAILURE: rowNormsSquared/addOuterSum/zeroDiag." << endl;
+      fail++;
+    }
+    else
+      cout << "rowNormsSquared/addOuterSum/zeroDiag match." << endl;
+  }
+
   return fail;
 }
 

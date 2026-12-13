@@ -1,7 +1,7 @@
 ---
 id: "2026-12-13_cip005B-phase4-svgp-deepgp"
 title: "CIP-005B Phase 4: SVGP/DeepGP loops + workspaces out of kernels"
-status: "In Progress"
+status: "Completed"
 priority: "High"
 created: "2026-12-13"
 last_updated: "2026-12-13"
@@ -52,3 +52,7 @@ Rewrote remaining SVGP/DeepGP per-datum loops onto `CMatrix` primitives (`column
 ### 2026-12-13
 
 Moved stationary r²/K scratch to `CStationaryWork` (model-owned bind; `thread_local` fallback). GEMM fill uses `rowNormsSquared`/`addOuterSum`. E1 gate still CI `elemcount`.
+
+### 2026-12-13
+
+#241 merged with green DeepGP \(M\) pair. Task Completed.

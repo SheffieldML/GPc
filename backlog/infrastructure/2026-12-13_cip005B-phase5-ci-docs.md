@@ -1,7 +1,7 @@
 ---
 id: "2026-12-13_cip005B-phase5-ci-docs"
 title: "CIP-005B Phase 5: E1 CI gate + docs/REQ-0016 amendments"
-status: "In Progress"
+status: "Completed"
 priority: "Medium"
 created: "2026-12-13"
 last_updated: "2026-12-13"
@@ -28,7 +28,7 @@ Close out [CIP-005B](../../cip/cip005B.md): wire E1 harness as warn-only CI on n
 - [x] REQ-0016 acceptance criterion: decision must not preclude option A; backend-neutral prerequisites met before option Accept
 - [x] `docs/target-architecture.md` no longer treats option B as settled; rules 2/3/5 point at CIP-005B rule
 - [x] Tenet examples updated
-- [ ] CIP-005B status → Closed; `compressed: false` (deferred until Phase 3–4 E1 gates)
+- [x] CIP-005B status → Closed; `compressed: false` (#241 green on `main`)
 
 ## Implementation Notes
 
@@ -47,3 +47,7 @@ Warn-only `.github/workflows/elemcount.yml`, REQ-0016 criteria, `docs/target-arc
 ### 2026-12-13
 
 Hard gate: `make elemcount-ci` runs `gate_pairs.py` (DTCVAR/FITC/SVGP \(N\) pairs, deep-GP \(M\) pair). Workflow renamed `Elemcount`; `continue-on-error` removed. CIP-005B still In Progress until the job is green.
+
+### 2026-12-13
+
+#241 merged; E1 pairs green. CIP-005B Closed (`compressed: false`). Task Completed.

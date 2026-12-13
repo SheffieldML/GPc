@@ -3,7 +3,7 @@ author: "Neil Lawrence"
 created: "2026-12-08"
 id: "005B"
 last_updated: "2026-12-13"
-status: "In Progress"
+status: "Closed"
 compressed: false
 related_requirements: ["0016", "0013", "0007", "0002", "0008"]
 related_cips: ["002D", "003F", "0009", "0014", "0050", "004D", "0025"]
@@ -22,15 +22,15 @@ title: "Backend-neutral numerical core: bulk kernels, CMatrix primitives and con
 
 > CIPs describe HOW to achieve requirements (WHAT). This CIP delivers the prerequisites that every route in [REQ-0016](../requirements/req0016_gpu-training-decision.md) shares, without choosing one. It completes item B2 of [CIP-002D](./cip002D.md) Part B ("the bulk interfaces should be the only hot-path API"), which was recorded but never scheduled, and it is the storage half of a later parameter-tree CIP.
 
-> **Scheduling:** GPyc `0.1.0` shipped (2026-12-13). This CIP is **Accepted**; implement Phases 1–5 as sequential PRs. [CIP-005F](./cip005F.md) stays Proposed until Phase 3 (Part 4) lands.
+> **Scheduling:** Closed 2026-12-13 after green Elemcount E1 pairs on `main` (#241). Universal non-virtual `getParam`/`setParam` remains deferred. [CIP-005F](./cip005F.md) is Accepted (ParameterTree façade).
 
 ## Status
 
 - [x] Proposed - Initial idea documented (post-`0.1.0` implementation)
 - [x] Accepted - Approved, ready to start work (2026-12-13)
 - [x] In Progress - Actively being implemented (2026-12-13)
-- [ ] Implemented - Work complete, awaiting verification
-- [ ] Closed - Verified and complete
+- [x] Implemented - Work complete, awaiting verification (Phases 0–5)
+- [x] Closed - Verified and complete (green E1 on `main`, #241, 2026-12-13)
 - [ ] Rejected - Will not be implemented
 - [ ] Deferred - Postponed
 
@@ -254,9 +254,9 @@ Each phase is a separate PR, keeps all suites green under `CHECKS=full` and `REL
 - [x] Phase 0: evidence harness and baseline (`cip/cip005B/evidence/`); `make elemcount` (2026-12-13)
 - [x] Phase 1: `CMatrix` primitives and `CGp` sparse glue (E1 Linux reconfirm via `elemcount` workflow)
 - [x] Phase 2: `CElementwiseKern` / `isBulkNative()`; MLP (+ ARD) bulk `getGradParams` (priority-kernel tail remains)
-- [x] Phase 3: contiguous parameter blocks, array transforms, variational leaves (vech pack; SVGP/DeepGP packing rewrite; RBF/MLP/Bias/Cmpnd leaves; deep-GP cases in `cases-ci.txt`). Remaining before Close: universal non-virtual `getParam`/`setParam`.
+- [x] Phase 3: contiguous parameter blocks, array transforms, variational leaves (vech pack; SVGP/DeepGP packing rewrite; RBF/MLP/Bias/Cmpnd leaves; deep-GP cases in `cases-ci.txt`). Universal non-virtual `getParam`/`setParam` deferred.
 - [x] Phase 4: `CSvgp`/`CDeepGp` per-datum loops; `CStationaryWork` owned by the model (TLS fallback)
-- [x] Phase 5: `elemcount` CI hard-fails size-growth pairs (`gate_pairs.py`); REQ-0016 / target-architecture / tenet amendments. CIP Close waits on a green pair run.
+- [x] Phase 5: `elemcount` CI hard-fails size-growth pairs (`gate_pairs.py`); REQ-0016 / target-architecture / tenet amendments. Green on `main` (#241).
 
 ### Progress
 
@@ -278,7 +278,7 @@ Accepted after GPyc `0.1.0` release. Open questions locked. Phase backlog spawne
 
 #### 2026-12-13 (Phase 5 hard E1)
 
-`gate_pairs.py` compares outside-`CMatrix` counts on [`pairs-ci.txt`](./cip005B/evidence/pairs-ci.txt). `elemcount.yml` is a hard job (no `continue-on-error`). Close stays until that job is green on `main`.
+`gate_pairs.py` compares outside-`CMatrix` counts on [`pairs-ci.txt`](./cip005B/evidence/pairs-ci.txt). `elemcount.yml` is a hard job (no `continue-on-error`). Green on `main` via #241 (DTCVAR/FITC/SVGP \(N\) pairs; DeepGP \(M\) pair). Closed (`compressed: false`). Universal non-virtual `getParam`/`setParam` remains deferred.
 
 ## References
 

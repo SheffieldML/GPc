@@ -2360,12 +2360,9 @@ void CRbfKern::inducingGradZ(CMatrix& gZ, const CMatrix& Z, const CMatrix& X,
   CMatrix rowSum(M, 1);
   rowSum.zeros();
   rowSum.sumRow(Wuf, 1.0, 0.0);
-  for(unsigned int i=0; i<M; i++)
-  {
-    const double rs = rowSum.getVal(i);
-    for(unsigned int q=0; q<d; q++)
-      gZ.addVal(-rs * Z.getVal(i, q), i, q);
-  }
+  CMatrix Zs(Z);
+  Zs.scaleRowsFrom(rowSum);
+  gZ.axpy(Zs, -1.0);
 
   CMatrix KuuLocal(M, M);
   const CMatrix* pKuu = KuuCached;
@@ -2387,23 +2384,18 @@ void CRbfKern::inducingGradZ(CMatrix& gZ, const CMatrix& Z, const CMatrix& X,
   CMatrix rowSumU(M, 1);
   rowSumU.zeros();
   rowSumU.sumRow(Wuu, 1.0, 0.0);
-  for(unsigned int i=0; i<M; i++)
-  {
-    const double rs = rowSumU.getVal(i);
-    for(unsigned int q=0; q<d; q++)
-      gZuu.addVal(-rs * Z.getVal(i, q), i, q);
-  }
+  CMatrix Zu(Z);
+  Zu.scaleRowsFrom(rowSumU);
+  gZuu.axpy(Zu, -1.0);
   gZ.axpy(gZuu, 1.0);
 
   // Diagonal ∂k(z,z)/∂z correction (zero for RBF; kept for API parity).
   CMatrix dgKX(M, d);
   getDiagGradX(dgKX, Z);
-  for(unsigned int i=0; i<M; i++)
-  {
-    const double gii = gKuu.getVal(i, i);
-    for(unsigned int q=0; q<d; q++)
-      gZ.addVal(dgKX.getVal(i, q) * gii, i, q);
-  }
+  CMatrix gii;
+  gKuu.copyDiagToCol(gii);
+  dgKX.scaleRowsFrom(gii);
+  gZ.axpy(dgKX, 1.0);
 }
 void CRbfKern::inducingGradX(CMatrix& gX, const CMatrix& Z, const CMatrix& X,
                              const CMatrix& gKuf, const CMatrix* KufCached) const

@@ -31,8 +31,8 @@ Code Improvement Proposals (CIPs) document design decisions, track implementatio
 - [CIP-0010](./cip0010.md): Dedicated testOptimisable suite (**Closed**)
 - [CIP-0011](./cip0011.md): Drive near-complete line coverage of `CGp.cpp` (**Closed**)
 - [CIP-0012](./cip0012.md): Whitened StableFactor path with reverse-mode adjoint gradients (**Closed** — StableFactor default after soak).
-- [CIP-0013](./cip0013.md): GPy-referenced benchmark harness and kernel/BLAS improvements (**Closed**, compressed — 2026-12-07 trim; residual default-LQ 1.3× → [CIP-0056](./cip0056.md)). Implements [REQ-0007](../requirements/req0007_competitive-default-build.md) delivered criteria; bar still open.
-- [CIP-0056](./cip0056.md): Default sparse LQ (or shipped-default change) within 1.3× of GPy on the CIP-0013 protocol (**Accepted**). Residual REQ-0007 HOW.
+- [CIP-0013](./cip0013.md): GPy-referenced benchmark harness and kernel/BLAS improvements (**Closed**, compressed — 2026-12-07 trim; residual 1.3× closed by [CIP-0056](./cip0056.md)). Implements [REQ-0007](../requirements/req0007_competitive-default-build.md).
+- [CIP-0056](./cip0056.md): Ship `sparse_linalg=stable` as default so REQ-0007 1.3× holds (**Closed**, compressed — 2026-12-13). LQ remains opt-in.
 - [CIP-0014](./cip0014.md): GPy-like path façade for parameter get/set and constraints (**Closed**). Implements [REQ-0008](../requirements/req0008_gpy-like-parameter-access.md). See [docs/param-paths.md](../docs/param-paths.md).
 - [CIP-0015](./cip0015.md): Native GPy-tutorial parity via C++ demos and markdown (**Closed**). Implements [REQ-0009](../requirements/req0009_gpy-tutorial-parity-native.md). Tutorials index: [docs/tutorials/README.md](../docs/tutorials/README.md). Notebooks are checklist only.
 - [CIP-0017](./cip0017.md): Psi statistics and Bayesian GP-LVM, GPy-parity subset (**Closed**). CLI: `./bgplvm`.
@@ -93,14 +93,12 @@ Code Improvement Proposals (CIPs) document design decisions, track implementatio
 - [CIP-0057](./cip0057.md): Whitened joint HMC of dense GP latents and hyperparameters (**Closed** — 2026-12-07; NUTS/multi-class deferred; `compressed: false`). Implements [REQ-0021](../requirements/req0021_joint-whitened-posterior-samples.md). Follow-on from [CIP-0053](./cip0053.md); reuses [CIP-003B](./cip003B.md) `CHmc` and [CIP-0012](./cip0012.md) Cholesky adjoints.
 - [CIP-0058](./cip0058.md): Parameterised ESS vs Laplace/EP verification harness (**Closed** — 2026-12-07; `compressed: false`). Implements [REQ-0022](../requirements/req0022_ess-vs-approx-verification.md). Generalises CIP-0053 `testEss` §7.
 - [CIP-0059](./cip0059.md): EP cavity moments for Student-t and Poisson (**Closed** — 2026-12-07; `compressed: false`). Implements [REQ-0023](../requirements/req0023_ep-cavity-moments-elementwise-zoo.md). Unblocks ESS vs EP beyond probit.
-- [CIP-005A](./cip005A.md): Multi-class elliptical slice sampling (**Closed**). Completes deferred multi-class slice of [REQ-0020](../requirements/req0020_posterior-samples-of-latent-functions.md) from [CIP-0053](./cip0053.md).
+- [CIP-005A](./cip005A.md): Multi-class elliptical slice sampling (**Proposed**). Completes deferred multi-class slice of [REQ-0020](../requirements/req0020_posterior-samples-of-latent-functions.md) from [CIP-0053](./cip0053.md).
 - [CIP-005B](./cip005B.md): Backend-neutral numerical core before any GPU route: whole-matrix kernel contract, `CMatrix` primitives for sparse/variational glue, contiguous parameter blocks, workspaces out of kernels (**Proposed** — implement after GPyc `0.1.0`). Keeps every [REQ-0016](../requirements/req0016_gpu-training-decision.md) option open; completes [CIP-002D](./cip002D.md) B2. Evidence harness in `cip/cip005B/evidence/`.
 - [CIP-005C](./cip005C.md): GPy 1.16 full equivalence programme via `gpc` (**Accepted** / In Progress). Implements [REQ-0024](../requirements/req0024_gpy-116-full-equivalence.md). Matrix: [docs/gpy-116-capability-matrix.md](../docs/gpy-116-capability-matrix.md). Children: [CIP-005D](./cip005D.md) sparse EP, [CIP-005E](./cip005E.md) IVM façade, [CIP-005F](./cip005F.md) ParameterTree (Proposed, gated).
-- [CIP-005D](./cip005D.md): Sparse EP / EPDTC on `CGp` + `gpc` classification (**Closed**). Wave 1 of CIP-005C.
-- [CIP-005E](./cip005E.md): `gpc.IVM` façade over native `CIvm` (**Closed**). Wave 1 of CIP-005C.
+- [CIP-005D](./cip005D.md): Sparse EP / EPDTC on `CGp` + `gpc` classification (**Accepted** / In Progress). Wave 1 of CIP-005C.
+- [CIP-005E](./cip005E.md): `gpc.IVM` façade over native `CIvm` (**Accepted** / In Progress). Wave 1 of CIP-005C.
 - [CIP-005F](./cip005F.md): Python `ParameterTree` façade aligned with GPy post-paramz (**Proposed** — after CIP-005B Part 4 / `0.1.0`). Wave 3 of CIP-005C.
-- [CIP-0060](./cip0060.md): GPyc `release_validation` suite (GPy CIP-001D-shaped) (**Closed**). Implements [REQ-0025](../requirements/req0025_release-validation-suite.md).
-- [CIP-0061](./cip0061.md): Emukit-style BO surrogate smokes (**Proposed**; unblocked now that CIP-0060 Closed). Implements [REQ-0026](../requirements/req0026_emukit-downstream-harness.md).
 - [CIP-0054](./cip0054.md): Recover library coverage — deliver [CIP-0039](./cip0039.md), expand gcov run set, tiered hub file gates, Closed-CIP wiring policy (**Closed** — #216/#218/#219). Implements [REQ-0002](../requirements/req0002_runnable-verification.md) / [REQ-0001](../requirements/req0001_contemporary-build.md). No whole-project lcov hard fail.
 
 ## Creating a Good CIP

@@ -271,7 +271,7 @@ class SparseGPRegression(_SparseGPRegression):
         arccos_order: int = 0,
         learn_window_width: bool = False,
         learn_window_widths: bool = False,
-        sparse_linalg: str = "lq",
+        sparse_linalg: str = "stable",
         odd_parity: bool = False,
         alpha: float = 0.5,
         mean_function: Any = None,

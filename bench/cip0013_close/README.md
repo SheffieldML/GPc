@@ -44,9 +44,8 @@ after the 2026-11-22 sparse-path cleanups (no Legacy A/Ainv, lazy `dorglq`,
 | dtcvar | 121 | 170 | **0.72** |
 | fitc | 161 | 168 | **0.96** |
 
-StableFactor meets REQ-0007 on this cell; LQ does not. Closing 0013 on the
-shipped default still requires either further LQ cost cuts or a deliberate
-default-mode change (tracked in CoE / CIP-001B).
+StableFactor meets REQ-0007 on this cell; LQ does not. [CIP-0056](../../cip/cip0056.md)
+(2026-12-13) ships `stable` as the default; see [`../cip0056_close/`](../cip0056_close/).
 
 ## 2026-11-21 table — withdrawn
 

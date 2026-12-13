@@ -310,8 +310,8 @@ int testStableSparse()
   // Fresh model: the Dual-path toy above was left in StableFactor.
   {
     ToyGp toyDef(CGp::DTCVAR);
-    fail += failTrue(toyDef.model->getSparseLinalgMode() == CGp::SparseLinalgLQ,
-                     "LQ is the default sparseLinalgMode");
+    fail += failTrue(toyDef.model->getSparseLinalgMode() == CGp::SparseLinalgStableFactor,
+                     "StableFactor is the default sparseLinalgMode (CIP-0056)");
   }
   toy.model->setSparseLinalgMode(CGp::SparseLinalgLegacy);
   try

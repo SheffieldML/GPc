@@ -31,12 +31,15 @@ test = ["pytest"]
 plot = ["matplotlib"]
 # ipywidgets: paramz-style in-place optimize(messages=True) in notebooks
 examples = ["matplotlib", "pods", "jupyter", "ipywidgets"]
+# CIP-0061 / REQ-0026: optional Emukit BO downstream smokes (never hard-gated)
+emukit = ["emukit"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "release_validation"]
 pythonpath = ["."]
 markers = [
   "release: CIP-0060 release-validation idiom / persistence gate",
+  "emukit: CIP-0061 optional Emukit BO surrogate smokes (skip without emukit)",
 ]
 
 # CIP-0020 Phase B: build native _gpc via repo-root CMake (libgp + Fortran + OpenBLAS).

@@ -16,7 +16,7 @@ default (``gpc.GPRegression(X, Y)`` / ``kernel='rbf'``; noise is
 
 from __future__ import annotations
 
-from . import core, inference, kern, likelihoods, mappings, models, priors, util
+from . import core, emukit, inference, kern, likelihoods, mappings, models, priors, util
 from .core import Leaf, Node, ParameterTree
 from ._display import OptimiserTableProgress, format_model_description
 from ._gpc import (
@@ -98,6 +98,7 @@ __all__ = [
     "models",
     "priors",
     "util",
+    "emukit",
     "__version__",
 ]
 

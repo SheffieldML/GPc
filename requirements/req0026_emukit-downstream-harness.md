@@ -1,10 +1,10 @@
 ---
 id: "0026"
 title: "GPyc can act as a surrogate in an Emukit-style BO loop"
-status: "Proposed"
+status: "In Progress"
 priority: "Low"
 created: "2026-12-12"
-last_updated: "2026-12-12"
+last_updated: "2026-12-13"
 related_tenets: ["ecosystem-interoperability", "compose-through-interfaces"]
 stakeholders: ["BO users", "Emukit users", "maintainers"]
 tags: ["emukit", "bayesian-optimisation", "downstream", "integration"]
@@ -24,14 +24,14 @@ This is a **downstream consumer** harness, not GPy modelling parity. It starts o
 
 ## Acceptance Criteria
 
-- [ ] A documented Emukit-style (or Emukit-wrapper) loop runs with `gpc.GPRegression` (or Sparse) as the surrogate for a toy 1-D objective
-- [ ] Automated smoke tests skip or xfail cleanly when Emukit is not installed
-- [ ] Default GPyc unit / wheel CI does **not** hard-require Emukit
-- [ ] Non-goals: porting Emukit’s full test tree; implementing new acquisition functions inside GPc
+- [x] A documented Emukit-style (or Emukit-wrapper) loop runs with `gpc.GPRegression` (or Sparse) as the surrogate for a toy 1-D objective
+- [x] Automated smoke tests skip or xfail cleanly when Emukit is not installed
+- [x] Default GPyc unit / wheel CI does **not** hard-require Emukit
+- [x] Non-goals: porting Emukit’s full test tree; implementing new acquisition functions inside GPc
 
 ## Notes (Optional)
 
-HOW: [CIP-0061](../cip/cip0061.md). Unblocked: [CIP-0060](../cip/cip0060.md) Closed / [REQ-0025](./req0025_release-validation-suite.md) Validated. Remains Proposed until Accept.
+HOW: [CIP-0061](../cip/cip0061.md). Unblocked: [CIP-0060](../cip/cip0060.md) Closed / [REQ-0025](../requirements/req0025_release-validation-suite.md) Validated. Validate when CIP-0061 Closes.
 
 ## References
 
@@ -45,3 +45,6 @@ Requirement proposed (Wave 3 of release-validation delivery plan); implementatio
 
 ### 2026-12-12 (unblocked)
 CIP-0060 Closed and REQ-0025 Validated. REQ-0026 / CIP-0061 remain **Proposed** pending Accept.
+
+### 2026-12-13
+CIP-0061 Implemented; acceptance criteria met locally. REQ remains In Progress until CIP Close → Validated.

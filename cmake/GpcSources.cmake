@@ -42,6 +42,7 @@ set(GPC_LIBGP_CXX_SOURCES
   ${GPC_ROOT}/CEss.cpp
   ${GPC_ROOT}/CLatentLogLik.cpp
   ${GPC_ROOT}/CControlVar.cpp
+  ${GPC_ROOT}/CControlPlacement.cpp
   ${GPC_ROOT}/CWhitenedJointTarget.cpp
   ${GPC_ROOT}/CVariationalTarget.cpp
   # CIP-0016: interchange format reader/writer (gp import/export, gpc.interchange).

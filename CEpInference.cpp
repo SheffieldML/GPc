@@ -25,10 +25,42 @@ void CEpSites::zeros()
 
 CEpInference::CEpInference()
   : maxIters(100), eta(1.0), delta(1.0), tol(1e-6), jitter(1e-6),
+    sequentialUpdates(true),
     itersUsed(0), didConverge(false), logMarginal(0.0), logZTilde(0.0),
+    warmValid(false), warmN(0), warmK(0),
     haveGradCache(false), dtcLogDetLLT(0.0), dtcLogDetKuu(0.0),
     dtcHaveCache(false)
 {
+}
+
+void CEpInference::rank1Update(CMatrix& Sigma, CMatrix& mu, unsigned int muCol,
+                               CMatrix& varDiag, unsigned int vdCol,
+                               unsigned int i, double deltaTau, double deltaV)
+{
+  const unsigned int n = Sigma.getRows();
+  const double sii = Sigma.getVal(i, i);
+  const double den = 1.0 + deltaTau * sii;
+  if(!(fabs(den) > ndlutil::EPS))
+    return;
+  const double ci = deltaTau / den;
+  const double mui = mu.getVal(i, muCol);
+  const double scale = ci * (mui + sii * deltaV) - deltaV;
+
+  CMatrix si(n, 1);
+  for(unsigned int j = 0; j < n; j++)
+    si.setVal(Sigma.getVal(i, j), j, 0);
+  for(unsigned int j = 0; j < n; j++)
+    mu.setVal(mu.getVal(j, muCol) - scale * si.getVal(j, 0), j, muCol);
+
+  Sigma.setSymmetric(true);
+  Sigma.syr(si, -ci, "u");
+  for(unsigned int j = 0; j < n; j++)
+  {
+    double sjj = Sigma.getVal(j, j);
+    if(sjj < ndlutil::EPS)
+      sjj = ndlutil::EPS;
+    varDiag.setVal(sjj, j, vdCol);
+  }
 }
 
 void CEpInference::recomputePosterior(const CMatrix& K,
@@ -37,7 +69,8 @@ void CEpInference::recomputePosterior(const CMatrix& K,
                                       CMatrix& mu,
                                       CMatrix& Sigma,
                                       CMatrix& varDiag,
-                                      double& logDetB)
+                                      double& logDetB,
+                                      bool withGradCache)
 {
   const unsigned int n = K.getRows();
   DIMENSIONMATCH(K.getCols() == n);
@@ -118,6 +151,12 @@ void CEpInference::recomputePosterior(const CMatrix& K,
   for(unsigned int i = 0; i < n; i++)
     mu.setVal(mu.getVal(i, 0) + m0.getVal(i, 0), i, 0);
 
+  if(!withGradCache)
+  {
+    haveGradCache = false;
+    return;
+  }
+
   // W = S^{1/2} B^{-1} S^{1/2}: solve B X = diag(sqrtTau), then scale rows.
   CMatrix Xb(n, n);
   Xb.zeros();
@@ -142,7 +181,8 @@ double CEpInference::run(const CMatrix& KIn,
                          CEpSites& sites,
                          CMatrix& mu,
                          CMatrix& varDiag,
-                         const CMatrix* m0OrNull)
+                         const CMatrix* m0OrNull,
+                         bool refreshOnly)
 {
   const unsigned int n = KIn.getRows();
   DIMENSIONMATCH(KIn.getCols() == n);
@@ -162,20 +202,32 @@ double CEpInference::run(const CMatrix& KIn,
     m0.deepCopy(*m0OrNull);
   }
 
-  sites.resize(n);
-  sites.zeros();
+  if(!refreshOnly)
+  {
+    sites.resize(n);
+    if(warmValid && warmN == n && warmK == 1)
+    {
+      sites.tau.deepCopy(warmTau);
+      sites.v.deepCopy(warmV);
+    }
+    else
+      sites.zeros();
+  }
+  else
+    DIMENSIONMATCH(sites.tau.getRows() == n);
   haveGradCache = false;
 
   CMatrix Sigma(n, n);
   double logDetB = 0.0;
-  recomputePosterior(K, sites, m0, mu, Sigma, varDiag, logDetB);
+  recomputePosterior(K, sites, m0, mu, Sigma, varDiag, logDetB, false);
 
   CEpSites sitesOld;
   sitesOld.resize(n);
   CMatrix tauCav(n, 1), vCav(n, 1), Zhat(n, 1);
-  didConverge = false;
+  didConverge = refreshOnly;
   itersUsed = 0;
 
+  if(!refreshOnly)
   for(unsigned int it = 0; it < maxIters; it++)
   {
     sitesOld.tau.deepCopy(sites.tau);
@@ -205,11 +257,14 @@ double CEpInference::run(const CMatrix& KIn,
       double tauNew = tauSite + dTau;
       if(tauNew < ndlutil::EPS)
         tauNew = ndlutil::EPS;
+      const double deltaTau = tauNew - tauSite;
       sites.tau.setVal(tauNew, i, 0);
       sites.v.setVal(vSite + dV, i, 0);
+      if(sequentialUpdates)
+        rank1Update(Sigma, mu, 0, varDiag, 0, i, deltaTau, dV);
     }
 
-    recomputePosterior(K, sites, m0, mu, Sigma, varDiag, logDetB);
+    recomputePosterior(K, sites, m0, mu, Sigma, varDiag, logDetB, false);
 
     double maxDiff = 0.0;
     for(unsigned int i = 0; i < n; i++)
@@ -225,6 +280,12 @@ double CEpInference::run(const CMatrix& KIn,
     }
   }
 
+  // Final posterior with the gradient cache (Wi, alpha). Intermediate sweeps
+  // skip Wi: it is only needed after the sites have settled.
+  recomputePosterior(K, sites, m0, mu, Sigma, varDiag, logDetB, true);
+
+  if(!refreshOnly)
+  {
   // GPy _log_Z_tilde using last cavity / site / Z_hat (from final sweep).
   logZTilde = 0.0;
   for(unsigned int i = 0; i < n; i++)
@@ -240,6 +301,12 @@ double CEpInference::run(const CMatrix& KIn,
                  + 0.5 * log(1.0 + tS / tC)
                  - 0.5 * (vS * vS) / den
                  + 0.5 * (vC * ((tS / tC) * vC - 2.0 * vS) / den);
+  }
+  warmTau.deepCopy(sites.tau);
+  warmV.deepCopy(sites.v);
+  warmN = n;
+  warmK = 1;
+  warmValid = true;
   }
 
   // GPy _ep_marginal (mean_prior = m0).
@@ -329,7 +396,8 @@ double CEpInference::runBlock(const std::vector<CMatrix>& Ks,
                               CEpSites& sites,
                               CMatrix& mu,
                               CMatrix& varDiag,
-                              const CMatrix* m0OrNull)
+                              const CMatrix* m0OrNull,
+                              bool refreshOnly)
 {
   const unsigned int n = Y.getRows();
   const unsigned int K = Y.getCols();
@@ -363,8 +431,22 @@ double CEpInference::runBlock(const std::vector<CMatrix>& Ks,
   }
   const bool shared = (Ks.size() == 1);
 
-  sites.resize(n, K);
-  sites.zeros();
+  if(!refreshOnly)
+  {
+    sites.resize(n, K);
+    if(warmValid && warmN == n && warmK == K)
+    {
+      sites.tau.deepCopy(warmTau);
+      sites.v.deepCopy(warmV);
+    }
+    else
+      sites.zeros();
+  }
+  else
+  {
+    DIMENSIONMATCH(sites.tau.getRows() == n);
+    DIMENSIONMATCH(sites.tau.getCols() == K);
+  }
   mu.resize(n, K);
   varDiag.resize(n, K);
   alphaK.assign(K, CMatrix());
@@ -388,7 +470,7 @@ double CEpInference::runBlock(const std::vector<CMatrix>& Ks,
   CEpSites col;  // N x 1 view of one latent's sites
   col.resize(n);
   CMatrix muK, vdK;
-  auto recomputeAll = [&]() {
+  auto recomputeAll = [&](bool withGrad) {
     for(unsigned int k = 0; k < K; k++)
     {
       for(unsigned int i = 0; i < n; i++)
@@ -396,9 +478,11 @@ double CEpInference::runBlock(const std::vector<CMatrix>& Ks,
         col.tau.setVal(sites.tau.getVal(i, k), i, 0);
         col.v.setVal(sites.v.getVal(i, k), i, 0);
       }
-      recomputePosterior(Kj[shared ? 0 : k], col, m0[k], muK, Sigma[k], vdK, logDetB[k]);
+      recomputePosterior(Kj[shared ? 0 : k], col, m0[k], muK, Sigma[k], vdK, logDetB[k],
+                         withGrad);
       alphaK[k].deepCopy(alpha);
-      WiK[k].deepCopy(Wi);
+      if(withGrad)
+        WiK[k].deepCopy(Wi);
       for(unsigned int i = 0; i < n; i++)
       {
         mu.setVal(muK.getVal(i, 0), i, k);
@@ -406,14 +490,15 @@ double CEpInference::runBlock(const std::vector<CMatrix>& Ks,
       }
     }
   };
-  recomputeAll();
+  recomputeAll(false);
 
   CMatrix tauCav(n, K), vCav(n, K), logZ(n, 1);
   CMatrix oldTau(n, K), oldV(n, K);
   std::vector<double> yv(bs), mc(bs), vc(bs), dM(bs), dV(bs);
-  didConverge = false;
+  didConverge = refreshOnly;
   itersUsed = 0;
 
+  if(!refreshOnly)
   for(unsigned int it = 0; it < maxIters; it++)
   {
     oldTau.deepCopy(sites.tau);
@@ -453,17 +538,21 @@ double CEpInference::runBlock(const std::vector<CMatrix>& Ks,
             s2Hat = ndlutil::EPS;
           const double dTau = (delta / eta) * (1.0 / s2Hat - 1.0 / sii);
           const double dVs = (delta / eta) * (muHat / s2Hat - mui / sii);
-          double tauNew = sites.tau.getVal(i, k) + dTau;
+          const double tauPrev = sites.tau.getVal(i, k);
+          double tauNew = tauPrev + dTau;
           if(tauNew < ndlutil::EPS)
             tauNew = ndlutil::EPS;
+          const double deltaTau = tauNew - tauPrev;
           sites.tau.setVal(tauNew, i, k);
           sites.v.setVal(sites.v.getVal(i, k) + dVs, i, k);
+          if(sequentialUpdates)
+            rank1Update(Sigma[k], mu, k, varDiag, k, i, deltaTau, dVs);
         }
       }
       logZ.setVal(logZi, i, 0);
     }
 
-    recomputeAll();
+    recomputeAll(false);
 
     double maxDiff = 0.0;
     for(unsigned int i = 0; i < n; i++)
@@ -480,6 +569,12 @@ double CEpInference::runBlock(const std::vector<CMatrix>& Ks,
     }
   }
 
+  // Final posterior with Wi. refreshOnly keeps the previous sweep's log Z_tilde
+  // (GPy alternated: sites and Z_tilde stay put; only the Gaussian term tracks K).
+  recomputeAll(true);
+
+  if(!refreshOnly)
+  {
   // Normaliser: per-datum block log Z once, site terms per latent.
   logZTilde = 0.0;
   for(unsigned int i = 0; i < n; i++)
@@ -497,6 +592,12 @@ double CEpInference::runBlock(const std::vector<CMatrix>& Ks,
                    - 0.5 * (vS * vS) / den
                    + 0.5 * (vC * ((tS / tC) * vC - 2.0 * vS) / den);
     }
+  }
+  warmTau.deepCopy(sites.tau);
+  warmV.deepCopy(sites.v);
+  warmN = n;
+  warmK = K;
+  warmValid = true;
   }
 
   // Gaussian-prior part, per latent (GPy _ep_marginal with mean_prior = m0).
@@ -577,7 +678,8 @@ void CEpInference::predictiveMeanVarBlock(unsigned int k,
 double CEpInference::runDTC(const CMatrix& Kmm, const CMatrix& Kmn,
                              const CMatrix& Y, CEpSites& sites,
                              CMatrix& mu, CMatrix& varDiag,
-                             const CMatrix* m0OrNull)
+                             const CMatrix* m0OrNull,
+                             bool refreshOnly)
 {
   const unsigned int M = Kmm.getRows();
   const unsigned int N = Kmn.getCols();
@@ -611,8 +713,19 @@ double CEpInference::runDTC(const CMatrix& Kmm, const CMatrix& Kmn,
     dtcLogDetKuu += 2.0 * log(u);
   }
 
-  sites.resize(N);
-  sites.zeros();
+  if(!refreshOnly)
+  {
+    sites.resize(N);
+    if(warmValid && warmN == N && warmK == 1)
+    {
+      sites.tau.deepCopy(warmTau);
+      sites.v.deepCopy(warmV);
+    }
+    else
+      sites.zeros();
+  }
+  else
+    DIMENSIONMATCH(sites.tau.getRows() == N);
   haveGradCache = false;
   dtcHaveCache = false;
 
@@ -674,9 +787,10 @@ double CEpInference::runDTC(const CMatrix& Kmm, const CMatrix& Kmn,
   CMatrix tauCav(N, 1), vCav(N, 1), Zhat(N, 1);
   CEpSites sitesOld;
   sitesOld.resize(N);
-  didConverge = false;
+  didConverge = refreshOnly;
   itersUsed = 0;
 
+  if(!refreshOnly)
   for(unsigned int it = 0; it < maxIters; it++)
   {
     sitesOld.tau.deepCopy(sites.tau);
@@ -725,6 +839,8 @@ double CEpInference::runDTC(const CMatrix& Kmm, const CMatrix& Kmn,
     }
   }
 
+  if(!refreshOnly)
+  {
   // logZTilde: same formula as dense EP.
   logZTilde = 0.0;
   for(unsigned int i = 0; i < N; i++)
@@ -740,6 +856,12 @@ double CEpInference::runDTC(const CMatrix& Kmm, const CMatrix& Kmn,
                  + 0.5 * log(1.0 + tS / tC)
                  - 0.5 * (vS * vS) / den
                  + 0.5 * (vC * ((tS / tC) * vC - 2.0 * vS) / den);
+  }
+  warmTau.deepCopy(sites.tau);
+  warmV.deepCopy(sites.v);
+  warmN = N;
+  warmK = 1;
+  warmValid = true;
   }
 
   // Gaussian DTC term: 0.5*(-N*log(2pi) - (logDetLLT - logDetKuu) + ||Vvc||^2 - meanTerm)

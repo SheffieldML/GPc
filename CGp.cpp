@@ -155,6 +155,8 @@ void CGp::_init()
   laplaceInference = false;
   epUpToDate = false;
   laplaceUpToDate = false;
+  epAlternate = false;
+  epSitesLocked = false;
   epLogMarginalCache = 0.0;
   laplaceLogMarginalCache = 0.0;
 }
@@ -193,6 +195,8 @@ void CGp::setEpInference(bool on)
     checkMeanSupportedFor(false, laplaceInference, "setEpInference(false)");
   epInference = on;
   epUpToDate = false;
+  epSitesLocked = false;
+  epEngine.invalidateWarmSites();
   setKupToDate(false);
 }
 
@@ -245,7 +249,10 @@ double CGp::epLogLikelihood() const
         m0col.setVal(pm0->getVal(i, 0), i, 0);
     }
     epLogMarginalCache = epEngine.runDTC(K_uu, K_uf, *py, epSites, epMu, epVarDiag,
-                                         pm0 ? &m0col : 0);
+                                         pm0 ? &m0col : 0,
+                                         epAlternate && epSitesLocked);
+    if(epAlternate)
+      epSitesLocked = true;
     epUpToDate = true;
     return epLogMarginalCache + pkern->priorLogProb();
   }
@@ -256,7 +263,10 @@ double CGp::epLogLikelihood() const
   // epUsesBlockEngine() is currently always true; keep the block path only.
   SANITYCHECK(epUsesBlockEngine());
   epLogMarginalCache = epEngine.runBlock(std::vector<CMatrix>(1, Kep), *py, *pnoise,
-                                         epSites, epMu, epVarDiag, pm0);
+                                         epSites, epMu, epVarDiag, pm0,
+                                         epAlternate && epSitesLocked);
+  if(epAlternate)
+    epSitesLocked = true;
   epUpToDate = true;
   return epLogMarginalCache + pkern->priorLogProb();
 }
@@ -928,6 +938,8 @@ void CGp::invalidateCache()
   setKupToDate(false);
   setMupToDate(false);
   epUpToDate = false;
+  epSitesLocked = false;
+  epEngine.invalidateWarmSites();
   laplaceUpToDate = false;
 }
 
@@ -4366,7 +4378,28 @@ void CGp::optimise(unsigned int iters)
   if(getVerbosity() > 3 && getOptNumParams() < 40)
     checkGradients();
   setMaxIters(iters);
-  runDefaultOptimiser();
+  // GPy EP default is alternated: clear the frozen approximation at the start
+  // of each optimise() (sites still warm-start the one full EP), then hold
+  // sites fixed for the SCG steps.
+  const bool alternateEp = epInference;
+  if(alternateEp)
+  {
+    epAlternate = true;
+    epSitesLocked = false;
+    epUpToDate = false;
+  }
+  try
+  {
+    runDefaultOptimiser();
+  }
+  catch(...)
+  {
+    if(alternateEp)
+      epAlternate = false;
+    throw;
+  }
+  if(alternateEp)
+    epAlternate = false;
 }
 
 std::string CGp::progressSnapshot(const OptimiserEvent& event) const

@@ -153,6 +153,7 @@ void CControlVar::initialiseFromLatent(const CMatrix& f)
     alphaScratch.setVal(f.getVal(i) - mean.getVal(i), i);
 
   // Solve Kff α = ν via Uᵀ U α = ν (U = Uff upper).
+  Uff.setTriangular(true);
   {
     CMatrix rhs(N, 1);
     rhs.deepCopy(alphaScratch);
@@ -172,6 +173,13 @@ void CControlVar::initialiseFromLatent(const CMatrix& f)
   B.trsm(Uff, 1.0, "L", "U", "N", "N");
   ScScratch.deepCopy(Kcc);
   ScScratch.gemm(Kfc, B, -1.0, 1.0, "t", "n");
+  for(unsigned int i = 0; i < M; i++)
+    for(unsigned int j = 0; j < i; j++)
+    {
+      const double v = 0.5 * (ScScratch.getVal(i, j) + ScScratch.getVal(j, i));
+      ScScratch.setVal(v, i, j);
+      ScScratch.setVal(v, j, i);
+    }
   ScScratch.setSymmetric(true);
 
   // When Xc ⊂ X, Σ_{c|f} is numerically singular (delta conditional). Draw via
@@ -188,9 +196,9 @@ void CControlVar::initialiseFromLatent(const CMatrix& f)
       CMatrix zM(rSc, 1);
       for(unsigned int i = 0; i < rSc; i++)
         zM.setVal(ndlutil::randn(), i);
-      CMatrix noise(M, 1);
-      noise.gemv(Rsc, zM, 1.0, 0.0, "t");
-      nuC.axpy(noise, 1.0);
+      CMatrix noiseDraw(M, 1);
+      noiseDraw.gemv(Rsc, zM, 1.0, 0.0, "t");
+      nuC.axpy(noiseDraw, 1.0);
     }
   }
 

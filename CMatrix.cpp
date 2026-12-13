@@ -1125,7 +1125,13 @@ unsigned int CMatrix::pivotedChol(CMatrix& R, double& discardedTrace, double rel
   setSymmetric(false);
 
   const unsigned int r = static_cast<unsigned int>(rank);
+  // Rank 0 (e.g. exact zero PSD): empty r×N factor; resize(0, N) is valid.
   R.resize(r, nrows);
+  if(r == 0)
+  {
+    discardedTrace = trA;
+    return 0;
+  }
   R.zeros();
   // Build R = Ũ Pᵀ so A ≈ Rᵀ R, with Ũ the leading r rows of the upper factor.
   for(unsigned int k = 0; k < nrows; k++)

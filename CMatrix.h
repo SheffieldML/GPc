@@ -1320,15 +1320,20 @@ public:
   {
     return "matrix";
   }
-  // resize a matrix.
+  // resize a matrix. Zero rows or columns leaves vals null (empty matrix);
+  // needed for pivotedChol rank-0 under GPC_CHECKS=2 (memAllocate requires >0).
   void resize(unsigned int rows, unsigned int cols)
   {
     if(rows!=nrows || cols!=ncols)
     {
-      memDeAllocate();	    
+      memDeAllocate();
       nrows = rows;
       ncols = cols;
-      memAllocate();
+      vals = NULL;
+      symmetric = false;
+      triangular = false;
+      if(rows > 0 && cols > 0)
+        memAllocate();
     }
   }
   void copy(const CMatrix& x);

@@ -899,6 +899,35 @@ int testPivotedChol()
       cout << "pivotedChol low-rank discardedTrace ok (" << discarded << ")." << endl;
   }
 
+  // --- Exact zero PSD → rank 0 (GPC_CHECKS=2 must not BOUNDCHECK resize(0,*)). ---
+  {
+    CMatrix A(2, 2);
+    A.zeros();
+    A.setSymmetric(true);
+    CMatrix Acopy(A);
+    CMatrix R;
+    double discarded = 0.0;
+    const unsigned int rank = Acopy.pivotedChol(R, discarded, 1e-10);
+    if(rank != 0)
+    {
+      cout << "FAILURE: pivotedChol zero expected rank 0 got " << rank << endl;
+      fail++;
+    }
+    else if(R.getRows() != 0 || R.getCols() != 2)
+    {
+      cout << "FAILURE: pivotedChol zero R shape " << R.getRows() << "x"
+           << R.getCols() << endl;
+      fail++;
+    }
+    else if(std::fabs(discarded) > 1e-15)
+    {
+      cout << "FAILURE: pivotedChol zero discardedTrace=" << discarded << endl;
+      fail++;
+    }
+    else
+      cout << "pivotedChol zero rank-0 ok." << endl;
+  }
+
   // --- Rank-1 all-ones (classic singular PSD; jitChol would jitter). ---
   {
     CMatrix A(3, 3);

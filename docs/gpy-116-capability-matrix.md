@@ -6,7 +6,7 @@ Pin: **GPy 1.16.0**. Status legend: `ok` | `thin` | `missing` | `nongoal`.
 
 The gaps table in [python-facade.md](./python-facade.md) is a short view of `missing`/`thin` rows here.
 
-Last audit refresh: **2026-12-13** (GPyc **0.1.0** prep: ParameterTree deferred post-release; Wave 1–2 teaching notebooks filled).
+Last audit refresh: **2026-12-13** (CIP-005F Phase C: `gpc.core.ParameterTree` thin façade; `paramz` remains nongoal).
 
 ## Models / inference
 
@@ -48,7 +48,7 @@ Last audit refresh: **2026-12-13** (GPyc **0.1.0** prep: ParameterTree deferred 
 | Mean functions | `CMean` | `gpc.mappings` | ok | CIP-0042 |
 | Path get/set / constrain / priors / tie | CIP-0014/4D/50 | façades | ok | CIP-0014+ |
 | `paramz` attribute graph / regex index | — | — | nongoal | REQ-0024 |
-| `ParameterTree` / pytree API | CIP-005B Part 4 | CIP-005F (after 0.1.0) | nongoal | Post-0.1.0; 0.1.0 ships path get/set |
+| `ParameterTree` / pytree API | CIP-005F A–C | `gpc.core.ParameterTree` | thin | CIP-005F; optional JAX; not paramz |
 
 ## Packaging / teaching
 

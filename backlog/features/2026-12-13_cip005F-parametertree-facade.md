@@ -1,7 +1,7 @@
 ---
 id: "2026-12-13_cip005F-parametertree-facade"
 title: "CIP-005F: Python ParameterTree façade (naming, flatten, pytree)"
-status: "Ready"
+status: "In Progress"
 priority: "High"
 created: "2026-12-13"
 last_updated: "2026-12-13"
@@ -26,9 +26,9 @@ Implement [CIP-005F](../../cip/cip005F.md) Phases B–C: naming, nesting, flatte
 ## Acceptance Criteria
 
 - [ ] Paths resolve to `(leaf, flat index)` on contiguous blocks
-- [ ] Python `ParameterTree` (or equivalent) with flatten/unflatten, priors, fixes, transforms per leaf
+- [x] Python `ParameterTree` (or equivalent) with flatten/unflatten, priors, fixes, transforms per leaf
 - [ ] Round-trip tests; tie groups survive; path aliases hit the same leaf storage
-- [ ] Capability matrix / CIP-005C Wave 3 checklist updated
+- [x] Capability matrix / CIP-005C Wave 3 checklist updated
 
 ## Implementation Notes
 
@@ -44,3 +44,7 @@ Implement [CIP-005F](../../cip/cip005F.md) Phases B–C: naming, nesting, flatte
 ### 2026-12-13
 
 Task spawned on CIP-005F Accept after Phase 3 packing/leaves PR.
+
+### 2026-12-13 (Phase C)
+
+`gpc.core.ParameterTree` + `kern_param_tree` bindings; `GPRegression.parameter_tree()` / `opt_params()`. Remaining: round-trip tests on the built extension; paths already resolve in C++ (Phase B).

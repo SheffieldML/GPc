@@ -170,8 +170,10 @@ def test_adam_state_persists_across_optimize_calls():
     assert b.optimizer_steps == 5
     b.optimize(iters=5, adam_lr=0.05, seed=3)
     assert b.optimizer_steps == 10
-    # Equal up to summation order of the (shuffled) full batch.
-    assert b.elbo() == pytest.approx(a.elbo(), rel=1e-6)
+    # Equal up to shuffled full-batch summation / platform BLAS reduction.
+    # Wheel macOS/Windows failed at rel=1e-6 (~1e-4 ELBO drift); reset still
+    # has to move the ELBO by more than 1e-3 below.
+    assert b.elbo() == pytest.approx(a.elbo(), rel=1e-3)
     # Resetting restarts the moments, so the chunked run differs.
     c.optimize(iters=5, adam_lr=0.05, seed=3)
     c.reset_optimizer()

@@ -2,7 +2,7 @@
 
 Short porting map for the first subset: FTC Gaussian regression with a compound kernel. Native CLI/demos remain the primary tutorial share format ([CIP-0015](../../cip/cip0015.md) / [`docs/tutorials/regression_1d.md`](../../docs/tutorials/regression_1d.md)); this page is for GPy users calling the Python façade.
 
-**Living gap list** (0.1.0 modelling bar; ParameterTree post-release): [docs/python-facade.md — Gaps vs GPy](../../docs/python-facade.md#gaps-vs-gpy-010). Tutorial coverage matrix: [subset_checklist.md](./subset_checklist.md).
+**Living gap list** (0.1.0 modelling bar): [docs/python-facade.md — Gaps vs GPy](../../docs/python-facade.md#gaps-vs-gpy-010). Tutorial coverage matrix: [subset_checklist.md](./subset_checklist.md). Parameter snapshots: [`gpc.core.ParameterTree`](../../docs/param-paths.md#parametertree-cip-005f).
 
 ## Toy 1-D (`basic_gp` / `toy_rbf_1d`)
 
@@ -52,7 +52,7 @@ Install / build: see [`../README.md`](../README.md).
 |---|---|---|
 | Kernel construction | `GPy.kern.*` + `+` | `gpc.kern.*` + `+` → exact compound; string `kernel=` is signal-only (CIP-0027) |
 | Kernel matrix / plot | `k.K(X)`, `k.plot()` | `k.K(X[, X2])`; thin `k.plot` / `gpc.plot.plot_kern` (`gpc[plot]`) — not full GPy widgets |
-| Parameter access | `m["rbf.lengthscale"]` / paramz | `set_by_path` / `get_by_path` / `param_paths` (CIP-0014 units) |
+| Parameter access | `m["rbf.lengthscale"]` / paramz / `ParameterTree` | `set_by_path` / `get_by_path` / `param_paths`; `m.parameter_tree()` (CIP-005F) |
 | Fix / unfix | `param.fix()` / `unfix()` | `m.fix("rbf.variance")` / `m.unfix(...)` / `m.is_fixed(...)` (CIP-0014 C++; CIP-001D façade) |
 | Objective | log-likelihood (maximise) | `objective()` is **−log-likelihood** (minimise) |
 | Noise | `likelihood.variance` / `Gaussian_noise.variance` | Same paths (CIP-0027); sparse algebra may keep internal \(\beta\) |

@@ -27,7 +27,7 @@ Deferred from 001D close: richer CIP-001E optimiser/model display landed with [C
 
 ## Gaps vs GPy (`0.1.0`)
 
-`gpc` aims at **GPy recipes**, not API identity ([REQ-000E](../requirements/req000E_gpy-facing-python-facade.md)). Against GPy `v1.16.0`-shaped surfaces, **GPyc 0.1.0** covers the modelling bar below. Parameter access in this release is **path get/set** (CIP-0014 / ties / `m['…']` sugar). Post-`paramz` `ParameterTree` / pytree is an intentional **post-0.1.0** follow-on ([CIP-005F](../cip/cip005F.md)), not a 0.1.0 ship blocker.
+`gpc` aims at **GPy recipes**, not API identity ([REQ-000E](../requirements/req000E_gpy-facing-python-facade.md)). Against GPy `v1.16.0`-shaped surfaces, **GPyc 0.1.0** covers the modelling bar below. Parameter access is **path get/set** (CIP-0014 / ties / `m['…']` sugar) plus a thin post-`paramz` [`ParameterTree`](./param-paths.md#parametertree-cip-005f) snapshot ([CIP-005F](../cip/cip005F.md)).
 
 | Gap | GPy expectation | `gpc` in 0.1.0 | Track |
 |---|---|---|---|
@@ -39,7 +39,7 @@ Deferred from 001D close: richer CIP-001E optimiser/model display landed with [C
 | Multi-class latent ESS | Block softmax / robust-max slice | `elliptical_slice` → `(S,N,C)` | [CIP-005A](../cip/cip005A.md) ✅ |
 | Windows `pip install` | Wheel on Win | Hard-gated `windows-2022` wheels + delvewheel | [CIP-0055](../cip/cip0055.md) ✅ |
 | `paramz` attribute graph / regex index | `Parameterized` / `IndexOperations` | Non-goal (use paths) | [REQ-0024](../requirements/req0024_gpy-116-full-equivalence.md) |
-| `ParameterTree` / pytree | GPy post-paramz leaf API | Deferred after 0.1.0 | [CIP-005F](../cip/cip005F.md) (post-release) |
+| `ParameterTree` / pytree | GPy post-paramz leaf API | `gpc.core.ParameterTree` (thin; optional JAX) | [CIP-005F](../cip/cip005F.md) |
 
 Porting map: [`python/docs/gpy_side_by_side.md`](../python/docs/gpy_side_by_side.md). Tutorial ↔ façade checklist: [`python/docs/subset_checklist.md`](../python/docs/subset_checklist.md).
 

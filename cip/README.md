@@ -98,7 +98,7 @@ Code Improvement Proposals (CIPs) document design decisions, track implementatio
 - [CIP-005C](./cip005C.md): GPy 1.16 full equivalence programme via `gpc` (**Accepted** / In Progress). Implements [REQ-0024](../requirements/req0024_gpy-116-full-equivalence.md). Matrix: [docs/gpy-116-capability-matrix.md](../docs/gpy-116-capability-matrix.md). Children: [CIP-005D](./cip005D.md) sparse EP, [CIP-005E](./cip005E.md) IVM façade, [CIP-005F](./cip005F.md) ParameterTree (Accepted).
 - [CIP-005D](./cip005D.md): Sparse EP / EPDTC on `CGp` + `gpc` classification (**Accepted** / In Progress). Wave 1 of CIP-005C.
 - [CIP-005E](./cip005E.md): `gpc.IVM` façade over native `CIvm` (**Accepted** / In Progress). Wave 1 of CIP-005C.
-- [CIP-005F](./cip005F.md): Python `ParameterTree` façade aligned with GPy post-paramz (**Accepted** 2026-12-13 — CIP-005B Part 4 ready). Wave 3 of CIP-005C.
+- [CIP-005F](./cip005F.md): Python `ParameterTree` façade aligned with GPy post-paramz (**Accepted** 2026-12-13 — Phase A: richer C++ leaves first). Wave 3 of CIP-005C.
 - [CIP-0054](./cip0054.md): Recover library coverage — deliver [CIP-0039](./cip0039.md), expand gcov run set, tiered hub file gates, Closed-CIP wiring policy (**Closed** — #216/#218/#219). Implements [REQ-0002](../requirements/req0002_runnable-verification.md) / [REQ-0001](../requirements/req0001_contemporary-build.md). No whole-project lcov hard fail.
 
 ## Creating a Good CIP

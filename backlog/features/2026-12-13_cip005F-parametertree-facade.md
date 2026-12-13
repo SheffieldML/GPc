@@ -8,7 +8,7 @@ last_updated: "2026-12-13"
 category: "features"
 related_cips: ["005F", "005B", "005C", "0014", "0050"]
 owner: "Neil Lawrence"
-dependencies: ["2026-12-13_cip005B-phase3-param-blocks"]
+dependencies: ["2026-12-13_cip005B-phase3-param-blocks", "2026-12-13_cip005F-richer-leaves"]
 tags:
 - backlog
 - parametertree
@@ -21,7 +21,7 @@ tags:
 
 ## Description
 
-Implement [CIP-005F](../../cip/cip005F.md): naming, nesting, flatten order, and Python/JAX pytree registration on top of CIP-005B Part 4 contiguous `paramBlock` + `CParamLeaf` storage. Path get/set and ties remain authoritative.
+Implement [CIP-005F](../../cip/cip005F.md) Phases B–C: naming, nesting, flatten order, and Python/JAX pytree registration on top of Phase A richer `CParamLeaf` storage. Path get/set and ties remain authoritative.
 
 ## Acceptance Criteria
 

@@ -1,4 +1,4 @@
-/* CIP-0062 Phase 2: CControlVar with explicit Xc — gates G1–G4 (+ seed G7). */
+/* CIP-0062 Phase 2–3: CControlVar + placement — gates G1–G7. */
 #include <cmath>
 #include <iostream>
 #include <memory>
@@ -7,6 +7,7 @@
 #include <algorithm>
 
 #include "CControlVar.h"
+#include "CControlPlacement.h"
 #include "CEss.h"
 #include "CLatentLogLik.h"
 #include "CKern.h"
@@ -502,6 +503,186 @@ int main()
     }
     else
       cout << "PASS refuse D>1" << endl;
+  }
+
+  // --- G5: placement gradients + purity. ---
+  {
+    auto fdGradOk = [&](CControlPlacement& place, const char* label, double tol) {
+      place.setVerbosity(0);
+      CMatrix analytic(1, place.getOptNumParams());
+      place.computeObjectiveGradParams(analytic);
+      CMatrix numerical(1, place.getOptNumParams());
+      CMatrix p(1, place.getOptNumParams());
+      place.getOptParams(p);
+      const double h = ndlutil::GRADCHANGE;
+      for(unsigned int j = 0; j < place.getOptNumParams(); j++)
+      {
+        const double orig = p.getVal(j);
+        p.setVal(orig + h, j);
+        place.setOptParams(p);
+        const double fp = place.computeObjectiveVal();
+        p.setVal(orig - h, j);
+        place.setOptParams(p);
+        const double fm = place.computeObjectiveVal();
+        numerical.setVal(0.5 * (fp - fm) / h, j);
+        p.setVal(orig, j);
+      }
+      place.setOptParams(p);
+      const double maxDiff = analytic.maxAbsDiff(numerical);
+      if(maxDiff > tol)
+      {
+        cout << "FAIL G5 " << label << " grad maxAbsDiff=" << maxDiff
+             << " (tol " << tol << ")" << endl;
+        fail++;
+      }
+      else
+        cout << "PASS G5 " << label << " checkGradients (maxAbsDiff="
+             << maxDiff << ")" << endl;
+
+      // Purity: evaluate, perturb, restore, re-evaluate.
+      const double g0 = place.computeObjectiveVal();
+      CMatrix gA(1, place.getOptNumParams());
+      place.computeObjectiveGradParams(gA);
+      CMatrix pPert(p);
+      pPert.addVal(1e-3, 0);
+      place.setOptParams(pPert);
+      place.computeObjectiveVal();
+      place.setOptParams(p);
+      const double g1 = place.computeObjectiveVal();
+      CMatrix gB(1, place.getOptNumParams());
+      place.computeObjectiveGradParams(gB);
+      if(g0 != g1 || gA.maxAbsDiff(gB) != 0.0)
+      {
+        cout << "FAIL G5 " << label << " purity" << endl;
+        fail++;
+      }
+      else
+        cout << "PASS G5 " << label << " purity" << endl;
+    };
+
+    CMatrix X(8, 1);
+    for(unsigned int i = 0; i < 8; i++)
+      X.setVal(0.4 * i, i);
+    CMatrix Xc(2, 1);
+    Xc.setVal(0.5, 0);
+    Xc.setVal(2.0, 1);
+
+    {
+      CRbfKern kern(X);
+      kern.setVariance(1.0);
+      kern.setInverseWidth(1.2);
+      CControlPlacement place(kern, X, Xc);
+      fdGradOk(place, "RBF", 5e-5);
+    }
+    {
+      CRbfardKern kern(X);
+      kern.setVariance(1.0);
+      // ARD lengthscale via inverse-width style param if available.
+      CControlPlacement place(kern, X, Xc);
+      fdGradOk(place, "RBF-ARD", 5e-5);
+    }
+    {
+      CMatern32Kern kern(X);
+      kern.setVariance(1.0);
+      kern.setParam(0.8, 1); // lengthScale
+      CControlPlacement place(kern, X, Xc);
+      fdGradOk(place, "Matérn-3/2", 5e-5);
+    }
+    {
+      CCmpndKern kern(X);
+      CRbfKern* rbf = new CRbfKern(X);
+      rbf->setVariance(0.8);
+      rbf->setInverseWidth(1.0);
+      CWhiteKern* wh = new CWhiteKern(X);
+      wh->setVariance(1e-4);
+      kern.addKern(rbf);
+      kern.addKern(wh);
+      CControlPlacement place(kern, X, Xc);
+      fdGradOk(place, "RBF+White", 5e-5);
+    }
+
+    // Prior-stage placement should reduce residual fraction.
+    {
+      CRbfKern kern(X);
+      kern.setVariance(1.0);
+      kern.setInverseWidth(1.0);
+      // Empty Xc: 0×d via resize (constructor(0,d) BOUNDCHECKs under GPC_CHECKS=2).
+      CMatrix XcGrow(1, 1);
+      XcGrow.resize(0, 1);
+      CControlPlacementOptions opts;
+      opts.traceThreshold = 0.2;
+      opts.m0 = 1;
+      opts.optimIters = 25;
+      opts.maxControl = 4;
+      opts.adaptAccept = false;
+      placeControlInputs(kern, X, XcGrow, opts);
+      CControlPlacement place(kern, X, XcGrow);
+      if(!(place.residualTraceFraction() <= opts.traceThreshold + 1e-6)
+         && XcGrow.getRows() < opts.maxControl)
+      {
+        cout << "FAIL G5 placeControlInputs G/tr="
+             << place.residualTraceFraction() << " M=" << XcGrow.getRows() << endl;
+        fail++;
+      }
+      else
+        cout << "PASS G5 placeControlInputs G/tr="
+             << place.residualTraceFraction() << " M=" << XcGrow.getRows() << endl;
+    }
+  }
+
+  // --- G6: after adapt, Xc frozen; sample() does not change factors. ---
+  {
+    CMatrix X(8, 1), y(8, 1);
+    for(unsigned int i = 0; i < 8; i++)
+    {
+      X.setVal(0.35 * i, i);
+      y.setVal(0.2 * sin(0.5 * i), i);
+    }
+    CRbfKern kern(X);
+    kern.setVariance(1.0);
+    kern.setInverseWidth(1.0);
+    CGaussianNoise noise(&y);
+    noise.setVariance(0.2);
+    noise.setBiasVal(0.0, 0);
+    CNoiseLatentLogLik lik(noise, y);
+
+    CMatrix Xc(1, 1);
+    Xc.resize(0, 1);
+    CControlPlacementOptions opts;
+    opts.traceThreshold = 0.15;
+    opts.targetAccept = 0.05; // low so we may grow a little, but still finish
+    opts.m0 = 1;
+    opts.optimIters = 20;
+    opts.pilotSweeps = 15;
+    opts.maxControl = 3;
+    opts.adaptAccept = true;
+    adaptControlInputs(kern, X, Xc, lik, 0, 0, 17, opts);
+    CMatrix XcFrozen(Xc);
+
+    CControlVar cv(kern, X, Xc, lik, 0, 0, 19);
+    CMatrix f0(8, 1);
+    f0.zeros();
+    cv.initialiseFromLatent(f0);
+    const double g0 = cv.residualTraceFraction();
+    const unsigned int r0 = cv.residualRank();
+    const unsigned int m0 = cv.numControl();
+    CMatrix S1, ll1, S2, ll2;
+    cv.sample(20, 1, S1, ll1);
+    cv.sample(20, 1, S2, ll2);
+    if(Xc.maxAbsDiff(XcFrozen) != 0.0)
+    {
+      cout << "FAIL G6 Xc mutated during sample" << endl;
+      fail++;
+    }
+    else if(cv.residualTraceFraction() != g0 || cv.residualRank() != r0
+            || cv.numControl() != m0)
+    {
+      cout << "FAIL G6 factors changed across sample()" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS G6 frozen Xc/M/factors across sample() (M=" << m0
+           << " G/tr=" << g0 << ")" << endl;
   }
 
   if(fail == 0)

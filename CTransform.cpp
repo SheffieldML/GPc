@@ -1,6 +1,89 @@
 #include "CTransform.h"
+#include "ndlassert.h"
 #include <iomanip>
 #include <sstream>
+
+namespace {
+
+void addTransformAttach(CParamLeaf& leaf, const CTransform* trans, unsigned int local)
+{
+  if(trans == 0)
+    return;
+  for(size_t i = 0; i < leaf.transforms.size(); i++)
+  {
+    const CTransform* existing = leaf.transforms[i].transform;
+    if(existing != 0 && existing->getType() == trans->getType())
+    {
+      leaf.transforms[i].localIndices.push_back(local);
+      return;
+    }
+  }
+  CParamLeaf::TransformAttach attach;
+  attach.transform = trans;
+  attach.localIndices.push_back(local);
+  leaf.transforms.push_back(attach);
+}
+
+} // namespace
+
+bool CTransformable::paramLeavesCoverBlock() const
+{
+  if(paramLeaves.empty())
+    return false;
+  unsigned int covered = 0;
+  for(size_t i = 0; i < paramLeaves.size(); i++)
+    covered += paramLeaves[i].span();
+  return covered == getNumParams();
+}
+
+void CTransformable::syncParamLeavesFromIndexLists()
+{
+  const unsigned int n = getNumParams();
+  for(size_t li = 0; li < paramLeaves.size(); li++)
+  {
+    CParamLeaf& leaf = paramLeaves[li];
+    unsigned int span = 1;
+    if(!leaf.shape.empty())
+    {
+      span = 1;
+      for(size_t s = 0; s < leaf.shape.size(); s++)
+        span *= leaf.shape[s];
+    }
+    leaf.size = span;
+    leaf.transforms.clear();
+    leaf.priors.clear();
+    leaf.fixed.assign(leaf.size, 0);
+    SANITYCHECK(leaf.offset + leaf.size <= n);
+    for(unsigned int local = 0; local < leaf.size; local++)
+    {
+      const unsigned int global = leaf.offset + local;
+      if(isParamFixed(global))
+        leaf.fixed[local] = 1;
+      for(size_t ti = 0; ti < transArray.transIndex.size(); ti++)
+      {
+        if(transArray.transIndex[ti] == global)
+          addTransformAttach(leaf, transArray.transforms[ti], local);
+      }
+    }
+  }
+}
+
+void CTransformable::setParamFixed(unsigned int index, bool val)
+{
+  BOUNDCHECK(index < getNumParams());
+  if(paramFixed.size() != getNumParams())
+    paramFixed.assign(getNumParams(), 0);
+  paramFixed[index] = val ? 1 : 0;
+  if(paramLeavesCoverBlock())
+    syncParamLeavesFromIndexLists();
+}
+
+bool CTransformable::isParamFixed(unsigned int index) const
+{
+  if(index >= paramFixed.size())
+    return false;
+  return paramFixed[index] != 0;
+}
 
 const double CTransform::eps = 1e-16;
 CTransform* CTransform::defaultPositive()

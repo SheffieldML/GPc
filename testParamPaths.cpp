@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include "CKern.h"
+#include "CDist.h"
 #include "CSde.h"
 #include "CModelDescription.h"
 #include "ndlexceptions.h"
@@ -244,17 +245,20 @@ int main()
     for(size_t li = 0; li < leaves.size(); li++)
     {
       const CParamLeaf& leaf = leaves[li];
-      unsigned int len = 1;
-      if(!leaf.shape.empty())
+      unsigned int len = leaf.size;
+      if(len == 0)
       {
-        len = 1;
-        for(size_t s = 0; s < leaf.shape.size(); s++)
-          len *= leaf.shape[s];
+        if(!leaf.shape.empty())
+        {
+          len = 1;
+          for(size_t s = 0; s < leaf.shape.size(); s++)
+            len *= leaf.shape[s];
+        }
+        else if(li + 1 < leaves.size())
+          len = leaves[li + 1].offset - leaf.offset;
+        else
+          len = n - leaf.offset;
       }
-      else if(li + 1 < leaves.size())
-        len = leaves[li + 1].offset - leaf.offset;
-      else
-        len = n - leaf.offset;
       if(leaf.offset + len > n)
         return false;
       for(unsigned int k = 0; k < len; k++)
@@ -292,6 +296,91 @@ int main()
     expect(cmpnd.paramBlockActive() && leafCoverageOk(cmpnd), "Cmpnd leaf coverage after addKern");
     cmpnd.setParam(0.55, 0);
     expectNear(cmpnd.getParamBlock().getVal(0), 0.55, tol, "Cmpnd setParam syncs block");
+  }
+
+  // --- CIP-005F Phase A: richer leaves match transArray / fix / priors ---
+  {
+    CRbfKern rbf(1);
+    expect(rbf.getParamLeaves().size() == 2, "RBF two scalar leaves");
+    expect(rbf.getParamLeaves()[0].size == 1 && rbf.getParamLeaves()[1].size == 1,
+           "RBF leaf sizes are 1");
+    expect(rbf.getParamLeaves()[0].transforms.size() == 1
+           && rbf.getParamLeaves()[0].transforms[0].transform != 0
+           && rbf.getParamLeaves()[0].transforms[0].transform->getType() == "exp",
+           "RBF inverseWidth leaf has exp transform");
+    expect(rbf.getParamLeaves()[1].transforms.size() == 1
+           && rbf.getParamLeaves()[1].transforms[0].transform->getType() == "exp",
+           "RBF variance leaf has exp transform");
+    expect(rbf.getParamLeaves()[0].fixed.size() == 1 && rbf.getParamLeaves()[0].fixed[0] == 0,
+           "RBF inverseWidth unfixed");
+    expect(rbf.getParamLeaves()[0].priors.empty(), "RBF no priors at init");
+
+    rbf.setParamFixed(1, true);
+    expect(rbf.getParamLeaves()[1].fixed[0] == 1, "RBF variance leaf fixed after setParamFixed");
+    rbf.setParamFixed(1, false);
+    expect(rbf.getParamLeaves()[1].fixed[0] == 0, "RBF variance leaf unfixed");
+
+    rbf.constrainNone("variance");
+    expect(rbf.getParamLeaves()[1].transforms.empty(),
+           "constrainNone clears variance leaf transform");
+    rbf.constrainPositive("variance");
+    expect(rbf.getParamLeaves()[1].transforms.size() == 1
+           && rbf.getParamLeaves()[1].transforms[0].transform->getType() == "exp",
+           "constrainPositive restores variance leaf transform");
+
+    CGammaDist gammaPrior;
+    rbf.addPrior(&gammaPrior, 1);
+    expect(rbf.getParamLeaves()[1].priors.size() == 1
+           && rbf.getParamLeaves()[1].priors[0].prior == &gammaPrior
+           && rbf.getParamLeaves()[1].priors[0].localIndices.size() == 1
+           && rbf.getParamLeaves()[1].priors[0].localIndices[0] == 0,
+           "RBF variance leaf records prior");
+    expect(rbf.getNumPriors() == 1 && rbf.getPrior(0) == &gammaPrior,
+           "transArray/indexed priors still own SCG/HMC attachments");
+  }
+
+  {
+    CMlpardKern mlpard(3);
+    expect(mlpard.getParamLeaves().size() == 4, "MLPARD still 4 leaves");
+    const CParamLeaf& scales = mlpard.getParamLeaves()[3];
+    expect(scales.size == 3 && scales.shape.size() == 1 && scales.shape[0] == 3,
+           "MLPARD inputScale is one leaf of size d");
+    expect(scales.transforms.size() == 1
+           && scales.transforms[0].transform != 0
+           && scales.transforms[0].transform->getType() == "sigmoid"
+           && scales.transforms[0].localIndices.size() == 3,
+           "MLPARD inputScale one sigmoid across local indices");
+    expect(scales.fixed.size() == 3 && scales.fixed[0] == 0 && scales.fixed[2] == 0,
+           "MLPARD inputScale fix mask length d");
+    expect(mlpard.getNumTransforms() == 6, "MLPARD transArray still per-index");
+
+    CGammaDist scalePrior;
+    mlpard.addPrior(&scalePrior, 3);
+    mlpard.addPrior(&scalePrior, 5);
+    expect(mlpard.getParamLeaves()[3].priors.size() == 1
+           && mlpard.getParamLeaves()[3].priors[0].localIndices.size() == 2
+           && mlpard.getParamLeaves()[3].priors[0].localIndices[0] == 0
+           && mlpard.getParamLeaves()[3].priors[0].localIndices[1] == 2,
+           "MLPARD inputScale merges same-type priors on local indices");
+  }
+
+  {
+    CCmpndKern cmpnd(1);
+    CRbfKern rbf(1);
+    CWhiteKern white(1);
+    cmpnd.addKern(&rbf);
+    cmpnd.addKern(&white);
+    unsigned int covered = 0;
+    for(size_t i = 0; i < cmpnd.getParamLeaves().size(); i++)
+      covered += cmpnd.getParamLeaves()[i].size;
+    expect(covered == cmpnd.getNumParams()
+           && cmpnd.getParamLeaves().size() == cmpnd.getNumParams(),
+           "compound leaves still partition the flat block");
+    CGammaDist whitePrior;
+    cmpnd.addPriorAt(&whitePrior, 2);
+    expect(cmpnd.getParamLeaves().back().priors.size() == 1
+           && cmpnd.getParamLeaves().back().priors[0].prior == &whitePrior,
+           "compound leaf records child prior at flat index");
   }
 
   if(failures)

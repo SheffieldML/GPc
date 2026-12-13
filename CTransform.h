@@ -18,15 +18,44 @@ using namespace std;
 
 const double limVal=36;
 
-// CIP-005B Part 4 / CIP-005F: leaf descriptor matching GPy ParameterTree.Leaf fields.
-// Contiguous storage lives in a CMatrix block; tree naming/flatten is CIP-005F.
+class CDist;
+class CTransform;
+
+// CIP-005B Part 4 / CIP-005F Phase A: leaf descriptor matching GPy ParameterTree.Leaf.
+// Values are a view into the owning paramBlock (offset + size), not a copy.
+// Nested Node / flatten is CIP-005F Phase B.
 struct CParamLeaf
 {
+  struct TransformAttach
+  {
+    const CTransform* transform;
+    vector<unsigned int> localIndices;
+  };
+  struct PriorAttach
+  {
+    CDist* prior;
+    vector<unsigned int> localIndices;
+  };
+
   string name;
-  vector<unsigned int> shape; // empty or {1} = scalar; e.g. {M, D}
+  vector<unsigned int> shape; // empty or {1} = scalar; e.g. {d}
   unsigned int offset = 0;    // flat index into the owning param block
-  // Transform / fixed / prior attachments are resolved via existing CIP-0014 /
-  // CIP-0050 / CIP-004D machinery until kernels migrate onto the block.
+  unsigned int size = 1;      // span in the block; product of shape, else 1
+  vector<TransformAttach> transforms;
+  vector<char> fixed;         // length size; char, not vector<bool>
+  vector<PriorAttach> priors;
+
+  unsigned int span() const
+  {
+    if(size > 0)
+      return size;
+    if(shape.empty())
+      return 1;
+    unsigned int s = 1;
+    for(size_t i = 0; i < shape.size(); i++)
+      s *= shape[i];
+    return s;
+  }
 };
 
 // This is a base class for non-linear variable transformation.
@@ -465,6 +494,8 @@ class CTransformable
   {
     BOUNDCHECK(index<getNumParams());
     transArray.addTransform(trans, index);
+    if(paramLeavesCoverBlock())
+      syncParamLeavesFromIndexLists();
   }
 
   // Remove transform entries for paramNo. If destroy is true, delete the
@@ -485,6 +516,8 @@ class CTransformable
       else
         ++i;
     }
+    if(paramLeavesCoverBlock())
+      syncParamLeavesFromIndexLists();
   }
 
   // Replace (or clear, if trans is null) the transform for a parameter index.
@@ -501,6 +534,8 @@ class CTransformable
       delete transArray.transforms[i];
     transArray.transIndex.clear();
     transArray.transforms.clear();
+    if(paramLeavesCoverBlock())
+      syncParamLeavesFromIndexLists();
   }
 
   // Drop transform pointer lists without deleting (compound rebuild).
@@ -517,8 +552,15 @@ class CTransformable
   const CMatrix& getParamBlock() const { return paramBlock; }
   CMatrix& getParamBlock() { return paramBlock; }
   const vector<CParamLeaf>& getParamLeaves() const { return paramLeaves; }
+  vector<CParamLeaf>& getParamLeaves() { return paramLeaves; }
   void clearParamLeaves() { paramLeaves.clear(); }
   void addParamLeaf(const CParamLeaf& leaf) { paramLeaves.push_back(leaf); }
+  bool paramLeavesCoverBlock() const;
+  // Fill size / transforms / fixed from transArray and the fix mask.
+  // CKern overrides this to attach priors from CRegularisable.
+  virtual void syncParamLeavesFromIndexLists();
+  void setParamFixed(unsigned int index, bool val);
+  bool isParamFixed(unsigned int index) const;
   // Allocate 1×nParams block from virtual getParam (not getParams: that prefers
   // the block once sized and would self-copy before fields are loaded).
   void syncParamBlockFromParams()
@@ -544,6 +586,7 @@ class CTransformable
   CParamTransforms transArray;
   CMatrix paramBlock;
   vector<CParamLeaf> paramLeaves;
+  vector<char> paramFixed;
 
 };
 

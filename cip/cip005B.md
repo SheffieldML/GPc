@@ -255,7 +255,7 @@ Each phase is a separate PR, keeps all suites green under `CHECKS=full` and `REL
 - [x] Phase 1: `CMatrix` primitives and `CGp` sparse glue (E1 Linux reconfirm via `elemcount` workflow)
 - [x] Phase 2: `CElementwiseKern` / `isBulkNative()`; MLP (+ ARD) bulk `getGradParams` (priority-kernel tail remains)
 - [x] Phase 3: contiguous parameter blocks, array transforms, variational leaves (vech pack; SVGP/DeepGP packing rewrite; RBF/MLP/Bias/Cmpnd leaves; deep-GP cases in `cases-ci.txt`). Remaining before Close: universal non-virtual `getParam`/`setParam`.
-- [ ] Phase 4: `CSvgp`/`CDeepGp` per-datum loops (this PR); kernel scratch still on the kernel (`m_workKRect`)
+- [x] Phase 4: `CSvgp`/`CDeepGp` per-datum loops; `CStationaryWork` owned by the model (TLS fallback)
 - [x] Phase 5: warn-only `elemcount` CI; REQ-0016 / target-architecture / tenet amendments (hard E1 gate deferred until Phase 4 close)
 
 ### Progress
@@ -270,7 +270,11 @@ Accepted after GPyc `0.1.0` release. Open questions locked. Phase backlog spawne
 
 #### 2026-12-13 (Phase 4)
 
-`columnDotPairs`, `gatherRowsFrom`/`gatherColsFrom`, `scaleColsFrom`/`scaleRowsFrom`, `copyStridedFromCol0`, `clampLatentDiag`, row-segment copy/axpy. `fillMarginals`/`fillMarginalsFromX` use column dots; `upperCholOfS` uses `transposeLowerToUpper`; `marginalsGradAt` is ger+column-scale+gemv; Gaussian `expectedLogLikBatch` is closed-form; `CDeepGp::objectiveGradBatch` gather/reparam/axpy. `CHECKS=full` `testSvgp`/`testDeepGp` green. Remaining in this phase: move kernel `m_workKRect` to model-owned workspaces.
+`columnDotPairs`, `gatherRowsFrom`/`gatherColsFrom`, `scaleColsFrom`/`scaleRowsFrom`, `copyStridedFromCol0`, `clampLatentDiag`, row-segment copy/axpy. `fillMarginals`/`fillMarginalsFromX` use column dots; `upperCholOfS` uses `transposeLowerToUpper`; `marginalsGradAt` is ger+column-scale+gemv; Gaussian `expectedLogLikBatch` is closed-form; `CDeepGp::objectiveGradBatch` gather/reparam/axpy. `CHECKS=full` `testSvgp`/`testDeepGp` green.
+
+#### 2026-12-13 (Phase 4 workspace)
+
+`CStationaryWork` holds r²/K scratch. `CStationaryKern` stores only an epoch and an optional bind pointer; default is `thread_local`. `CGp`/`CSvgp`/`CGplvm` bind model-owned work. GEMM distance fill uses `rowNormsSquared`/`addOuterSum` (no `X.getVal` nest).
 
 ## References
 

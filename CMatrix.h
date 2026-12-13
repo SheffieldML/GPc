@@ -496,6 +496,13 @@ public:
   void copyRowSegmentFrom(const CMatrix& src, unsigned int destOffset);
   // dest 1×* row: dest[destOffset ..) += alpha * src.
   void axpyRowSegment(const CMatrix& src, unsigned int destOffset, double alpha);
+  // Row squared norms into an nrows×1 vector (BLAS ddot per row).
+  void rowNormsSquared(CMatrix& out) const;
+  // this(i,j) += a(i) + b(j); a is nrows×1, b is ncols×1.
+  void addOuterSum(const CMatrix& a, const CMatrix& b);
+  void clampNonneg();
+  void zeroDiag();
+  void setDiagFromCol(const CMatrix& d);
   // Scale the matrix by a constant alpha.
   void scale(double alpha)
   {

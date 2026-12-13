@@ -262,6 +262,47 @@ void CMatrix::axpyRowSegment(const CMatrix& src, unsigned int destOffset, double
   daxpy_(src.ncols, alpha, src.vals, 1, vals + destOffset, 1);
 }
 
+void CMatrix::rowNormsSquared(CMatrix& out) const
+{
+  out.resize(nrows, 1);
+  for(unsigned int i = 0; i < nrows; i++)
+    out.vals[i] = ddot_(ncols, vals + i, nrows, vals + i, nrows);
+}
+
+void CMatrix::addOuterSum(const CMatrix& a, const CMatrix& b)
+{
+  DIMENSIONMATCH(a.nrows == nrows && a.ncols == 1);
+  DIMENSIONMATCH(b.nrows == ncols && b.ncols == 1);
+  for(unsigned int j = 0; j < ncols; j++)
+  {
+    const double bj = b.vals[j];
+    for(unsigned int i = 0; i < nrows; i++)
+      vals[i + j * nrows] += a.vals[i] + bj;
+  }
+}
+
+void CMatrix::clampNonneg()
+{
+  for(unsigned int i = 0; i < nrows * ncols; i++)
+    if(vals[i] < 0.0)
+      vals[i] = 0.0;
+}
+
+void CMatrix::zeroDiag()
+{
+  MATRIXPROPERTIES(isSquare());
+  for(unsigned int i = 0; i < nrows; i++)
+    vals[i + i * nrows] = 0.0;
+}
+
+void CMatrix::setDiagFromCol(const CMatrix& d)
+{
+  MATRIXPROPERTIES(isSquare());
+  DIMENSIONMATCH(d.nrows == nrows && d.ncols == 1);
+  for(unsigned int i = 0; i < nrows; i++)
+    vals[i + i * nrows] = d.vals[i];
+}
+
 void CMatrix::copy(const CMatrix& x)
 {
   // Level 1 Blas operation y <- x

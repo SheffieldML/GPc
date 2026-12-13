@@ -4,6 +4,7 @@ CGplvm::CGplvm()
   : CDataModel(), CProbabilisticOptimisable()
 { 
   pkern=NULL;
+  dynKern=NULL;
   pnoise=NULL;
   _init();
 }
@@ -12,6 +13,10 @@ void CGplvm::_init()
   setBaseType("dataModel");
   setType("gplvm");
   setName("Gaussian process latent variable model");
+  if(pkern)
+    pkern->bindStationaryWork(&kernWork);
+  if(dynKern)
+    dynKern->bindStationaryWork(&dynKernWork);
 }
 
 CGplvm::CGplvm(CKern* kernel, CScaleNoise* nois, 

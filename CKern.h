@@ -31,6 +31,25 @@ using namespace std;
 
 const string KERNVERSION="0.1";
 
+// CIP-005B Part 5: stationary distance/K scratch owned outside the kernel.
+struct CStationaryWork {
+  CMatrix r2Sym;
+  CMatrix kSym;
+  CMatrix r2Rect;
+  CMatrix kRect;
+  const void* owner;
+  unsigned int symEpoch;
+  unsigned int rectEpoch;
+  const CMatrix* symX;
+  const CMatrix* rectX;
+  const CMatrix* rectX2;
+  bool symValid;
+  bool rectValid;
+  CStationaryWork()
+    : owner(0), symEpoch(0), rectEpoch(0),
+      symX(0), rectX(0), rectX2(0), symValid(false), rectValid(false) {}
+};
+
 // CIP-004B: LTI SDE / state-space matrices for a kernel (native param order).
 struct CSdeState {
   CMatrix F;
@@ -285,6 +304,8 @@ class CKern : public CMatInterface, public CStreamInterface, public CTransformab
   // Called to indicate the value of X has changed and kernel should do any
   // precomputation it needs to do per value of X.
   virtual void updateX(const CMatrix& X) {}
+  // CIP-005B Part 5: attach model-owned stationary scratch (no-op unless stationary/cmpnd).
+  virtual void bindStationaryWork(CStationaryWork*) {}
 
   // Psi statistics under diagonal Gaussian q(X)=N(mu, diag(S)) ([CIP-0017]).
   // mu, S: N x Q; Z: M x Q. Defaults throw NotImplementedError.
@@ -608,20 +629,16 @@ class CArdKern : public CKern {
 class CStationaryKern : public CKern {
  public:
   CStationaryKern()
-    : CKern(), m_wsEpoch(0), m_symEpoch(0), m_rectEpoch(0),
-      m_symX(0), m_rectX(0), m_rectX2(0), m_symValid(false), m_rectValid(false)
+    : CKern(), m_boundWs(0), m_wsEpoch(0)
   { setStationary(true); }
   CStationaryKern(const CMatrix& X)
-    : CKern(X), m_wsEpoch(0), m_symEpoch(0), m_rectEpoch(0),
-      m_symX(0), m_rectX(0), m_rectX2(0), m_symValid(false), m_rectValid(false)
+    : CKern(X), m_boundWs(0), m_wsEpoch(0)
   { setStationary(true); }
   CStationaryKern(unsigned int inDim)
-    : CKern(inDim), m_wsEpoch(0), m_symEpoch(0), m_rectEpoch(0),
-      m_symX(0), m_rectX(0), m_rectX2(0), m_symValid(false), m_rectValid(false)
+    : CKern(inDim), m_boundWs(0), m_wsEpoch(0)
   { setStationary(true); }
   CStationaryKern(const CKern& kern)
-    : CKern(kern), m_wsEpoch(0), m_symEpoch(0), m_rectEpoch(0),
-      m_symX(0), m_rectX(0), m_rectX2(0), m_symValid(false), m_rectValid(false)
+    : CKern(kern), m_boundWs(0), m_wsEpoch(0)
   { setStationary(true); }
   virtual ~CStationaryKern() {}
   bool isBulkNative() const override { return true; }
@@ -660,19 +677,19 @@ class CStationaryKern : public CKern {
   // not reuse an Xu-sized workspace).
   void updateX(const CMatrix& X);
   void invalidateWorkspace();
+  void bindStationaryWork(CStationaryWork* w) override { m_boundWs = w; }
 
  protected:
   bool hasSymWorkspace(const CMatrix& X) const;
   bool hasRectWorkspace(const CMatrix& X, const CMatrix& X2) const;
-  double symR2(unsigned int i, unsigned int j) const { return m_workR2Sym.getVal(i, j); }
-  double symK(unsigned int i, unsigned int j) const { return m_workKSym.getVal(i, j); }
-  double rectR2(unsigned int i, unsigned int j) const { return m_workR2Rect.getVal(i, j); }
-  double rectK(unsigned int i, unsigned int j) const { return m_workKRect.getVal(i, j); }
-  // CIP-002D QW5: contiguous workspace views for fused gradient passes.
-  const double* symR2Vals() const { return m_workR2Sym.getVals(); }
-  const double* symKVals() const { return m_workKSym.getVals(); }
-  const double* rectR2Vals() const { return m_workR2Rect.getVals(); }
-  const double* rectKVals() const { return m_workKRect.getVals(); }
+  double symR2(unsigned int i, unsigned int j) const { return work().r2Sym.getVal(i, j); }
+  double symK(unsigned int i, unsigned int j) const { return work().kSym.getVal(i, j); }
+  double rectR2(unsigned int i, unsigned int j) const { return work().r2Rect.getVal(i, j); }
+  double rectK(unsigned int i, unsigned int j) const { return work().kRect.getVal(i, j); }
+  const double* symR2Vals() const { return work().r2Sym.getVals(); }
+  const double* symKVals() const { return work().kSym.getVals(); }
+  const double* rectR2Vals() const { return work().r2Rect.getVals(); }
+  const double* rectKVals() const { return work().kRect.getVals(); }
 
   // CoE 2026-11-22: map unscaled r² buffer → K (column-major, n entries).
   // Default: K_of_r(scaleFactor()*sqrt(r2)); RBF overrides (no sqrt, fused exp).
@@ -681,20 +698,10 @@ class CStationaryKern : public CKern {
  private:
   void fillSymWorkspace(const CMatrix& X) const;
   void fillRectWorkspace(const CMatrix& X, const CMatrix& X2) const;
+  CStationaryWork& work() const;
 
-  // Per-evaluation workspace: unscaled r^2 and K for (X,X) and (X,X2).
-  mutable CMatrix m_workR2Sym;
-  mutable CMatrix m_workKSym;
-  mutable CMatrix m_workR2Rect;
-  mutable CMatrix m_workKRect;
+  CStationaryWork* m_boundWs;
   unsigned int m_wsEpoch;
-  mutable unsigned int m_symEpoch;
-  mutable unsigned int m_rectEpoch;
-  mutable const CMatrix* m_symX;
-  mutable const CMatrix* m_rectX;
-  mutable const CMatrix* m_rectX2;
-  mutable bool m_symValid;
-  mutable bool m_rectValid;
 };
 
 // Component kernel (such as cmpnd or tensor)
@@ -775,6 +782,11 @@ class CComponentKern : public CKern
   {
     for(size_t i=0; i<components.size(); i++)
       components[i]->updateX(X);
+  }
+  void bindStationaryWork(CStationaryWork* w) override
+  {
+    for(size_t i=0; i<components.size(); i++)
+      components[i]->bindStationaryWork(w);
   }
   virtual void addPrior(CDist* prior, unsigned int index) 
   {

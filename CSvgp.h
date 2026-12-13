@@ -299,6 +299,8 @@ class CSvgp : public CStochasticOptimisable, public CStreamInterface {
                                 vector<CMatrix>& gS) const;
 
   CKern* pkern;
+  CStationaryWork kernWork;
+  void bindKernWork() { if(pkern) pkern->bindStationaryWork(&kernWork); }
   bool ownKern;
   const CMatrix* pX;
   const CMatrix* py;

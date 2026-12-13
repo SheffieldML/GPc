@@ -1987,153 +1987,117 @@ void CRbfKern::mapR2ToK(double* Kvals, const double* r2vals, unsigned int n) con
     Kvals[t] = var * exp(halfInv * r2);
   }
 }
+CStationaryWork& CStationaryKern::work() const
+{
+  if(m_boundWs)
+    return *m_boundWs;
+  static thread_local CStationaryWork tls;
+  return tls;
+}
 void CStationaryKern::invalidateWorkspace()
 {
   ++m_wsEpoch;
-  m_symValid = false;
-  m_rectValid = false;
-  m_symX = 0;
-  m_rectX = 0;
-  m_rectX2 = 0;
+  CStationaryWork& w = work();
+  if(w.owner == this)
+  {
+    w.symValid = false;
+    w.rectValid = false;
+    w.symX = 0;
+    w.rectX = 0;
+    w.rectX2 = 0;
+  }
   setUpdateXused(false);
 }
 bool CStationaryKern::hasSymWorkspace(const CMatrix& X) const
 {
   const unsigned int n = X.getRows();
-  return m_symValid && m_symEpoch == m_wsEpoch && m_symX == &X
-    && m_workR2Sym.getRows() == n && m_workR2Sym.getCols() == n
-    && m_workKSym.getRows() == n && m_workKSym.getCols() == n;
+  const CStationaryWork& w = work();
+  return w.owner == this && w.symValid && w.symEpoch == m_wsEpoch && w.symX == &X
+    && w.r2Sym.getRows() == n && w.r2Sym.getCols() == n
+    && w.kSym.getRows() == n && w.kSym.getCols() == n;
 }
 bool CStationaryKern::hasRectWorkspace(const CMatrix& X, const CMatrix& X2) const
 {
   const unsigned int n = X.getRows();
   const unsigned int m = X2.getRows();
-  return m_rectValid && m_rectEpoch == m_wsEpoch && m_rectX == &X && m_rectX2 == &X2
-    && m_workR2Rect.getRows() == n && m_workR2Rect.getCols() == m
-    && m_workKRect.getRows() == n && m_workKRect.getCols() == m;
+  const CStationaryWork& w = work();
+  return w.owner == this && w.rectValid && w.rectEpoch == m_wsEpoch
+    && w.rectX == &X && w.rectX2 == &X2
+    && w.r2Rect.getRows() == n && w.r2Rect.getCols() == m
+    && w.kRect.getRows() == n && w.kRect.getCols() == m;
 }
 void CStationaryKern::fillSymWorkspace(const CMatrix& X) const
 {
   const unsigned int n = X.getRows();
-  m_workR2Sym.resize(n, n);
-  m_workKSym.resize(n, n);
+  CStationaryWork& w = work();
+  w.r2Sym.resize(n, n);
+  w.kSym.resize(n, n);
   const double s = scaleFactor();
   const unsigned int q = X.getCols();
 
   if(useGemmDistance(q, getInputDim(), isDefaultActiveDims(), n, n))
   {
-    // CIP-0025 Track 1 / CIP-002D QW5 — GEMM distance path.
-    // R^2_ij = ||xi||^2 + ||xj||^2 - 2 xi·xj
-    // Step 1: m_workR2Sym = -2 * X * X^T  (column-major dgemm, beta=0)
-    m_workR2Sym.gemm(X, X, -2.0, 0.0, "n", "t");
-    // Step 2: Row squared norms
-    std::vector<double> rowNorm2(n, 0.0);
-    for(unsigned int i = 0; i < n; i++)
-    {
-      double nrm = 0.0;
-      for(unsigned int c = 0; c < q; c++)
-      {
-        const double v = X.getVal(i, c);
-        nrm += v * v;
-      }
-      rowNorm2[i] = nrm;
-    }
-    // Step 3: Add row norms, clamp r2 >= 0, set diagonal exactly 0 (column-major).
-    double* r2p = m_workR2Sym.getVals();
-    for(unsigned int j = 0; j < n; j++)
-    {
-      for(unsigned int i = 0; i < n; i++)
-      {
-        if(i == j)
-        {
-          r2p[i + j * n] = 0.0;
-          continue;
-        }
-        double r2 = r2p[i + j * n] + rowNorm2[i] + rowNorm2[j];
-        if(r2 < 0.0) r2 = 0.0;
-        r2p[i + j * n] = r2;
-      }
-    }
-    // Step 4: bulk K_of_r (RBF: fused exp, no sqrt).
-    mapR2ToK(m_workKSym.getVals(), r2p, n * n);
-    for(unsigned int i = 0; i < n; i++)
-      m_workKSym.setVal(diagComputeElement(X, i), i, i);
+    w.r2Sym.gemm(X, X, -2.0, 0.0, "n", "t");
+    CMatrix rn;
+    X.rowNormsSquared(rn);
+    w.r2Sym.addOuterSum(rn, rn);
+    w.r2Sym.clampNonneg();
+    w.r2Sym.zeroDiag();
+    mapR2ToK(w.kSym.getVals(), w.r2Sym.getVals(), n * n);
+    CMatrix d(n, 1);
+    diagCompute(d, X);
+    w.kSym.setDiagFromCol(d);
   }
   else
   {
-    // Scalar path: small q (< kGemmDistMinQ) or non-default activeDims.
-    // OpenMP over disjoint-write symmetric rows: thread i writes
-    // row i (cols 0..i-1) and col i (rows 0..i-1) — no overlap between threads.
 #ifdef GPC_OPENMP
 #pragma omp parallel for schedule(static)
 #endif
     for(unsigned int i = 0; i < n; i++)
     {
-      m_workR2Sym.setVal(0.0, i, i);
-      m_workKSym.setVal(diagComputeElement(X, i), i, i);
+      w.r2Sym.setVal(0.0, i, i);
+      w.kSym.setVal(diagComputeElement(X, i), i, i);
       for(unsigned int j = 0; j < i; j++)
       {
         const double r2 = dist2Active(X, i, X, j);
         const double k = K_of_r(s * sqrt(r2));
-        m_workR2Sym.setVal(r2, i, j);
-        m_workR2Sym.setVal(r2, j, i);
-        m_workKSym.setVal(k, i, j);
-        m_workKSym.setVal(k, j, i);
+        w.r2Sym.setVal(r2, i, j);
+        w.r2Sym.setVal(r2, j, i);
+        w.kSym.setVal(k, i, j);
+        w.kSym.setVal(k, j, i);
       }
     }
   }
   (void)s;
-  m_symX = &X;
-  m_symEpoch = m_wsEpoch;
-  m_symValid = true;
+  w.owner = this;
+  w.symX = &X;
+  w.symEpoch = m_wsEpoch;
+  w.symValid = true;
 }
 void CStationaryKern::fillRectWorkspace(const CMatrix& X, const CMatrix& X2) const
 {
   const unsigned int n = X.getRows();
   const unsigned int m = X2.getRows();
-  m_workR2Rect.resize(n, m);
-  m_workKRect.resize(n, m);
+  CStationaryWork& w = work();
+  w.r2Rect.resize(n, m);
+  w.kRect.resize(n, m);
   const double s = scaleFactor();
   const unsigned int q = X.getCols();
 
   if(X2.getCols() == getInputDim()
      && useGemmDistance(q, getInputDim(), isDefaultActiveDims(), n, m))
   {
-    // CIP-0025 Track 1 / CIP-002D QW5 — GEMM distance path for rectangular blocks.
-    // R^2_ij = ||xi||^2 + ||x2j||^2 - 2 xi·x2j
-    m_workR2Rect.gemm(X, X2, -2.0, 0.0, "n", "t");
-    // Row squared norms for X and X2
-    std::vector<double> rowNorm2X(n, 0.0);
-    for(unsigned int i = 0; i < n; i++)
-    {
-      double nrm = 0.0;
-      for(unsigned int c = 0; c < q; c++) { const double v = X.getVal(i, c); nrm += v * v; }
-      rowNorm2X[i] = nrm;
-    }
-    std::vector<double> rowNorm2X2(m, 0.0);
-    for(unsigned int j = 0; j < m; j++)
-    {
-      double nrm = 0.0;
-      for(unsigned int c = 0; c < q; c++) { const double v = X2.getVal(j, c); nrm += v * v; }
-      rowNorm2X2[j] = nrm;
-    }
-    // Add norms, clamp r2 >= 0 (column-major), then bulk K_of_r.
-    double* r2p = m_workR2Rect.getVals();
-    for(unsigned int j = 0; j < m; j++)
-    {
-      const double n2j = rowNorm2X2[j];
-      for(unsigned int i = 0; i < n; i++)
-      {
-        double r2 = r2p[i + j * n] + rowNorm2X[i] + n2j;
-        if(r2 < 0.0) r2 = 0.0;
-        r2p[i + j * n] = r2;
-      }
-    }
-    mapR2ToK(m_workKRect.getVals(), r2p, n * m);
+    w.r2Rect.gemm(X, X2, -2.0, 0.0, "n", "t");
+    CMatrix rnX;
+    CMatrix rnX2;
+    X.rowNormsSquared(rnX);
+    X2.rowNormsSquared(rnX2);
+    w.r2Rect.addOuterSum(rnX, rnX2);
+    w.r2Rect.clampNonneg();
+    mapR2ToK(w.kRect.getVals(), w.r2Rect.getVals(), n * m);
   }
   else
   {
-    // Scalar path: small q or non-default activeDims. Each row i is independent.
 #ifdef GPC_OPENMP
 #pragma omp parallel for schedule(static)
 #endif
@@ -2143,25 +2107,29 @@ void CStationaryKern::fillRectWorkspace(const CMatrix& X, const CMatrix& X2) con
       {
         const double r2 = dist2Active(X, i, X2, j);
         const double k = K_of_r(s * sqrt(r2));
-        m_workR2Rect.setVal(r2, i, j);
-        m_workKRect.setVal(k, i, j);
+        w.r2Rect.setVal(r2, i, j);
+        w.kRect.setVal(k, i, j);
       }
     }
   }
   (void)s;
-  m_rectX = &X;
-  m_rectX2 = &X2;
-  m_rectEpoch = m_wsEpoch;
-  m_rectValid = true;
+  w.owner = this;
+  w.rectX = &X;
+  w.rectX2 = &X2;
+  w.rectEpoch = m_wsEpoch;
+  w.rectValid = true;
 }
 void CStationaryKern::updateX(const CMatrix& X)
 {
-  // Cache only for the default full-width path; activeDims ICM layouts skip it.
   if(!isDefaultActiveDims() || X.getCols() != getInputDim())
   {
     setUpdateXused(false);
-    m_symValid = false;
-    m_symX = 0;
+    CStationaryWork& w = work();
+    if(w.owner == this)
+    {
+      w.symValid = false;
+      w.symX = 0;
+    }
     return;
   }
   fillSymWorkspace(X);
@@ -2179,7 +2147,7 @@ void CStationaryKern::compute(CMatrix& K, const CMatrix& X) const
   DIMENSIONMATCH(K.rowsMatch(X));
   MATRIXPROPERTIES(K.isSquare());
   fillSymWorkspace(X);
-  K.deepCopy(m_workKSym);
+  K.deepCopy(work().kSym);
   K.setSymmetric(true);
 }
 void CStationaryKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
@@ -2187,7 +2155,7 @@ void CStationaryKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) c
   DIMENSIONMATCH(K.rowsMatch(X));
   DIMENSIONMATCH(K.getCols() == X2.getRows());
   fillRectWorkspace(X, X2);
-  K.deepCopy(m_workKRect);
+  K.deepCopy(work().kRect);
 }
 
 // the RBF kernel.

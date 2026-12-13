@@ -266,6 +266,31 @@ void testNegative()
   }
 }
 
+void testSparseLinalgDefaultOmit()
+{
+  // CIP-0056: omitted sparse_linalg on sparse models means StableFactor.
+  const char* kSparseOmit = R"({
+    "schema_version": "0.1",
+    "type": "models.sparse_gp_regression",
+    "input_dim": 1,
+    "output_dim": 1,
+    "approximation": "dtcvar",
+    "inducing_inputs": [[0.0], [1.0]],
+    "kernel": {"type": "kern.rbf", "variance": 1.0, "lengthscale": 1.0},
+    "likelihood": {"type": "likelihoods.gaussian", "variance": 0.1},
+    "data": {"X": [[-1.0], [0.0], [1.0], [2.0]], "Y": [[0.1], [0.2], [0.0], [-0.1]]}
+  })";
+  auto omit = CInterchange::fromJson(CJson::parse(kSparseOmit));
+  expect(omit->gp().getSparseLinalgMode() == CGp::SparseLinalgStableFactor,
+         "CIP-0056: omitted sparse_linalg defaults to StableFactor");
+
+  CJson withLq = CJson::parse(kSparseOmit);
+  withLq.set("sparse_linalg", CJson::makeString("lq"));
+  auto lq = CInterchange::fromJson(withLq);
+  expect(lq->gp().getSparseLinalgMode() == CGp::SparseLinalgLQ,
+         "explicit sparse_linalg=lq remains opt-in");
+}
+
 void testModelStreamRoundTrip()
 {
   // A bias variance of exactly 0.5 is written as the hex float 0x1p-1, which the
@@ -604,6 +629,7 @@ int main(int argc, char** argv)
     testAnalytic();
     testWhiteIsAdditive();
     testNegative();
+    testSparseLinalgDefaultOmit();
     testModelStreamRoundTrip();
     if(!haveGoldens)
       cout << "SKIP: golden checks (no examples under " << dir << "; set GPSCUDERIA_EXAMPLES)" << endl;

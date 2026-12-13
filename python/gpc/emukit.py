@@ -14,7 +14,7 @@ import numpy as np
 
 from . import models as models_mod
 
-__all__ = ["GPcModelWrapper"]
+__all__ = ["GPcModelWrapper", "GPcBayesianOptimization"]
 
 
 def _as_2d(a: np.ndarray, name: str) -> np.ndarray:
@@ -26,7 +26,21 @@ def _as_2d(a: np.ndarray, name: str) -> np.ndarray:
     return np.ascontiguousarray(out)
 
 
-class GPcModelWrapper:
+def _emukit_model_bases() -> Tuple[type, ...]:
+    """Inherit Emukit interfaces when the optional dependency is present.
+
+    That makes ``isinstance(wrapper, IDifferentiable)`` true so Emukit EI uses
+    ``evaluate_with_gradients`` the same way it does for ``GPyModelWrapper``.
+    """
+    try:
+        from emukit.core.interfaces import IDifferentiable, IModel, IModelWithNoise
+
+        return (IModel, IDifferentiable, IModelWithNoise)
+    except ImportError:
+        return ()
+
+
+class GPcModelWrapper(*_emukit_model_bases()):
     """Thin Emukit-style ``IModel`` adapter over a ``gpc`` regression model.
 
     GPc façades do not expose GPy's ``set_XY``. On ``set_data`` this wrapper
@@ -226,3 +240,79 @@ class GPcModelWrapper:
             dmu[:, j] = ((mu_p - mu_m) / (2.0 * eps)).ravel()
             dvar[:, j] = ((var_p - var_m) / (2.0 * eps)).ravel()
         return dmu, dvar
+
+
+class GPcBayesianOptimization:
+    """GPc-backed mirror of Emukit's ``GPBayesianOptimization`` example.
+
+    Emukit's integration test
+    ``integration_tests/.../test_single_objective_bayesian_optimization.py``
+    drives ``emukit.examples.gp_bayesian_optimization.GPBayesianOptimization``
+    (GPy ``Matern52`` + ``GPyModelWrapper``). This class is the same recipe with
+    ``gpc.kern.Matern52`` + :class:`GPcModelWrapper`.
+    """
+
+    def __init__(
+        self,
+        variables_list: list,
+        X: np.ndarray,
+        Y: np.ndarray,
+        *,
+        acquisition: str = "ei",
+        optimize_iters: int = 50,
+        batch_size: int = 1,
+    ) -> None:
+        # Lazy Emukit imports keep ``gpc.emukit`` importable without Emukit.
+        from emukit.bayesian_optimization.acquisitions import (
+            ExpectedImprovement,
+            NegativeLowerConfidenceBound,
+            ProbabilityOfImprovement,
+        )
+        from emukit.bayesian_optimization.loops import BayesianOptimizationLoop
+        from emukit.core.parameter_space import ParameterSpace
+
+        from . import kern as kern_mod
+
+        self.variables_list = variables_list
+        self.space = ParameterSpace(variables_list)
+        X2 = _as_2d(X, "X")
+        Y2 = _as_2d(Y, "Y")
+        input_dim = X2.shape[1]
+        kernel = kern_mod.Matern52(input_dim)
+        self.model = GPcModelWrapper.from_regression(
+            X2, Y2, kernel=kernel, optimize_iters=optimize_iters
+        )
+        self.model.optimize()
+
+        key = acquisition.lower()
+        if key == "ei":
+            self.acquisition = ExpectedImprovement(self.model)
+        elif key == "pi":
+            self.acquisition = ProbabilityOfImprovement(self.model)
+        elif key in ("nlcb", "lcb"):
+            self.acquisition = NegativeLowerConfidenceBound(self.model)
+        else:
+            raise ValueError(f"Unknown acquisition {acquisition!r}; use ei|pi|nlcb")
+
+        self._loop = BayesianOptimizationLoop(
+            space=self.space,
+            model=self.model,
+            acquisition=self.acquisition,
+            batch_size=int(batch_size),
+        )
+
+    @property
+    def loop_state(self) -> Any:
+        return self._loop.loop_state
+
+    def suggest_new_locations(self) -> np.ndarray:
+        return self._loop.candidate_point_calculator.compute_next_points(
+            self._loop.loop_state
+        )
+
+    def run_optimization(self, user_function: Any, num_iterations: int) -> None:
+        from emukit.core.loop import FixedIterationsStoppingCondition
+
+        self._loop.run_loop(
+            user_function, FixedIterationsStoppingCondition(int(num_iterations))
+        )

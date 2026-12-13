@@ -25,11 +25,11 @@ One wrapped model is **not free-threaded**. Do not share a live model across thr
 
 Deferred from 001D close: richer CIP-001E optimiser/model display landed with [CIP-001E](../cip/cip001E.md). Living checklist: [`python/docs/subset_checklist.md`](../python/docs/subset_checklist.md).
 
-## Gaps vs GPy (`0.1.0a14`)
+## Gaps vs GPy (`0.1.0`)
 
-`gpc` aims at **GPy recipes**, not API identity ([REQ-000E](../requirements/req000E_gpy-facing-python-facade.md)). Against GPy `v1.16.0`-shaped surfaces the façade is broad (regression, sparse DTCVAR, dense and sparse EP/Laplace classification, IVM, likelihood zoo, GPLVM/MRD/DeepGP/SVI BGPLVM, warped/TP, state-space, HMC/ESS/joint HMC, Windows wheels). Closed Wave 1–2 / packaging rows below; the open product gap is ParameterTree.
+`gpc` aims at **GPy recipes**, not API identity ([REQ-000E](../requirements/req000E_gpy-facing-python-facade.md)). Against GPy `v1.16.0`-shaped surfaces, **GPyc 0.1.0** covers the modelling bar below. Parameter access in this release is **path get/set** (CIP-0014 / ties / `m['…']` sugar). Post-`paramz` `ParameterTree` / pytree is an intentional **post-0.1.0** follow-on ([CIP-005F](../cip/cip005F.md)), not a 0.1.0 ship blocker.
 
-| Gap | GPy expectation | `gpc` today | Track |
+| Gap | GPy expectation | `gpc` in 0.1.0 | Track |
 |---|---|---|---|
 | Sparse EP / EPDTC | Sparse Bernoulli EP classifiers | `SparseGPClassification` + `GPClassification(approx="epdtc")` | [CIP-005D](../cip/cip005D.md) ✅ |
 | IVM classifier | Active-set large-\(N\) path in GPc native | `gpc.models.IVM` via `CIvm` | [CIP-005E](../cip/cip005E.md) ✅ |
@@ -38,9 +38,10 @@ Deferred from 001D close: richer CIP-001E optimiser/model display landed with [C
 | EP/Laplace knobs | `eta` / `delta` / iteration controls on the model | `GPClassification.ep_eta/delta`, `laplace_tol/jitter/max_iters` | CIP-005C Wave 2 ✅ |
 | Multi-class latent ESS | Block softmax / robust-max slice | `elliptical_slice` → `(S,N,C)` | [CIP-005A](../cip/cip005A.md) ✅ |
 | Windows `pip install` | Wheel on Win | Hard-gated `windows-2022` wheels + delvewheel | [CIP-0055](../cip/cip0055.md) ✅ |
-| `paramz` / ParameterTree | Attribute/`__setattr__` / regex indexing | Path get/set + optional `m['…']` sugar | [CIP-005F](../cip/cip005F.md) Proposed (gated) |
+| `paramz` attribute graph / regex index | `Parameterized` / `IndexOperations` | Non-goal (use paths) | [REQ-0024](../requirements/req0024_gpy-116-full-equivalence.md) |
+| `ParameterTree` / pytree | GPy post-paramz leaf API | Deferred after 0.1.0 | [CIP-005F](../cip/cip005F.md) (post-release) |
 
-Porting map: [`python/docs/gpy_side_by_side.md`](../python/docs/gpy_side_by_side.md). Tutorial ↔ façade checklist (refreshed 2026-12-13): [`python/docs/subset_checklist.md`](../python/docs/subset_checklist.md).
+Porting map: [`python/docs/gpy_side_by_side.md`](../python/docs/gpy_side_by_side.md). Tutorial ↔ façade checklist: [`python/docs/subset_checklist.md`](../python/docs/subset_checklist.md).
 
 ## Models and naming
 
@@ -89,7 +90,7 @@ Interactive discoverability is a **separate** requirement from the porting narra
 |---|---|
 | Install (wheel / editable / Colab TestPyPI) | [`python/README.md`](../python/README.md) |
 | GPy porting map | [`python/docs/gpy_side_by_side.md`](../python/docs/gpy_side_by_side.md) |
-| Gaps vs GPy (living) | [Gaps vs GPy (`0.1.0a14`)](#gaps-vs-gpy-010a14) · [`python/docs/subset_checklist.md`](../python/docs/subset_checklist.md) |
+| Gaps vs GPy (living) | [Gaps vs GPy (`0.1.0`)](#gaps-vs-gpy-010) · [`python/docs/subset_checklist.md`](../python/docs/subset_checklist.md) |
 | Subset checklist | [`python/docs/subset_checklist.md`](../python/docs/subset_checklist.md) |
 | Classification tutorial | [tutorials/cgp_ep_classification.md](./tutorials/cgp_ep_classification.md) |
 | Architecture (likelihood / sites) | [target-architecture.md](./target-architecture.md) |

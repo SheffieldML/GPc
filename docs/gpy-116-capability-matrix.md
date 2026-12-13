@@ -6,7 +6,7 @@ Pin: **GPy 1.16.0**. Status legend: `ok` | `thin` | `missing` | `nongoal`.
 
 The gaps table in [python-facade.md](./python-facade.md) is a short view of `missing`/`thin` rows here.
 
-Last audit refresh: **2026-12-13** (tutorial checklist + Wave 1–2 teaching notebooks; ParameterTree still `missing`).
+Last audit refresh: **2026-12-13** (GPyc **0.1.0** prep: ParameterTree deferred post-release; Wave 1–2 teaching notebooks filled).
 
 ## Models / inference
 
@@ -48,7 +48,7 @@ Last audit refresh: **2026-12-13** (tutorial checklist + Wave 1–2 teaching not
 | Mean functions | `CMean` | `gpc.mappings` | ok | CIP-0042 |
 | Path get/set / constrain / priors / tie | CIP-0014/4D/50 | façades | ok | CIP-0014+ |
 | `paramz` attribute graph / regex index | — | — | nongoal | REQ-0024 |
-| `ParameterTree` / pytree API | CIP-005B Part 4 | CIP-005F | missing | CIP-005F |
+| `ParameterTree` / pytree API | CIP-005B Part 4 | CIP-005F (after 0.1.0) | nongoal | Post-0.1.0; 0.1.0 ships path get/set |
 
 ## Packaging / teaching
 
@@ -56,7 +56,7 @@ Last audit refresh: **2026-12-13** (tutorial checklist + Wave 1–2 teaching not
 |---|---|---|
 | Linux/macOS wheels | ok | CIP-002C |
 | Windows wheels | ok (CIP-0055 Closed; hard-gated) | CIP-0055 |
-| Tutorial ↔ façade checklist | ok (Wave 1–2 / 005A / 0055 Done; ParameterTree + thin notebooks remain) | `python/docs/subset_checklist.md` |
+| Tutorial ↔ façade checklist | ok | `python/docs/subset_checklist.md` |
 | Release idioms / matrix CI | ok | CIP-0060 |
 | Emukit / BO downstream | nongoal until CIP-0061 | REQ-0026 |
 

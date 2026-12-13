@@ -3,7 +3,7 @@ author: "Neil Lawrence"
 created: "2026-12-12"
 id: "005C"
 last_updated: "2026-12-13"
-status: "Accepted"
+status: "In Progress"
 compressed: false
 related_requirements: ["0024", "000E", "0008", "0019"]
 related_cips: ["001D", "0033", "0036", "0050", "0055", "005A", "005B", "005D", "005E", "005F"]
@@ -33,7 +33,7 @@ title: "GPy 1.16 full equivalence programme via gpc"
 
 ## Summary
 
-GPyc `0.1.0a14` already covers most of GPy `v1.16.0` modelling. This programme closes the remaining product gaps and elevates the façade bar from “documented subset” ([REQ-000E](../requirements/req000E_gpy-facing-python-facade.md)) to **full capability + GPy-shaped APIs**, with parameters aligned to GPy’s scheduled paramz removal.
+GPyc **`0.1.0`** covers GPy `v1.16.0` modelling with path-based parameters. This programme elevates the façade bar from “documented subset” ([REQ-000E](../requirements/req000E_gpy-facing-python-facade.md)) to **full capability + GPy-shaped APIs**; post-`paramz` `ParameterTree` ([CIP-005F](./cip005F.md)) remains the open Wave 3 item after the 0.1.0 cut.
 
 **Waves**
 
@@ -99,9 +99,14 @@ Living matrix: [docs/gpy-116-capability-matrix.md](../docs/gpy-116-capability-ma
 - [x] CIP-0055 Closed (hard-gated Windows wheels + publish path; 2026-12-12)
 - [x] CIP-005A Closed (multi-class ESS; 2026-12-12)
 - [x] Backlog breakdown for remaining close-out (2026-12-13)
-- [ ] Matrix fully green (CIP-005F after `0.1.0` / CIP-005B Part 4) → REQ-0024 Validated; Close this CIP
+- [x] GPyc **0.1.0** doc/version prep (ParameterTree matrix row → `nongoal` / post-release; 2026-12-13)
+- [ ] CIP-005F after CIP-005B Part 4 → REQ-0024 ParameterTree criterion; Close this CIP
 
 ## Progress Updates
+
+### 2026-12-13 (0.1.0 release prep)
+
+Version bumped to `0.1.0`. Capability matrix: ParameterTree is **nongoal for 0.1.0** (path APIs ship; CIP-005F after release). Root / `python/README` / façade gaps retitled. Publishing still needs TestPyPI smoke → GitHub Release → PyPI (maintainer).
 
 ### 2026-12-13 (backlog breakdown)
 

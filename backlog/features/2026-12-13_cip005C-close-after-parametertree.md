@@ -22,16 +22,17 @@ tags:
 
 ## Description
 
-[CIP-005C](../../cip/cip005C.md) Waves 1–2 and packaging (0055 / 0060 / 005A) are Closed. The only intentional **missing** matrix cell for [REQ-0024](../../requirements/req0024_gpy-116-full-equivalence.md) is `ParameterTree` / pytree ([CIP-005F](../../cip/cip005F.md)), gated on GPyc `0.1.0` and [CIP-005B](../../cip/cip005B.md) Part 4.
+[CIP-005C](../../cip/cip005C.md) Waves 1–2 and packaging (0055 / 0060 / 005A) are Closed. For GPyc **0.1.0**, `ParameterTree` is documented as a **post-release** `nongoal` (path APIs ship). Closing this CIP still waits on [CIP-005F](../../cip/cip005F.md) after [CIP-005B](../../cip/cip005B.md) Part 4 (or an explicit Validated decision that leaves ParameterTree deferred forever).
 
 This task is the umbrella **close checklist**. It does **not** implement ParameterTree (that waits until CIP-005F is Accepted and gets its own backlog). It tracks the gate and the validation steps that Close 005C.
 
 ## Acceptance Criteria
 
-- [ ] GPyc `0.1.0` released (or explicit maintainer waiver recorded on this task)
+- [ ] GPyc `0.1.0` published to PyPI (version bump + docs already prepared 2026-12-13)
+- [x] Capability matrix: `ParameterTree` → `nongoal` for 0.1.0 (path APIs); REQ-0024 path criterion checked
 - [ ] CIP-005B Part 4 landed (contiguous leaves) — or 005F Accept records an alternate storage path
 - [ ] CIP-005F Accepted → implementation backlog spawned → Closed
-- [ ] Capability matrix: `ParameterTree` row → `ok` (or reclassified `nongoal` with REQ-0024 amendment)
+- [ ] Capability matrix: `ParameterTree` row → `ok` when 005F lands
 - [ ] REQ-0024 acceptance criterion “Parameter API identity…” checked; status → Validated
 - [ ] CIP-005C status → Closed (`compressed: false`); progress note points at 005F + matrix
 - [ ] Teaching checklist / façade gaps no longer list ParameterTree as the sole product blocker unless still gated
@@ -52,3 +53,7 @@ This task is the umbrella **close checklist**. It does **not** implement Paramet
 ### 2026-12-13
 
 Task created as CIP-005C backlog breakdown — sole remaining REQ-0024 Validated gate.
+
+### 2026-12-13 (0.1.0 prep)
+
+ParameterTree reclassified `nongoal` for the 0.1.0 cut; path APIs documented as the shipped parameter bar. PyPI publish still pending.

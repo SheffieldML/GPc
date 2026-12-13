@@ -1003,7 +1003,7 @@ class SVGP(CSvgp):
     For the **collapsed** DTCVAR model use :class:`SparseGPRegression`.
 
     .. deprecated:: 0.1.0
-       If you constructed ``SVGP`` before GPyc 0.1.0a15 and relied on the
+       If you constructed ``SVGP`` before GPyc 0.1.0 and relied on the
        collapsed DTCVAR behaviour, switch to ``SparseGPRegression(X, Y, Z, ...)``
        which is an exact drop-in for that path.
     """

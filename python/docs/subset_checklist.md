@@ -1,6 +1,6 @@
 # CIP-0015 tutorial checklist → `gpc` (CIP-001D Phase D)
 
-Native demos/CLI remain the primary share format ([CIP-0015](../../cip/cip0015.md)). This table maps the same GPy checklist items to the Python façade where it exists. Gap policy and non-goals: [docs/python-facade.md](../../docs/python-facade.md#gaps-vs-gpy-010a14). Living capability bar: [docs/gpy-116-capability-matrix.md](../../docs/gpy-116-capability-matrix.md) ([CIP-005C](../../cip/cip005C.md) / [REQ-0024](../../requirements/req0024_gpy-116-full-equivalence.md)).
+Native demos/CLI remain the primary share format ([CIP-0015](../../cip/cip0015.md)). This table maps the same GPy checklist items to the Python façade where it exists. Gap policy and non-goals: [docs/python-facade.md](../../docs/python-facade.md#gaps-vs-gpy-010). Living capability bar: [docs/gpy-116-capability-matrix.md](../../docs/gpy-116-capability-matrix.md) ([CIP-005C](../../cip/cip005C.md) / [REQ-0024](../../requirements/req0024_gpy-116-full-equivalence.md)).
 
 Last refresh: **2026-12-13** (post Waves 1–2 / CIP-005A / CIP-0055 Closed).
 
@@ -48,7 +48,7 @@ These are **open gaps or teaching holes**, not missing class names.
 | EP `eta`/`delta` and Laplace knobs | Done on `GPClassification` | CIP-005C Wave 2 |
 | Windows binary wheels | Done — hard-gated `windows-2022` + delvewheel | [CIP-0055](../../cip/cip0055.md) Closed |
 | Sparse `likelihood.variance` teaching | Docs follow-on | [`2026-11-21_cip0027-python-sparse-likelihood-variance`](../../backlog/features/2026-11-21_cip0027-python-sparse-likelihood-variance.md) |
-| `ParameterTree` / post-paramz API | Proposed (gated on CIP-005B Part 4 / `0.1.0`) | [CIP-005F](../../cip/cip005F.md) |
+| `ParameterTree` / post-paramz API | Deferred after GPyc 0.1.0 (path APIs ship now) | [CIP-005F](../../cip/cip005F.md) |
 | Full GPy/`paramz` object graph, regex indexing | Non-goal (use paths / ParameterTree) | [REQ-0024](../../requirements/req0024_gpy-116-full-equivalence.md) |
 
 **Share-format reminder:** Jupyter is an optional ease-of-use surface. GPy notebooks remain the **spec/checklist**; CIP-0015 native CLI + gnuplot remain the primary verified share format ([docs/tutorials/README.md](../../docs/tutorials/README.md)).

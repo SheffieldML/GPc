@@ -967,6 +967,10 @@ CJson CInterchange::toJson() const
   // Inducing inputs move during optimisation unless fixed.
   if(pgp->isSparseApproximation())
   {
+    // Always write the resolved mode (CIP-0056: omit on read → StableFactor).
+    const char* linalg = pgp->getSparseLinalgMode() == CGp::SparseLinalgLQ ? "lq"
+        : pgp->getSparseLinalgMode() == CGp::SparseLinalgStableFactor ? "stable" : "legacy";
+    out.set("sparse_linalg", CJson::makeString(linalg));
     CMatrix Z(pgp->getNumActive(), X.getCols());
     for(unsigned int i = 0; i < Z.getRows(); ++i)
       for(unsigned int j = 0; j < Z.getCols(); ++j)

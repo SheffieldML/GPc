@@ -283,6 +283,8 @@ void testSparseLinalgDefaultOmit()
   auto omit = CInterchange::fromJson(CJson::parse(kSparseOmit));
   expect(omit->gp().getSparseLinalgMode() == CGp::SparseLinalgStableFactor,
          "CIP-0056: omitted sparse_linalg defaults to StableFactor");
+  expect(omit->toJson().at("sparse_linalg").asString() == "stable",
+         "CIP-0056: toJson writes resolved sparse_linalg=stable");
 
   CJson withLq = CJson::parse(kSparseOmit);
   withLq.set("sparse_linalg", CJson::makeString("lq"));

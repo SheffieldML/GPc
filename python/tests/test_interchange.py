@@ -55,7 +55,7 @@ def test_ard_round_trip_is_exact():
 
 
 def test_omitted_sparse_linalg_defaults_to_stable():
-    """CIP-0056: wire omit → StableFactor; export writes sparse_linalg=stable."""
+    """CIP-0056: wire omit → StableFactor; to_json writes the resolved mode."""
     doc = {
         "schema_version": "0.1", "type": "models.sparse_gp_regression",
         "input_dim": 1, "output_dim": 1, "approximation": "dtcvar",
@@ -66,8 +66,10 @@ def test_omitted_sparse_linalg_defaults_to_stable():
                  "Y": [[0.1], [0.2], [0.0], [-0.1]]},
     }
     assert "sparse_linalg" not in doc
-    back = I.to_wire(I.from_wire(doc))
-    assert back["sparse_linalg"] == "stable"
+    omit = I.from_wire(doc)
+    explicit = I.from_wire({**doc, "sparse_linalg": "stable"})
+    assert -omit.objective() == pytest.approx(-explicit.objective(), rel=1e-12)
+    assert I.to_wire(omit)["sparse_linalg"] == "stable"
 
 
 @pytest.mark.parametrize("mutate", [

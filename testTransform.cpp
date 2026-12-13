@@ -131,6 +131,30 @@ int testTransform(string transType)
         cout << "Jacobian check passed: a: " << a[i] << endl;
     }
   }
+  // CIP-005B Phase 3: array atox / xtoa / gradfact over a contiguous range.
+  {
+    CMatrix ain(1, 4), xout(1, 4), aout(1, 4), gout(1, 4);
+    ain.setVal(-1.0, 0); ain.setVal(0.0, 1); ain.setVal(0.5, 2); ain.setVal(2.0, 3);
+    trans->atox(xout, ain);
+    trans->xtoa(aout, xout);
+    trans->gradfact(gout, xout);
+    for(unsigned int i = 0; i < 4; i++)
+    {
+      const double x = trans->atox(ain.getVal(i));
+      const double a = trans->xtoa(x);
+      const double g = trans->gradfact(x);
+      if(fabs(xout.getVal(i) - x) > roundTol * (1.0 + fabs(x)) ||
+         fabs(aout.getVal(i) - a) > roundTol * (1.0 + fabs(a)) ||
+         fabs(gout.getVal(i) - g) > roundTol * (1.0 + fabs(g)))
+      {
+        cout << "FAIL: array transform vs scalar at i=" << i << endl;
+        fail++;
+      }
+    }
+    if(fail == 0)
+      cout << "array atox/xtoa/gradfact matches scalars" << endl;
+  }
+
   ptransforms->addTransform(trans, 1);
   ptransforms->addTransform(trans, 2);
   return fail;

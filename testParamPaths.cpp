@@ -202,6 +202,38 @@ int main()
     expect(text.find("Parameters:") != string::npos, "RBF display has Parameters header");
   }
 
+  // --- CIP-005B Phase 2–3: bulk-native flags + white contiguous param block ---
+  {
+    CRbfKern rbf(1);
+    CMlpKern mlp(1);
+    CMlpardKern mlpard(2);
+    CWhiteKern white(1);
+    expect(rbf.isBulkNative(), "RBF isBulkNative");
+    expect(mlp.isBulkNative(), "MLP isBulkNative");
+    expect(mlpard.isBulkNative(), "MLPARD isBulkNative");
+    expect(!white.isBulkNative(), "White is not bulk-native");
+
+    expect(white.paramBlockActive(), "White param block active after setInitParam");
+    expect(white.getParamLeaves().size() == 1, "White has one variance leaf");
+    expect(white.getParamLeaves()[0].name == "variance", "White leaf name");
+    expect(white.getParamLeaves()[0].offset == 0, "White leaf offset");
+
+    CMatrix p(1, 1);
+    white.getParams(p);
+    expectNear(p.getVal(0), white.getParam(0), tol, "White getParams uses param block");
+
+    p.setVal(0.42, 0);
+    white.setParams(p);
+    expectNear(white.getParam(0), 0.42, tol, "White setParams updates variance");
+    expectNear(white.getParamBlock().getVal(0), 0.42, tol, "White setParams syncs block");
+
+    white.setParam(0.7, 0);
+    expectNear(white.getParamBlock().getVal(0), 0.7, tol, "White setParam updates block");
+
+    white.clearParamLeaves();
+    expect(white.getParamLeaves().empty(), "White clearParamLeaves");
+  }
+
   if(failures)
   {
     cout << failures << " failure(s)." << endl;

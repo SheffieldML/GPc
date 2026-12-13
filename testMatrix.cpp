@@ -28,6 +28,7 @@ int testSyev();
 int testAxpy();
 int testScale();
 int testOwnership();
+int testCip005BPrimitives();
 
 int main()
 {
@@ -65,6 +66,8 @@ int main()
       fail += testDot();
       fail += testNorm();
       fail += testDist2();
+      // CIP-005B Phase 1 triangle / column primitives (no matio).
+      fail += testCip005BPrimitives();
       cout << endl << "Total number of failures: " << fail << endl;
       return fail > 0 ? 1 : 0;
     }
@@ -103,6 +106,126 @@ int main()
     cerr << "Unhandled exception: " << err.what() << endl;
     return 1;
   }
+}
+
+// CIP-005B Phase 1: triangle / column primitives without MATLAB fixtures.
+int testCip005BPrimitives()
+{
+  int fail = 0;
+  const unsigned int n = 3;
+  // Upper triangle of a simple SPD-ish matrix (column-major layout via setVal).
+  CMatrix U(n, n);
+  U.zeros();
+  U.setVal(4.0, 0, 0); U.setVal(1.0, 0, 1); U.setVal(2.0, 0, 2);
+  U.setVal(5.0, 1, 1); U.setVal(3.0, 1, 2);
+  U.setVal(6.0, 2, 2);
+
+  CMatrix L;
+  L.copyUpperToLower(U);
+  if(fabs(L.getVal(1, 0) - 1.0) > MAXDIFF || fabs(L.getVal(2, 0) - 2.0) > MAXDIFF ||
+     fabs(L.getVal(2, 1) - 3.0) > MAXDIFF || fabs(L.getVal(0, 0) - 4.0) > MAXDIFF)
+  {
+    cout << "FAILURE: copyUpperToLower." << endl;
+    fail++;
+  }
+  else
+    cout << "copyUpperToLower matches." << endl;
+
+  CMatrix A(n, n);
+  A.zeros();
+  for(unsigned int i = 0; i < n; i++)
+    for(unsigned int j = 0; j <= i; j++)
+      A.setVal(10.0 * i + j, i, j);
+  CMatrix L2;
+  L2.copyLowerTriangle(A);
+  bool lowerOk = true;
+  for(unsigned int i = 0; i < n; i++)
+    for(unsigned int j = 0; j < n; j++)
+    {
+      const double want = (i >= j) ? A.getVal(i, j) : 0.0;
+      if(fabs(L2.getVal(i, j) - want) > MAXDIFF)
+        lowerOk = false;
+    }
+  if(!lowerOk)
+  {
+    cout << "FAILURE: copyLowerTriangle." << endl;
+    fail++;
+  }
+  else
+    cout << "copyLowerTriangle matches." << endl;
+
+  CMatrix U2;
+  U2.transposeLowerToUpper(L2);
+  bool upperOk = true;
+  for(unsigned int i = 0; i < n; i++)
+    for(unsigned int j = 0; j < n; j++)
+    {
+      const double want = (j >= i) ? L2.getVal(j, i) : 0.0;
+      if(fabs(U2.getVal(i, j) - want) > MAXDIFF)
+        upperOk = false;
+    }
+  if(!upperOk)
+  {
+    cout << "FAILURE: transposeLowerToUpper." << endl;
+    fail++;
+  }
+  else
+    cout << "transposeLowerToUpper matches." << endl;
+
+  CMatrix S;
+  S.symmetriseFromLower(L2);
+  if(fabs(S.getVal(0, 1) - S.getVal(1, 0)) > MAXDIFF ||
+     fabs(S.getVal(1, 2) - S.getVal(2, 1)) > MAXDIFF ||
+     fabs(S.getVal(2, 2) - L2.getVal(2, 2)) > MAXDIFF)
+  {
+    cout << "FAILURE: symmetriseFromLower." << endl;
+    fail++;
+  }
+  else
+    cout << "symmetriseFromLower matches." << endl;
+
+  CMatrix Phi;
+  Phi.phiTrilHalfDiagFrom(S);
+  if(fabs(Phi.getVal(0, 0) - 0.5 * S.getVal(0, 0)) > MAXDIFF ||
+     fabs(Phi.getVal(2, 1) - S.getVal(2, 1)) > MAXDIFF ||
+     fabs(Phi.getVal(0, 2)) > MAXDIFF)
+  {
+    cout << "FAILURE: phiTrilHalfDiagFrom." << endl;
+    fail++;
+  }
+  else
+    cout << "phiTrilHalfDiagFrom matches." << endl;
+
+  CMatrix H(S);
+  H.halveStrictLower();
+  if(fabs(H.getVal(1, 0) - 0.5 * S.getVal(1, 0)) > MAXDIFF ||
+     fabs(H.getVal(0, 1) - 0.5 * S.getVal(0, 1)) > MAXDIFF ||
+     fabs(H.getVal(1, 1) - S.getVal(1, 1)) > MAXDIFF)
+  {
+    cout << "FAILURE: halveStrictLower." << endl;
+    fail++;
+  }
+  else
+    cout << "halveStrictLower matches." << endl;
+
+  CMatrix X(2, 3);
+  X.setVal(1.0, 0, 0); X.setVal(2.0, 1, 0);
+  X.setVal(3.0, 0, 1); X.setVal(4.0, 1, 1);
+  X.setVal(0.0, 0, 2); X.setVal(5.0, 1, 2);
+  CMatrix norms;
+  X.columnNormsSquared(norms);
+  if(norms.getRows() != 3 || norms.getCols() != 1 ||
+     fabs(norms.getVal(0) - 5.0) > MAXDIFF ||
+     fabs(norms.getVal(1) - 25.0) > MAXDIFF ||
+     fabs(norms.getVal(2) - 25.0) > MAXDIFF)
+  {
+    cout << "FAILURE: columnNormsSquared." << endl;
+    fail++;
+  }
+  else
+    cout << "columnNormsSquared matches." << endl;
+
+  return fail;
 }
 
 // CIP-0008: copy/move assignment must not alias vals (no double-free / shared buffer).

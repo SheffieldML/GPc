@@ -3,7 +3,7 @@ author: "Neil Lawrence"
 created: "2026-12-12"
 id: "005C"
 last_updated: "2026-12-13"
-status: "In Progress"
+status: "Closed"
 compressed: false
 related_requirements: ["0024", "000E", "0008", "0019"]
 related_cips: ["001D", "0033", "0036", "0050", "0055", "005A", "005B", "005D", "005E", "005F"]
@@ -26,14 +26,14 @@ title: "GPy 1.16 full equivalence programme via gpc"
 - [x] Proposed - Initial idea documented
 - [x] Accepted - Approved, ready to start work (2026-12-12; plan execution)
 - [x] In Progress - Actively being implemented
-- [ ] Implemented - Work complete, awaiting verification
-- [ ] Closed - Verified and complete
+- [x] Implemented - Waves 1–4 + CIP-005F on `main`
+- [x] Closed - Verified and complete (`compressed: false`)
 - [ ] Rejected - Will not be implemented
 - [ ] Deferred - Postponed
 
 ## Summary
 
-GPyc **`0.1.0`** covers GPy `v1.16.0` modelling with path-based parameters. This programme elevates the façade bar from “documented subset” ([REQ-000E](../requirements/req000E_gpy-facing-python-facade.md)) to **full capability + GPy-shaped APIs**; post-`paramz` `ParameterTree` ([CIP-005F](./cip005F.md)) remains the open Wave 3 item after the 0.1.0 cut.
+GPyc **`0.1.0`** covers GPy `v1.16.0` modelling with path-based parameters. This programme elevates the façade bar from “documented subset” ([REQ-000E](../requirements/req000E_gpy-facing-python-facade.md)) to **full capability + GPy-shaped APIs**; post-`paramz` `ParameterTree` ([CIP-005F](./cip005F.md)) is Closed.
 
 **Waves**
 
@@ -94,15 +94,19 @@ Living matrix: [docs/gpy-116-capability-matrix.md](../docs/gpy-116-capability-ma
 - [x] Phase 0: REQ-0024 + CIP-005C + capability matrix scaffold
 - [x] Wave 1: CIP-005D sparse EP + CIP-005E IVM Closed
 - [x] Wave 2: modelling / naming gaps Closed (EP/Laplace knobs, SVGP rename, SVI BGPLVM, CIP-005A accepted, name-audit backlog)
-- [x] Wave 3: CIP-005F ParameterTree **Proposed** (implement after 005B Part 4 / `0.1.0`)
+- [x] Wave 3: CIP-005F ParameterTree **Closed** (#242–#244)
 - [x] Wave 4: CIP-0055 Accepted + Windows soft-gate scaffold + teaching examples
 - [x] CIP-0055 Closed (hard-gated Windows wheels + publish path; 2026-12-12)
 - [x] CIP-005A Closed (multi-class ESS; 2026-12-12)
 - [x] Backlog breakdown for remaining close-out (2026-12-13)
 - [x] GPyc **0.1.0** doc/version prep (ParameterTree matrix row → `nongoal` / post-release; 2026-12-13)
-- [ ] CIP-005F after CIP-005B Part 4 → REQ-0024 ParameterTree criterion; Close this CIP
+- [x] CIP-005F Closed → REQ-0024 ParameterTree criterion; Close this CIP
 
 ## Progress Updates
+
+### 2026-12-13 (Closed)
+
+CIP-005F Closed (`gpc.core.ParameterTree`, #242–#244). REQ-0024 ParameterTree criterion checked; capability-matrix row `ok`. This CIP Closed (`compressed: false`). Emukit / CIP-0061 remains out of scope.
 
 ### 2026-12-13 (0.1.0 release prep)
 

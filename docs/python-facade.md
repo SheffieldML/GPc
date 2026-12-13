@@ -39,7 +39,7 @@ Deferred from 001D close: richer CIP-001E optimiser/model display landed with [C
 | Multi-class latent ESS | Block softmax / robust-max slice | `elliptical_slice` → `(S,N,C)` | [CIP-005A](../cip/cip005A.md) ✅ |
 | Windows `pip install` | Wheel on Win | Hard-gated `windows-2022` wheels + delvewheel | [CIP-0055](../cip/cip0055.md) ✅ |
 | `paramz` attribute graph / regex index | `Parameterized` / `IndexOperations` | Non-goal (use paths) | [REQ-0024](../requirements/req0024_gpy-116-full-equivalence.md) |
-| `ParameterTree` / pytree | GPy post-paramz leaf API | `gpc.core.ParameterTree` (thin; optional JAX) | [CIP-005F](../cip/cip005F.md) |
+| `ParameterTree` / pytree | GPy post-paramz leaf API | `gpc.core.ParameterTree` (optional JAX) | [CIP-005F](../cip/cip005F.md) Closed |
 
 Porting map: [`python/docs/gpy_side_by_side.md`](../python/docs/gpy_side_by_side.md). Tutorial ↔ façade checklist: [`python/docs/subset_checklist.md`](../python/docs/subset_checklist.md).
 

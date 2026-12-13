@@ -3,7 +3,7 @@ author: "Neil Lawrence"
 created: "2026-12-12"
 id: "005F"
 last_updated: "2026-12-13"
-status: "In Progress"
+status: "Closed"
 compressed: false
 related_requirements: ["0024", "0008", "000E"]
 related_cips: ["005C", "005B", "0050", "0014", "004D"]
@@ -26,8 +26,8 @@ title: "Python ParameterTree façade aligned with GPy post-paramz"
 - [x] Proposed - Initial idea documented
 - [x] Accepted - Approved, ready to start work
 - [x] In Progress - Actively being implemented (worktree `GPc-cip005F` / `cip005F-phase-c-python`)
-- [ ] Implemented - Work complete, awaiting verification
-- [ ] Closed - Verified and complete
+- [x] Implemented - Phases A–C on `main` (#242, #243, #244)
+- [x] Closed - Verified and complete (`compressed: false`)
 - [ ] Rejected - Will not be implemented
 - [ ] Deferred - Postponed
 
@@ -105,7 +105,7 @@ GPy `Leaf` (CIP-0017, `parameter_tree.py` on GPy `main`):
 - [x] Phase A: richer C++ `CParamLeaf` (transforms, fixed, priors; values as `paramBlock` view)
 - [x] Phase B: C++ `Node` + flatten order
 - [x] Phase C: Python `ParameterTree` / pytree
-- [ ] Close
+- [x] Close
 
 ## Progress Updates
 
@@ -129,7 +129,11 @@ In Progress on worktree `GPc-cip005F` / branch `cip005F-richer-leaves`. `CParamL
 
 ### 2026-12-13 (Phase C)
 
-Python `gpc.core.ParameterTree` (`Leaf` / `Node`, `from_kern` / `from_model`, `flatten` / `unflatten`, optional JAX pytree). Kernel snapshots call `kern_param_tree`; `GPRegression.parameter_tree().flatten()` matches `getOptParams`. Capability matrix row is `thin` (not paramz).
+Python `gpc.core.ParameterTree` (`Leaf` / `Node`, `from_kern` / `from_model`, `flatten` / `unflatten`, optional JAX pytree). Kernel snapshots call `kern_param_tree`; `GPRegression.parameter_tree().flatten()` matches `getOptParams`. Capability matrix row is `ok` (snapshot façade; not paramz). Merged as #244.
+
+### 2026-12-13 (Closed)
+
+Phases A–C verified on `main` (#242, #243, #244 including wheel ELBO tolerance). Closed with `compressed: false`. Formal docs already live in [param-paths.md](../docs/param-paths.md); compression can fold this CIP later.
 
 ## References
 

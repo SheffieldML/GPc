@@ -4,9 +4,11 @@ Measured 2026-12-08 on `main` at 13a1c7a, Linux x86_64, g++ 13, valgrind 3.22.0,
 
 **2026-12-13:** Phase 0 convenience target `make elemcount` landed. Full callgrind re-baseline after Phase 1–2 code lands should be captured on Linux CI (`.github/workflows/elemcount.yml`); macOS agents without valgrind skip local reconfirm.
 
-**2026-12-13 (CI slim):** PR `Elemcount (warn)` runs `make elemcount-ci` against [`cases-ci.txt`](./cases-ci.txt) (DTCVAR/FITC RBF \(N\)=1000/2000 only), with `OPENBLAS_NUM_THREADS=1` and `benchGPc --warm 0`. Full [`cases.txt`](./cases.txt) remains `make elemcount` / `workflow_dispatch`.
+**2026-12-13 (CI slim):** PR `Elemcount` runs `make elemcount-ci` against [`cases-ci.txt`](./cases-ci.txt) then [`gate_pairs.py`](./gate_pairs.py), with `OPENBLAS_NUM_THREADS=1` and `benchGPc --warm 0`. Full [`cases.txt`](./cases.txt) remains `make elemcount` / `workflow_dispatch`.
 
 **2026-12-13 (Phase 3):** `cases-ci.txt` also includes `deepgp_rbf_B64_M20` / `M40` for the packing gate. Variational pack paths use `CMatrix::packLowerTri` / `dcopy_` so outside-`CMatrix` M² terms in `packQGradsFromMS` / `packOptIntoStochastic` should drop on the next Linux callgrind run.
+
+**2026-12-13 (Phase 5 hard gate):** PR `Elemcount` runs `make elemcount-ci` then `gate_pairs.py` on [`pairs-ci.txt`](./pairs-ci.txt) (DTCVAR/FITC/SVGP \(N\) pairs; deep-GP \(M\) pair). A mismatch fails the job. Dense RBF/MLP and likelihood-zoo remain full `cases.txt` only.
 
 ## Per-step element access by caller (`run_cases.sh`)
 

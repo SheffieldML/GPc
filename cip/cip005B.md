@@ -256,7 +256,7 @@ Each phase is a separate PR, keeps all suites green under `CHECKS=full` and `REL
 - [x] Phase 2: `CElementwiseKern` / `isBulkNative()`; MLP (+ ARD) bulk `getGradParams` (priority-kernel tail remains)
 - [x] Phase 3: contiguous parameter blocks, array transforms, variational leaves (vech pack; SVGP/DeepGP packing rewrite; RBF/MLP/Bias/Cmpnd leaves; deep-GP cases in `cases-ci.txt`). Remaining before Close: universal non-virtual `getParam`/`setParam`.
 - [x] Phase 4: `CSvgp`/`CDeepGp` per-datum loops; `CStationaryWork` owned by the model (TLS fallback)
-- [x] Phase 5: warn-only `elemcount` CI; REQ-0016 / target-architecture / tenet amendments (hard E1 gate deferred until Phase 4 close)
+- [x] Phase 5: `elemcount` CI hard-fails size-growth pairs (`gate_pairs.py`); REQ-0016 / target-architecture / tenet amendments. CIP Close waits on a green pair run.
 
 ### Progress
 
@@ -275,6 +275,10 @@ Accepted after GPyc `0.1.0` release. Open questions locked. Phase backlog spawne
 #### 2026-12-13 (Phase 4 workspace)
 
 `CStationaryWork` holds r²/K scratch. `CStationaryKern` stores only an epoch and an optional bind pointer; default is `thread_local`. `CGp`/`CSvgp`/`CGplvm` bind model-owned work. GEMM distance fill uses `rowNormsSquared`/`addOuterSum` (no `X.getVal` nest).
+
+#### 2026-12-13 (Phase 5 hard E1)
+
+`gate_pairs.py` compares outside-`CMatrix` counts on [`pairs-ci.txt`](./cip005B/evidence/pairs-ci.txt). `elemcount.yml` is a hard job (no `continue-on-error`). Close stays until that job is green on `main`.
 
 ## References
 

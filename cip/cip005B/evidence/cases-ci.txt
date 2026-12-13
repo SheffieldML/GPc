@@ -1,8 +1,10 @@
-# CIP-005B PR elemcount: Phase 1 DTCVAR/FITC RBF size gate + Phase 3 deep-GP packing.
+# CIP-005B PR elemcount: size-gate pairs in pairs-ci.txt.
 # Full table: cases.txt (make elemcount / workflow_dispatch).
 dtcvar_rbf_N1000_M50|--kind dtcvar --kern rbf --N 1000 --M 50
 dtcvar_rbf_N2000_M50|--kind dtcvar --kern rbf --N 2000 --M 50
 fitc_rbf_N1000_M50|--kind fitc --kern rbf --N 1000 --M 50
 fitc_rbf_N2000_M50|--kind fitc --kern rbf --N 2000 --M 50
+svgp_rbf_N1000_M50|--kind svgp --kern rbf --N 1000 --M 50
+svgp_rbf_N2000_M50|--kind svgp --kern rbf --N 2000 --M 50
 deepgp_rbf_B64_M20|--kind deepgp --kern rbf --N 2000 --M 20 --batch 64 --layers 2 --hidden 5
 deepgp_rbf_B64_M40|--kind deepgp --kern rbf --N 2000 --M 40 --batch 64 --layers 2 --hidden 5

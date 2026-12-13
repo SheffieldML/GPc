@@ -102,7 +102,7 @@ Code Improvement Proposals (CIPs) document design decisions, track implementatio
 - [CIP-0054](./cip0054.md): Recover library coverage — deliver [CIP-0039](./cip0039.md), expand gcov run set, tiered hub file gates, Closed-CIP wiring policy (**Closed** — #216/#218/#219). Implements [REQ-0002](../requirements/req0002_runnable-verification.md) / [REQ-0001](../requirements/req0001_contemporary-build.md). No whole-project lcov hard fail.
 - [CIP-0060](./cip0060.md): GPyc release_validation suite (**Closed**). Implements [REQ-0025](../requirements/req0025_release-validation-suite.md).
 - [CIP-0061](./cip0061.md): Emukit-style BO surrogate smokes for `gpc` (**Closed** — #247). Implements [REQ-0026](../requirements/req0026_emukit-downstream-harness.md); optional `gpc.emukit.GPcModelWrapper`.
-- [CIP-0062](./cip0062.md): Control-variable MCMC for dense GP latents at fixed hyperparameters (**Accepted**). Second sampler for [REQ-0020](../requirements/req0020_posterior-samples-of-latent-functions.md); feeds [REQ-0022](../requirements/req0022_ess-vs-approx-verification.md). Core for [CIP-0063](./cip0063.md).
+- [CIP-0062](./cip0062.md): Control-variable MCMC for dense GP latents at fixed hyperparameters (**In Progress** — Phase 0). Second sampler for [REQ-0020](../requirements/req0020_posterior-samples-of-latent-functions.md); feeds [REQ-0022](../requirements/req0022_ess-vs-approx-verification.md). Core for [CIP-0063](./cip0063.md).
 - [CIP-0063](./cip0063.md): Nonlinear ODE likelihoods for GP latent forces, sampled with control variables (**Proposed**). Builds on [CIP-0062](./cip0062.md); needs a new requirement before Accept (lifts [REQ-001F](../requirements/req001F_latent-force-kernels.md) nonlinear non-goal).
 
 ## Creating a Good CIP

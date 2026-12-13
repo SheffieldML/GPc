@@ -1,7 +1,7 @@
 ---
 id: "2026-12-13_cip0062-control-variable-mcmc"
 title: "CIP-0062: Control-variable MCMC for dense GP latents"
-status: "Ready"
+status: "In Progress"
 priority: "High"
 created: "2026-12-13"
 last_updated: "2026-12-13"
@@ -24,7 +24,7 @@ Implement [CIP-0062](../../cip/cip0062.md): control-variable Metropolis–Hastin
 
 ## Acceptance Criteria
 
-- [ ] Phase 0: `CMatrix::pivotedChol` (`dpstrf`) with rank / discarded-trace tests
+- [x] Phase 0: `CMatrix::pivotedChol` (`dpstrf`) with rank / discarded-trace tests
 - [ ] Phase 1: `CLatentLogLik` / `CNoiseLatentLogLik` bitwise-equal to `essLogLikelihood`
 - [ ] Phase 2: `CControlVar` with explicit \(\mathbf X_c\); gates G1–G4
 - [ ] Phase 3: placement + adaptive \(M\) (burn-in only); gates G5–G6
@@ -35,3 +35,6 @@ Implement [CIP-0062](../../cip/cip0062.md): control-variable Metropolis–Hastin
 
 ### 2026-12-13
 Task created (Ready) after CIP-0062 Accept. Branch: `cip0062-control-variable-mcmc`.
+
+### 2026-12-13 (Phase 0)
+`pivotedChol` + `testPivotedChol` landed; status In Progress.

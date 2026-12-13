@@ -64,6 +64,19 @@ extern "C" void dpotrf_(
 			const int &lda,	// (input)
 			int &info	// (output)
 			);
+// CIP-0062: Cholesky with complete pivoting for real symmetric PSD matrices.
+// P^T A P = U^T U (UPLO='U') or L L^T (UPLO='L'); RANK is the numerical rank.
+extern "C" void dpstrf_(
+			const char* uplo,   // 'U' or 'L'
+			const int &n,       // order of A
+			double *a,          // A [lda x n], destroyed / factor on exit
+			const int &lda,     // leading dimension
+			int *piv,           // pivot indices (length n), 1-based
+			int &rank,          // numerical rank
+			const double &tol,  // pivot tolerance; <0 → LAPACK default
+			double *work,       // workspace length 2*n
+			int &info           // 0 ok; >0 early stop / rank-deficient; <0 bad arg
+			);
 // Compute the inverse of a real symmetric positive definite matrix A using the Cholesky factorization computed by dpotrf.
 extern "C" void dpotri_(
 			const char* t,  // whether upper or lower triangular 'U' or 'L'

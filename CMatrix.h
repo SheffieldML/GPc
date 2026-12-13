@@ -1164,7 +1164,13 @@ public:
   // Perform Cholesky decomposition with specification of whether upper or lower triagular form is returned.
   void chol(const char* uplo);
   // Perform Cholesky decomposition, adding jitter if necessary --- if jitter is added, A is modified.
-  double jitChol(CMatrix& A, unsigned int maxTries=20); 
+  double jitChol(CMatrix& A, unsigned int maxTries=20);
+  // CIP-0062: pivoted Cholesky (LAPACK dpstrf) for PSD matrices with rank detection.
+  // On entry *this is square symmetric PSD and is destroyed. On exit R is rank×N
+  // with the permutation applied so A ≈ Rᵀ R. discardedTrace = tr(A) − ‖R‖_F².
+  // relativeTol multiplies tr(A)/N to form LAPACK TOL (default 1e-10); pass <0 to
+  // use LAPACK's own default (N·eps·max diag). Returns the numerical rank.
+  unsigned int pivotedChol(CMatrix& R, double& discardedTrace, double relativeTol=1e-10);
   // invert a positive definite matrix given the Cholesky decomposition.
   void pdinv(const CMatrix& U);
   // invert a positive definite matrix.

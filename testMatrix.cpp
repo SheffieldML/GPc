@@ -12,6 +12,7 @@ int testDist2();
 int testInv();
 int testCholesky();
 int testJitChol();
+int testPivotedChol();
 int testTranspose();
 int testRandn();
 int testGemm();
@@ -44,6 +45,7 @@ int main()
       fail += testInv();
       fail += testCholesky();
       fail += testJitChol();
+      fail += testPivotedChol();
       fail += testTranspose();
       fail += testRandn();
       
@@ -753,6 +755,182 @@ int testJitChol()
     }
   else
     cout << "jitChol zero raises." << endl;
+
+  return fail;
+}
+
+int testPivotedChol()
+{
+  // CIP-0062 Phase 0: dpstrf pivoted Cholesky — full-rank vs jitChol path,
+  // exact rank recovery, and RᵀR reconstruction.
+  int fail = 0;
+  const double reconTol = 1e-8;
+
+  // --- Full-rank SPD: RᵀR ≈ A; discardedTrace ≈ 0; rank == N. ---
+  {
+    // Well-conditioned: A = GᵀG with G upper-triangular, diag ≥ 1.
+    CMatrix G(4, 4);
+    G.zeros();
+    for(unsigned int i = 0; i < 4; i++)
+    {
+      G.setVal(1.0 + 0.25 * static_cast<double>(i), i, i);
+      for(unsigned int j = i + 1; j < 4; j++)
+        G.setVal(0.1 * static_cast<double>(j - i), i, j);
+    }
+    CMatrix A = multiply(G, "T", G, "N");
+    A.setSymmetric(true);
+    CMatrix Acopy(A);
+    CMatrix R;
+    double discarded = -1.0;
+    const unsigned int rank = Acopy.pivotedChol(R, discarded, 1e-10);
+    if(rank != 4)
+    {
+      cout << "FAILURE: pivotedChol full-rank expected 4 got " << rank << endl;
+      fail++;
+    }
+    else
+      cout << "pivotedChol full-rank ok." << endl;
+    if(!(discarded >= 0.0) || discarded > 1e-8 * 4.0)
+    {
+      cout << "FAILURE: pivotedChol full-rank discardedTrace=" << discarded << endl;
+      fail++;
+    }
+    else
+      cout << "pivotedChol full-rank discardedTrace ok (" << discarded << ")." << endl;
+    if(R.getRows() != 4 || R.getCols() != 4)
+    {
+      cout << "FAILURE: pivotedChol full-rank R shape." << endl;
+      fail++;
+    }
+    CMatrix recon = multiply(R, "T", R, "N");
+    bool reconOk = true;
+    for(unsigned int i = 0; i < 4 && reconOk; i++)
+      for(unsigned int j = 0; j < 4 && reconOk; j++)
+        if(std::fabs(recon.getVal(i, j) - A.getVal(i, j)) > reconTol)
+          reconOk = false;
+    if(!reconOk)
+    {
+      cout << "FAILURE: pivotedChol full-rank R^T R reconstruction." << endl;
+      fail++;
+    }
+    else
+      cout << "pivotedChol full-rank R^T R ok." << endl;
+
+    // Same SPD is also factorable via jitChol (may add tiny float jitter).
+    // Hard gate is pivotedChol RᵀR; jitChol is a smoke that the matrix is PD
+    // under the existing path (do not require bit-match after jitter).
+    CMatrix U(4, 4);
+    try
+    {
+      const double j = jitChol(U, A, 10);
+      if(!(U.getVal(0, 0) > 0.0))
+      {
+        cout << "FAILURE: jitChol returned non-positive diagonal." << endl;
+        fail++;
+      }
+      else
+        cout << "pivotedChol full-rank also factorable via jitChol (jitter=" << j << ")." << endl;
+    }
+    catch(...)
+    {
+      cout << "FAILURE: jitChol on pivotedChol SPD threw." << endl;
+      fail++;
+    }
+  }
+
+  // --- Exact low-rank: A = Bᵀ B with B r×N, r < N. ---
+  {
+    const unsigned int N = 5;
+    const unsigned int rTrue = 2;
+    CMatrix B(rTrue, N);
+    // Deterministic skinny factor (rows linearly independent).
+    for(unsigned int j = 0; j < N; j++)
+    {
+      B.setVal(1.0 + 0.1 * static_cast<double>(j), 0, j);
+      B.setVal(0.5 - 0.2 * static_cast<double>(j), 1, j);
+    }
+    CMatrix A = multiply(B, "T", B, "N");
+    A.setSymmetric(true);
+    CMatrix Acopy(A);
+    CMatrix R;
+    double discarded = 0.0;
+    const unsigned int rank = Acopy.pivotedChol(R, discarded, 1e-10);
+    if(rank != rTrue)
+    {
+      cout << "FAILURE: pivotedChol low-rank expected " << rTrue << " got " << rank << endl;
+      fail++;
+    }
+    else
+      cout << "pivotedChol low-rank recovery ok (rank=" << rank << ")." << endl;
+    if(R.getRows() != rTrue || R.getCols() != N)
+    {
+      cout << "FAILURE: pivotedChol low-rank R shape " << R.getRows() << "x" << R.getCols() << endl;
+      fail++;
+    }
+    CMatrix recon = multiply(R, "T", R, "N");
+    bool reconOk = true;
+    double maxAbs = 0.0;
+    for(unsigned int i = 0; i < N; i++)
+      for(unsigned int j = 0; j < N; j++)
+      {
+        const double d = std::fabs(recon.getVal(i, j) - A.getVal(i, j));
+        if(d > maxAbs)
+          maxAbs = d;
+        if(d > reconTol)
+          reconOk = false;
+      }
+    if(!reconOk)
+    {
+      cout << "FAILURE: pivotedChol low-rank R^T R maxAbs=" << maxAbs << endl;
+      fail++;
+    }
+    else
+      cout << "pivotedChol low-rank R^T R ok (maxAbs=" << maxAbs << ")." << endl;
+    // Nearly all variance captured.
+    double trA = 0.0;
+    for(unsigned int i = 0; i < N; i++)
+      trA += A.getVal(i, i);
+    if(discarded > 1e-6 * std::max(1.0, trA))
+    {
+      cout << "FAILURE: pivotedChol low-rank discardedTrace too large: " << discarded << endl;
+      fail++;
+    }
+    else
+      cout << "pivotedChol low-rank discardedTrace ok (" << discarded << ")." << endl;
+  }
+
+  // --- Rank-1 all-ones (classic singular PSD; jitChol would jitter). ---
+  {
+    CMatrix A(3, 3);
+    for(unsigned int i = 0; i < 3; i++)
+      for(unsigned int j = 0; j < 3; j++)
+        A.setVal(1.0, i, j);
+    A.setSymmetric(true);
+    CMatrix Acopy(A);
+    CMatrix R;
+    double discarded = 0.0;
+    const unsigned int rank = Acopy.pivotedChol(R, discarded, 1e-10);
+    if(rank != 1)
+    {
+      cout << "FAILURE: pivotedChol ones expected rank 1 got " << rank << endl;
+      fail++;
+    }
+    else
+      cout << "pivotedChol ones rank ok." << endl;
+    CMatrix recon = multiply(R, "T", R, "N");
+    bool reconOk = true;
+    for(unsigned int i = 0; i < 3 && reconOk; i++)
+      for(unsigned int j = 0; j < 3 && reconOk; j++)
+        if(std::fabs(recon.getVal(i, j) - A.getVal(i, j)) > reconTol)
+          reconOk = false;
+    if(!reconOk)
+    {
+      cout << "FAILURE: pivotedChol ones R^T R." << endl;
+      fail++;
+    }
+    else
+      cout << "pivotedChol ones R^T R ok." << endl;
+  }
 
   return fail;
 }

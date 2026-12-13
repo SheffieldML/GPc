@@ -9,35 +9,15 @@ using namespace std;
 
 namespace {
 
+// CIP-005B Phase 1: thin wrappers over CMatrix triangle primitives.
 void upperToLower(CMatrix& L, const CMatrix& U)
 {
-  const unsigned int n = U.getRows();
-  DIMENSIONMATCH(U.isSquare());
-  L.resize(n, n);
-  L.zeros();
-  for(unsigned int i = 0; i < n; i++)
-  {
-    for(unsigned int j = 0; j <= i; j++)
-      L.setVal(U.getVal(j, i), i, j); // L = U^T
-  }
-  L.setTriangular(true);
+  L.copyUpperToLower(U);
 }
 
 void lowerToSymmetric(CMatrix& Kbar, const CMatrix& tril)
 {
-  const unsigned int n = tril.getRows();
-  Kbar.resize(n, n);
-  for(unsigned int i = 0; i < n; i++)
-  {
-    Kbar.setVal(tril.getVal(i, i), i, i);
-    for(unsigned int j = 0; j < i; j++)
-    {
-      const double v = tril.getVal(i, j);
-      Kbar.setVal(v, i, j);
-      Kbar.setVal(v, j, i);
-    }
-  }
-  Kbar.setSymmetric(true);
+  Kbar.symmetriseFromLower(tril);
 }
 
 // GPy cholesky_vjp on lower L: dL (tril) -> dK (tril), in place on d.
@@ -82,16 +62,7 @@ void cholVjpLowerUnblockedInPlace(CMatrix& d, const CMatrix& L)
 
 void phiTrilHalfDiag(CMatrix& out, const CMatrix& A)
 {
-  const unsigned int n = A.getRows();
-  out.resize(n, n);
-  out.zeros();
-  for(unsigned int i = 0; i < n; i++)
-  {
-    out.setVal(0.5 * A.getVal(i, i), i, i);
-    for(unsigned int j = 0; j < i; j++)
-      out.setVal(A.getVal(i, j), i, j);
-  }
-  out.setTriangular(true);
+  out.phiTrilHalfDiagFrom(A);
 }
 
 void cholSymbolicRevLower(CMatrix& dK, const CMatrix& L, const CMatrix& Lbar)

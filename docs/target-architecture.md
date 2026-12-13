@@ -12,7 +12,7 @@ GPc is aligning with GPy. GPy1's structure (stateful parameters, data stored on 
 - **GPJax:** the posterior is the product of a prior and a likelihood; data lives in a `Dataset` and enters at the objective. See its [regression example](https://jaxgaussianprocesses.github.io/GPJax/examples/regression).
 - **tinygp:** deliberately ships no inference routines, only composable kernels and operations. See [Why tinygp?](https://tinygp.readthedocs.io/en/v0.1.0/motivation.html).
 
-This note fixes the target GPc should converge on, so that GPc and GPy2 share one decomposition, one parameter tree, one set of objective signatures, and one set of test fixtures. Under CIP-002D Part B that is option B: GPU work happens in GPy2, and GPc is the reference.
+This note fixes the target GPc should converge on, so that GPc and GPy2 share one decomposition, one parameter tree, one set of objective signatures, and one set of test fixtures. [REQ-0016](../requirements/req0016_gpu-training-decision.md) keeps options A (native device backend), B (GPc as CPU reference / GPU elsewhere), and C (drop-in GPU BLAS) open until a use-case decision lands. Option B is one route, not a settled choice. Backend-neutral prerequisites are [CIP-005B](../cip/cip005B.md): outside `CMatrix`, per-evaluation paths do no element access that grows with \(N\), \(M\), or minibatch size.
 
 ## The decomposition
 
@@ -76,7 +76,7 @@ Kept from GPy1: noise belongs to the likelihood; GPy1 names survive as aliases.
 | **[CIP-0030](../cip/cip0030.md)** (**Closed**) | Rule 6: seed per step and injectable \(\boldsymbol\epsilon\) for the sampled Bayesian GP-LVM bound. |
 | **[CIP-002A](../cip/cip002A.md)** / **[CIP-0035](../cip/cip0035.md)** (**Closed**) | Explicit whitened \(q(\mathbf u)\); deep stacks; Adam + CVI. |
 | **[CIP-003A](../cip/cip003A.md)** / **[CIP-003E](../cip/cip003E.md)** (**Closed**) | Likelihood zoo and multi-class block oracles. |
-| **CIP-002D Part B / REQ-0016** | Option B is GPy2. Rules 5 and 8 (purity tests, shared fixtures) are the contract between the two engines. |
+| **CIP-002D Part B / REQ-0016** / **[CIP-005B](../cip/cip005B.md)** | GPU route undecided (A/B/C). CIP-005B is the shared prerequisite. Rules 2, 3, 5 gain the CIP-005B element-access rule; rules 5 and 8 remain the cross-engine contract if B is chosen. |
 
 ## Reviewer checklist
 

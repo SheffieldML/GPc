@@ -132,7 +132,7 @@ ALL_BINARIES = benchGPc \
   testTransform \
   diagLqVsStable
 
-.PHONY: all tests matio-tests run-matio-tests run-bgplvm-smoke run-deepgp-smoke run-svgp-smoke run-numerical-stability compare-sparse-modes bench demos clean
+.PHONY: all tests matio-tests run-matio-tests run-bgplvm-smoke run-deepgp-smoke run-svgp-smoke run-numerical-stability compare-sparse-modes bench demos clean elemcount
 
 # Pull in generated header dependencies (silently absent on a clean tree).
 -include $(wildcard *.d tools/*.d examples/*.d bench/*.d numerical_stability/*.d)
@@ -156,6 +156,13 @@ LIBGP_OBJS = CGp.o CStateSpace.o CInducing.o CCholAdjoint.o CLQAdjoint.o CClctrl
 bench: benchGPc
 benchGPc: bench/benchGPc.o CDeepGp.o CAdam.o CStochasticOptimisable.o CMltools.o CGp.o CSvgp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
+
+# CIP-005B Phase 0: O0 callgrind element-access counts (needs valgrind).
+# OUTDIR defaults to /tmp/cip005B; override with `make elemcount ELEMCOUNT_OUT=/path`.
+ELEMCOUNT_OUT ?= /tmp/cip005B
+elemcount:
+	cip/cip005B/evidence/build_O0.sh $(ELEMCOUNT_OUT)
+	cip/cip005B/evidence/run_cases.sh $(ELEMCOUNT_OUT)
 
 
 # CIP-0015 API demos (docs/tutorials/) — Stage 1 + Phase B

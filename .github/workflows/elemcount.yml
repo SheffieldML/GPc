@@ -1,0 +1,34 @@
+# CIP-005B Phase 5: warn-only E1 element-access scaling harness (CIP-002E soft tier).
+# Does not fail the merge; logs per-step outside-CMatrix counts for DTCVAR/FITC RBF.
+name: Elemcount (warn)
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'CMatrix.*'
+      - 'CGp.*'
+      - 'CLQAdjoint.*'
+      - 'CCholAdjoint.*'
+      - 'CKern.*'
+      - 'CSvgp.*'
+      - 'CDeepGp.*'
+      - 'cip/cip005B/**'
+      - 'makefile'
+      - '.github/workflows/elemcount.yml'
+
+jobs:
+  elemcount:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install toolchain + valgrind
+        run: |
+          chmod +x scripts/ci_apt_install.sh
+          ./scripts/ci_apt_install.sh g++ gfortran libopenblas-dev valgrind
+      - name: Run make elemcount
+        run: |
+          make elemcount ELEMCOUNT_OUT=$RUNNER_TEMP/cip005B
+        env:
+          LAPACKLIBS: -lopenblas

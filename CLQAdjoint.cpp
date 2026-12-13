@@ -9,15 +9,15 @@ using namespace std;
 
 void lqBuildStackedIA(CMatrix& W, const CMatrix& A)
 {
+  // CIP-005B Phase 1: eye block + setMatrix (no NM element loop).
   const unsigned int m = A.getRows();
   const unsigned int nA = A.getCols();
   W.resize(m, m + nA);
   W.zeros();
-  for(unsigned int i = 0; i < m; i++)
-    W.setVal(1.0, i, i);
-  for(unsigned int j = 0; j < nA; j++)
-    for(unsigned int i = 0; i < m; i++)
-      W.setVal(A.getVal(i, j), i, m + j);
+  CMatrix I(m, m);
+  I.eye();
+  W.setMatrix(0, 0, I);
+  W.setMatrix(0, m, A);
 }
 
 void lqSignNormaliseLower(CMatrix& Llower, CMatrix* Q, vector<char>* rowFlipped)
@@ -33,13 +33,11 @@ void lqSignNormaliseLower(CMatrix& Llower, CMatrix* Q, vector<char>* rowFlipped)
       continue;
     if(rowFlipped != 0)
       (*rowFlipped)[i] = 1;
-    for(unsigned int j = 0; j <= i; j++)
-      Llower.setVal(-Llower.getVal(i, j), i, j);
+    Llower.scaleRow(i, -1.0);
     if(Q != 0)
     {
       DIMENSIONMATCH(Q->getRows() == m);
-      for(unsigned int j = 0; j < Q->getCols(); j++)
-        Q->setVal(-Q->getVal(i, j), i, j);
+      Q->scaleRow(i, -1.0);
     }
   }
 }
@@ -98,12 +96,9 @@ void lqFactorWide(CMatrix& Lupper, double& logAbsDetL,
   vector<double> tau;
   gelqfInPlace(Wwork, tau);
 
-  // Extract lower L from Householder form (lower triangle including diag).
-  CMatrix Llower(m, m);
-  Llower.zeros();
-  for(unsigned int j = 0; j < m; j++)
-    for(unsigned int i = j; i < m; i++)
-      Llower.setVal(Wwork.getVal(i, j), i, j);
+  // Extract lower L from Householder form (CIP-005B: CMatrix primitive).
+  CMatrix Llower;
+  Llower.copyLowerTriangle(Wwork);
 
   vector<char> flips;
   if(Qout != 0)
@@ -120,17 +115,10 @@ void lqFactorWide(CMatrix& Lupper, double& logAbsDetL,
   }
 
   // Upper R = L^T for GPc LcholC consumers.
-  Lupper.resize(m, m);
-  Lupper.zeros();
   logAbsDetL = 0.0;
   for(unsigned int i = 0; i < m; i++)
-  {
-    const double d = Llower.getVal(i, i);
-    logAbsDetL += 2.0 * log(fabs(d));
-    for(unsigned int j = 0; j <= i; j++)
-      Lupper.setVal(Llower.getVal(i, j), j, i);
-  }
-  Lupper.setTriangular(true);
+    logAbsDetL += 2.0 * log(fabs(Llower.getVal(i, i)));
+  Lupper.transposeLowerToUpper(Llower);
 
   // Leave W as Householder (pre-dorglq); encode sign flips in tauOut sentinel
   // via a parallel side channel — callers needing lazy Q use lqFormQ with Lupper.
@@ -154,15 +142,14 @@ void lqFormQ(CMatrix& Qout, const CMatrix& Whh, const vector<double>& tau,
   CMatrix Qwork(Whh);
   orglqInPlace(Qwork, tau);
 
-  // Match lqSignNormaliseLower: flip Q row i when Householder L_ii was negative
-  // (Lupper_ii = |L_ii| after normalisation). Lupper unused except dimension check.
+  // Match lqSignNormaliseLower: flip Q row i when Householder L_ii was negative.
   (void)Lupper;
+  (void)n;
   for(unsigned int i = 0; i < m; i++)
   {
     if(Whh.getVal(i, i) >= 0.0)
       continue;
-    for(unsigned int j = 0; j < n; j++)
-      Qwork.setVal(-Qwork.getVal(i, j), i, j);
+    Qwork.scaleRow(i, -1.0);
   }
   Qout.deepCopy(Qwork);
 }

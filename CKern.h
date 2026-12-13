@@ -147,6 +147,9 @@ class CKern : public CMatInterface, public CStreamInterface, public CTransformab
   // CIP-0040 Phase 1c: true when diagCompute is a stochastic unbiased estimate of the exact
   // diagonal (it may then fall below the Nystrom term; callers must not clamp it).
   virtual bool diagIsEstimated() const { return false; }
+  // CIP-005B Phase 2: true when whole-matrix compute / grad paths are native
+  // matrix ops (not element-loop adapters). Device backends may refuse false.
+  virtual bool isBulkNative() const { return false; }
   // CIP-004B: continuous-time SDE representation for state-space inference.
   virtual bool hasSdeRepresentation() const { return false; }
   virtual void sdeStateSpace(CSdeState& out) const;
@@ -569,6 +572,17 @@ class CKern : public CMatInterface, public CStreamInterface, public CTransformab
   bool stationary;
 };
 
+// CIP-005B Phase 2: opt-in adapter documenting kernels that implement only the
+// element-wise APIs (computeElement, getGradParam, per-point getGradX). CKern
+// already supplies default whole-matrix methods by looping those calls; derive
+// here to mark that contract (out-of-tree and long-tail in-tree kernels).
+class CElementwiseKern : public CKern {
+ protected:
+  CElementwiseKern() : CKern() {}
+  CElementwiseKern(unsigned int inDim) : CKern(inDim) {}
+  CElementwiseKern(const CMatrix& X) : CKern(X) {}
+};
+
 // CArdKern is the base class for any kernel that uses multiple input parameters.
 class CArdKern : public CKern {
  public:
@@ -607,6 +621,7 @@ class CStationaryKern : public CKern {
       m_symX(0), m_rectX(0), m_rectX2(0), m_symValid(false), m_rectValid(false)
   { setStationary(true); }
   virtual ~CStationaryKern() {}
+  bool isBulkNative() const override { return true; }
 
   // Multiplier turning unscaled Euclidean distance into GPy-style scaled r
   // (RBF: sqrt(inverseWidth)).
@@ -1534,6 +1549,7 @@ class CMlpKern: public CKern {
   {
     return new CMlpKern(*this);
   }
+  bool isBulkNative() const override { return true; }
   double getVariance() const;
   void setVariance(double val)
   {
@@ -1822,6 +1838,7 @@ class CMlpardKern: public CArdKern {
   {
     return new CMlpardKern(*this);
   }
+  bool isBulkNative() const override { return true; }
   double getVariance() const;
   void setVariance(double val)
   {

@@ -9,12 +9,25 @@
 #define CTRANSFORM_H
 
 #include <cmath>
+#include <string>
+#include <vector>
 #include "CMatrix.h"
 #include "ndlutil.h"
 
 using namespace std;
 
 const double limVal=36;
+
+// CIP-005B Part 4 / CIP-005F: leaf descriptor matching GPy ParameterTree.Leaf fields.
+// Contiguous storage lives in a CMatrix block; tree naming/flatten is CIP-005F.
+struct CParamLeaf
+{
+  string name;
+  vector<unsigned int> shape; // empty or {1} = scalar; e.g. {M, D}
+  unsigned int offset = 0;    // flat index into the owning param block
+  // Transform / fixed / prior attachments are resolved via existing CIP-0014 /
+  // CIP-0050 / CIP-004D machinery until kernels migrate onto the block.
+};
 
 // This is a base class for non-linear variable transformation.
 class CTransform 
@@ -31,6 +44,25 @@ class CTransform
   virtual double atox(double x) const=0;
   virtual double xtoa(double x) const=0;
   virtual double gradfact(double x) const=0;
+  // CIP-005B Phase 3: array forms over a contiguous range (in/out may alias).
+  virtual void atox(CMatrix& out, const CMatrix& in) const
+  {
+    DIMENSIONMATCH(out.dimensionsMatch(in));
+    for(unsigned int i = 0; i < in.getRows() * in.getCols(); i++)
+      out.getVals()[i] = atox(in.getVals()[i]);
+  }
+  virtual void xtoa(CMatrix& out, const CMatrix& in) const
+  {
+    DIMENSIONMATCH(out.dimensionsMatch(in));
+    for(unsigned int i = 0; i < in.getRows() * in.getCols(); i++)
+      out.getVals()[i] = xtoa(in.getVals()[i]);
+  }
+  virtual void gradfact(CMatrix& out, const CMatrix& in) const
+  {
+    DIMENSIONMATCH(out.dimensionsMatch(in));
+    for(unsigned int i = 0; i < in.getRows() * in.getCols(); i++)
+      out.getVals()[i] = gradfact(in.getVals()[i]);
+  }
   // CIP-003B: change-of-variables terms for sampling in the unconstrained
   // space a, where x = atox(a) is the constrained value (the argument here,
   // matching gradfact). The density of a is p_x(x(a)) |dx/da|, so
@@ -297,6 +329,12 @@ class CTransformable
       throw ndlexceptions::RuntimeError("getParams(): Dimension match check failed, numbers of rows should be 1, currently it is " + ndlstrutil::itoa(params.getRows()));
     if(params.getCols()!=getNumParams())
       throw ndlexceptions::RuntimeError("getParams(): Dimension match check failed, numbers of columns should be " + ndlstrutil::itoa(getNumParams()) + ", currently it is " + ndlstrutil::itoa(params.getRows()));
+    // CIP-005B: prefer contiguous block when active (block copy, no per-i virtual).
+    if(paramBlockActive())
+    {
+      params.copy(paramBlock);
+      return;
+    }
     for(unsigned int i=0; i<params.getCols(); i++)
       params.setVal(getParam(i), i);
   }
@@ -306,6 +344,14 @@ class CTransformable
       throw ndlexceptions::RuntimeError("setParams(): Dimension match check failed, numbers of rows should be 1, currently it is " + ndlstrutil::itoa(params.getRows()));
     if(params.getCols()!=getNumParams())
       throw ndlexceptions::RuntimeError("setParams(): Dimension match check failed, numbers of columns should be " + ndlstrutil::itoa(getNumParams()) + ", currently it is " + ndlstrutil::itoa(params.getRows()));
+    if(paramBlockActive())
+    {
+      paramBlock.copy(params);
+      for(unsigned int i=0; i<params.getCols(); i++)
+        setParam(params.getVal(i), i);
+      onParamsChanged();
+      return;
+    }
     for(unsigned int i=0; i<params.getCols(); i++)
       setParam(params.getVal(i), i);
   }
@@ -464,6 +510,23 @@ class CTransformable
     transArray.transforms.clear();
   }
 
+  // CIP-005B Part 4: optional contiguous parameter block + leaf descriptors.
+  // When paramBlockActive(), getParams/setParams prefer the block; subclasses
+  // still implement getParam/setParam until fully migrated.
+  bool paramBlockActive() const { return paramBlock.getCols() == getNumParams() && paramBlock.getRows() == 1; }
+  const CMatrix& getParamBlock() const { return paramBlock; }
+  CMatrix& getParamBlock() { return paramBlock; }
+  const vector<CParamLeaf>& getParamLeaves() const { return paramLeaves; }
+  void clearParamLeaves() { paramLeaves.clear(); }
+  void addParamLeaf(const CParamLeaf& leaf) { paramLeaves.push_back(leaf); }
+  // Allocate 1×nParams block from current getParams(); subclasses call after ctor.
+  void syncParamBlockFromParams()
+  {
+    paramBlock.resize(1, getNumParams());
+    getParams(paramBlock);
+  }
+  virtual void onParamsChanged() {}
+
 #ifdef _NDLMATLAB
   mxArray* transformsToMxArray() const 
   {
@@ -476,6 +539,8 @@ class CTransformable
 #endif
  private:
   CParamTransforms transArray;
+  CMatrix paramBlock;
+  vector<CParamLeaf> paramLeaves;
 
 };
 

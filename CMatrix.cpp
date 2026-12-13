@@ -17,6 +17,97 @@ void CMatrix::copyColCol(unsigned int j, const CMatrix& X, unsigned int k)
   BOUNDCHECK(k<X.ncols);
   dcopy_(nrows, X.vals+k*X.nrows, 1, vals+j*X.nrows, 1);
 }
+
+// CIP-005B Phase 1: triangle / column primitives.
+void CMatrix::copyUpperToLower(const CMatrix& U)
+{
+  DIMENSIONMATCH(U.isSquare());
+  const unsigned int n = U.nrows;
+  resize(n, n);
+  zeros();
+  for(unsigned int i = 0; i < n; i++)
+  {
+    for(unsigned int j = 0; j <= i; j++)
+      vals[i + j * nrows] = U.vals[j + i * U.nrows]; // L = U^T
+  }
+  setTriangular(true);
+}
+
+void CMatrix::copyLowerTriangle(const CMatrix& A)
+{
+  DIMENSIONMATCH(A.nrows <= A.ncols || A.isSquare());
+  const unsigned int n = A.nrows;
+  resize(n, n);
+  zeros();
+  for(unsigned int j = 0; j < n; j++)
+    for(unsigned int i = j; i < n; i++)
+      vals[i + j * nrows] = A.vals[i + j * A.nrows];
+  setTriangular(true);
+}
+
+void CMatrix::transposeLowerToUpper(const CMatrix& L)
+{
+  DIMENSIONMATCH(L.isSquare());
+  const unsigned int n = L.nrows;
+  resize(n, n);
+  zeros();
+  for(unsigned int i = 0; i < n; i++)
+    for(unsigned int j = 0; j <= i; j++)
+      vals[j + i * nrows] = L.vals[i + j * L.nrows];
+  setTriangular(true);
+}
+
+void CMatrix::symmetriseFromLower(const CMatrix& tril)
+{
+  DIMENSIONMATCH(tril.isSquare());
+  const unsigned int n = tril.nrows;
+  resize(n, n);
+  for(unsigned int i = 0; i < n; i++)
+  {
+    vals[i + i * nrows] = tril.vals[i + i * tril.nrows];
+    for(unsigned int j = 0; j < i; j++)
+    {
+      const double v = tril.vals[i + j * tril.nrows];
+      vals[i + j * nrows] = v;
+      vals[j + i * nrows] = v;
+    }
+  }
+  setSymmetric(true);
+}
+
+void CMatrix::phiTrilHalfDiagFrom(const CMatrix& A)
+{
+  DIMENSIONMATCH(A.isSquare());
+  const unsigned int n = A.nrows;
+  resize(n, n);
+  zeros();
+  for(unsigned int i = 0; i < n; i++)
+  {
+    vals[i + i * nrows] = 0.5 * A.vals[i + i * A.nrows];
+    for(unsigned int j = 0; j < i; j++)
+      vals[i + j * nrows] = A.vals[i + j * A.nrows];
+  }
+  setTriangular(true);
+}
+
+void CMatrix::halveStrictLower()
+{
+  DIMENSIONMATCH(isSquare());
+  for(unsigned int i = 0; i < nrows; i++)
+    for(unsigned int j = 0; j < i; j++)
+    {
+      vals[i + j * nrows] *= 0.5;
+      vals[j + i * nrows] *= 0.5;
+    }
+}
+
+void CMatrix::columnNormsSquared(CMatrix& out) const
+{
+  out.resize(ncols, 1);
+  for(unsigned int j = 0; j < ncols; j++)
+    out.vals[j] = ddot_(nrows, vals + j * nrows, 1, vals + j * nrows, 1);
+}
+
 void CMatrix::copy(const CMatrix& x)
 {
   // Level 1 Blas operation y <- x

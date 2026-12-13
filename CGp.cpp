@@ -2604,18 +2604,12 @@ void CGp::updateAD() const {
           // switch sparseLinalgMode explicitly.
           if(getApproximationType() == DTCVAR)
           {
-            // q_i = ||B_{:,i}||^2
-            diagD.resize(getNumData(), 1);
-            for(unsigned int j = 0; j < getNumData(); j++)
-            {
-              double q = 0.0;
-              for(unsigned int i = 0; i < numActive; i++)
-              {
-                const double bij = B.getVal(i, j);
-                q += bij * bij;
-              }
-              diagD.setVal(getBetaVal() * (diagK.getVal(j) - q), j);
-            }
+            // CIP-005B Phase 1: q_i = ||B_{:,i}||^2 via CMatrix (no NM element loop).
+            CMatrix qCols;
+            B.columnNormsSquared(qCols);
+            diagD.deepCopy(diagK);
+            diagD.axpy(qCols, -1.0);
+            diagD.scale(getBetaVal());
           }
         }
         else
@@ -2659,17 +2653,13 @@ void CGp::updateAD() const {
           // with V = B D^{-1/2} (≡ β^{-1} C when C = I + B Λ^{-1} B^T, Λ_i = diagD_i/β).
           const double alphaPep = (getApproximationType() == PEP) ? pepAlpha : 1.0;
           _whitenKuf(B, K_uf);
-          diagD.resize(getNumData(), 1);
-          for(unsigned int j = 0; j < getNumData(); j++)
-          {
-            double q = 0.0;
-            for(unsigned int i = 0; i < numActive; i++)
-            {
-              const double bij = B.getVal(i, j);
-              q += bij * bij;
-            }
-            diagD.setVal(1.0 + alphaPep * betaValF * (diagK.getVal(j) - q), j);
-          }
+          // CIP-005B Phase 1: column norms in CMatrix; O(N) axpy/scale only.
+          CMatrix qCols;
+          B.columnNormsSquared(qCols);
+          diagD.deepCopy(diagK);
+          diagD.axpy(qCols, -1.0);
+          diagD.scale(alphaPep * betaValF);
+          diagD.add(1.0);
           V.deepCopy(K_uf);
           scaledM.deepCopy(m);
           for(unsigned int j = 0; j < getNumData(); j++)
@@ -3553,12 +3543,8 @@ void CGp::gpCovGrads() const
         CMatrix Afeat(B);
         Afeat.scale(sqrtBeta);
 
-        CMatrix Llow(Mact, Mact);
-        Llow.zeros();
-        for(unsigned int i = 0; i < Mact; i++)
-          for(unsigned int j = 0; j <= i; j++)
-            Llow.setVal(LcholC.getVal(j, i), i, j);
-        Llow.setTriangular(true);
+        CMatrix Llow;
+        Llow.copyUpperToLower(LcholC);
 
         CMatrix Lbar(Mact, Mact);
         Lbar.zeros();
@@ -3647,13 +3633,7 @@ void CGp::gpCovGrads() const
         CMatrix KuuBar;
         cholAdjointUpperBlocked(KuuBar, LcholK, Ubar);
         gK_uu.deepCopy(KuuBar);
-        for(unsigned int i = 0; i < Mact; i++)
-          for(unsigned int j = 0; j < i; j++)
-          {
-            const double v = 0.5 * gK_uu.getVal(i, j);
-            gK_uu.setVal(v, i, j);
-            gK_uu.setVal(v, j, i);
-          }
+        gK_uu.halveStrictLower();
         gK_uu.setSymmetric(true);
       }
       else if(isWhitenedSparseLinalg())
@@ -3722,13 +3702,7 @@ void CGp::gpCovGrads() const
         // cholAdjoint returns tril-pairing Kbar (off-diag = 2 ∂L/∂K_ij).
         // Kernel getGradParams expect Frobenius storage like Legacy (half off-diag).
         gK_uu.deepCopy(KuuBar);
-        for(unsigned int i = 0; i < Mact; i++)
-          for(unsigned int j = 0; j < i; j++)
-          {
-            const double v = 0.5 * gK_uu.getVal(i, j);
-            gK_uu.setVal(v, i, j);
-            gK_uu.setVal(v, j, i);
-          }
+        gK_uu.halveStrictLower();
         gK_uu.setSymmetric(true);
       }
       else
@@ -3873,19 +3847,12 @@ void CGp::gpCovGrads() const
         if(useLq)
         {
           // C = L L^T from LQ of [I, √β V]; Lbar from <Cbar, dC>, then Seeger §4.3.
-          CMatrix Llow(Mact, Mact);
-          Llow.zeros();
-          for(unsigned int i = 0; i < Mact; i++)
-            for(unsigned int j = 0; j <= i; j++)
-              Llow.setVal(LcholC.getVal(j, i), i, j);
-          Llow.setTriangular(true);
+          CMatrix Llow;
+          Llow.copyUpperToLower(LcholC);
           CMatrix tmp(Mact, Mact);
           tmp.gemm(Cbar, Llow, 2.0, 0.0, "n", "n"); // (Cbar+Cbar^T)L with Cbar sym
-          CMatrix Lbar(Mact, Mact);
-          Lbar.zeros();
-          for(unsigned int i = 0; i < Mact; i++)
-            for(unsigned int j = 0; j <= i; j++)
-              Lbar.setVal(tmp.getVal(i, j), i, j);
+          CMatrix Lbar;
+          Lbar.copyLowerTriangle(tmp);
           if(!QlqReady)
           {
             lqFormQ(Qlq, Wlq, tauLq, LcholC);
@@ -3935,13 +3902,7 @@ void CGp::gpCovGrads() const
         CMatrix KuuBar;
         cholAdjointUpperBlocked(KuuBar, LcholK, Ubar);
         gK_uu.deepCopy(KuuBar);
-        for(unsigned int i = 0; i < Mact; i++)
-          for(unsigned int jj = 0; jj < i; jj++)
-          {
-            const double v = 0.5 * gK_uu.getVal(i, jj);
-            gK_uu.setVal(v, i, jj);
-            gK_uu.setVal(v, jj, i);
-          }
+        gK_uu.halveStrictLower();
         gK_uu.setSymmetric(true);
       }
       else
@@ -4156,13 +4117,7 @@ void CGp::gpCovGrads() const
         CMatrix KuuBar;
         cholAdjointUpperBlocked(KuuBar, LcholK, Ubar);
         gK_uu.deepCopy(KuuBar);
-        for(unsigned int i = 0; i < Mact; i++)
-          for(unsigned int jj = 0; jj < i; jj++)
-          {
-            const double v = 0.5 * gK_uu.getVal(i, jj);
-            gK_uu.setVal(v, i, jj);
-            gK_uu.setVal(v, jj, i);
-          }
+        gK_uu.halveStrictLower();
         gK_uu.setSymmetric(true);
       }
       else

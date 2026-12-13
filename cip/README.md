@@ -100,6 +100,8 @@ Code Improvement Proposals (CIPs) document design decisions, track implementatio
 - [CIP-005E](./cip005E.md): `gpc.IVM` façade over native `CIvm` (**Accepted** / In Progress). Wave 1 of CIP-005C.
 - [CIP-005F](./cip005F.md): Python `ParameterTree` façade aligned with GPy post-paramz (**Closed**, `compressed: false` — 2026-12-13; #242–#244). Wave 3 of CIP-005C.
 - [CIP-0054](./cip0054.md): Recover library coverage — deliver [CIP-0039](./cip0039.md), expand gcov run set, tiered hub file gates, Closed-CIP wiring policy (**Closed** — #216/#218/#219). Implements [REQ-0002](../requirements/req0002_runnable-verification.md) / [REQ-0001](../requirements/req0001_contemporary-build.md). No whole-project lcov hard fail.
+- [CIP-0062](./cip0062.md): Control-variable MCMC for dense GP latents at fixed hyperparameters (**Proposed**). Second sampler for [REQ-0020](../requirements/req0020_posterior-samples-of-latent-functions.md); feeds [REQ-0022](../requirements/req0022_ess-vs-approx-verification.md). Core for [CIP-0063](./cip0063.md).
+- [CIP-0063](./cip0063.md): Nonlinear ODE likelihoods for GP latent forces, sampled with control variables (**Proposed**). Builds on [CIP-0062](./cip0062.md); needs a new requirement before Accept (lifts [REQ-001F](../requirements/req001F_latent-force-kernels.md) nonlinear non-goal).
 
 ## Creating a Good CIP
 

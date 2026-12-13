@@ -1091,6 +1091,74 @@ void CMatrix::minRow(CMatrix& m) const
 } 
 
 
+unsigned int CMatrix::pivotedChol(CMatrix& R, double& discardedTrace, double relativeTol)
+{
+  // CIP-0062 Phase 0: LAPACK dpstrf wrapper. lapack-owns-linear-algebra.
+  MATRIXPROPERTIES(isSquare());
+  MATRIXPROPERTIES(isSymmetric());
+  const int n = static_cast<int>(nrows);
+  if(n == 0)
+  {
+    R.resize(0, 0);
+    discardedTrace = 0.0;
+    return 0;
+  }
+
+  double trA = 0.0;
+  for(unsigned int i = 0; i < nrows; i++)
+    trA += getVal(i, i);
+
+  double tol = -1.0;
+  if(relativeTol >= 0.0)
+    tol = relativeTol * (trA / static_cast<double>(n));
+
+  std::vector<int> piv(static_cast<size_t>(n), 0);
+  std::vector<double> work(static_cast<size_t>(2 * n), 0.0);
+  int rank = 0;
+  int info = 0;
+  const char uplo = 'U';
+  const int lda = n;
+  dpstrf_(&uplo, n, vals, lda, piv.data(), rank, tol, work.data(), info);
+  if(info < 0)
+    throw ndlexceptions::Error("dpstrf: illegal argument " + ndlstrutil::itoa(-info));
+  // info > 0: rank-deficient or algorithm stopped early — RANK still valid.
+  setSymmetric(false);
+
+  const unsigned int r = static_cast<unsigned int>(rank);
+  R.resize(r, nrows);
+  R.zeros();
+  // Build R = Ũ Pᵀ so A ≈ Rᵀ R, with Ũ the leading r rows of the upper factor.
+  for(unsigned int k = 0; k < nrows; k++)
+  {
+    const unsigned int orig = static_cast<unsigned int>(piv[k]) - 1u;
+    if(orig >= nrows)
+      throw ndlexceptions::Error("dpstrf: pivot index out of range");
+    if(k < r)
+    {
+      for(unsigned int i = 0; i <= k && i < r; i++)
+        R.setVal(getVal(i, k), i, orig);
+    }
+    else
+    {
+      for(unsigned int i = 0; i < r; i++)
+        R.setVal(getVal(i, k), i, orig);
+    }
+  }
+
+  double captured = 0.0;
+  for(unsigned int i = 0; i < r; i++)
+    for(unsigned int j = 0; j < nrows; j++)
+    {
+      const double v = R.getVal(i, j);
+      captured += v * v;
+    }
+  discardedTrace = trA - captured;
+  // Tiny negative from roundoff → clamp to zero.
+  if(discardedTrace < 0.0 && discardedTrace > -1e-12 * std::max(1.0, std::fabs(trA)))
+    discardedTrace = 0.0;
+  return r;
+}
+
 double CMatrix::jitChol(CMatrix& A, unsigned int maxTries) 
 {
   // this is an upper cholesky

@@ -1,7 +1,7 @@
 ---
 id: "0026"
 title: "GPyc can act as a surrogate in an Emukit-style BO loop"
-status: "In Progress"
+status: "Validated"
 priority: "Low"
 created: "2026-12-12"
 last_updated: "2026-12-13"
@@ -31,7 +31,7 @@ This is a **downstream consumer** harness, not GPy modelling parity. It starts o
 
 ## Notes (Optional)
 
-HOW: [CIP-0061](../cip/cip0061.md). Unblocked: [CIP-0060](../cip/cip0060.md) Closed / [REQ-0025](../requirements/req0025_release-validation-suite.md) Validated. Validate when CIP-0061 Closes.
+HOW: [CIP-0061](../cip/cip0061.md) (**Closed**, #247).
 
 ## References
 
@@ -48,3 +48,6 @@ CIP-0060 Closed and REQ-0025 Validated. REQ-0026 / CIP-0061 remain **Proposed** 
 
 ### 2026-12-13
 CIP-0061 Implemented; acceptance criteria met locally. REQ remains In Progress until CIP Close → Validated.
+
+### 2026-12-13 (validated)
+CIP-0061 Closed via #247. REQ-0026 Validated.

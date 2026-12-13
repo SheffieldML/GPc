@@ -5,6 +5,7 @@
    4. Shape / unsupported-noise invariants.
    CIP-0058: §7 is a table-driven ESS vs Laplace/EP harness (REQ-0022). */
 #include <cmath>
+#include <cstring>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -12,6 +13,7 @@
 #include <vector>
 #include <algorithm>
 #include "CEss.h"
+#include "CLatentLogLik.h"
 #include "CGp.h"
 #include "CKern.h"
 #include "CMean.h"
@@ -1167,6 +1169,65 @@ int main()
     }
     else
       cout << "PASS non-finite CapPointDerivs essLogLikelihood" << endl;
+  }
+
+  // CIP-0062 Phase 1: CNoiseLatentLogLik bitwise-matches essLogLikelihood.
+  {
+    auto checkMatch = [&](const CNoise& noise, const CMatrix& y, const CMatrix& f,
+                          const char* label) {
+      CMatrix scratch, hess(1, 1);
+      const double direct = essLogLikelihood(noise, y, f, scratch, hess);
+      CNoiseLatentLogLik seam(noise, y);
+      if(seam.latentRows() != y.getRows() || seam.latentCols() != y.getCols())
+      {
+        cout << "FAIL " << label << " CNoiseLatentLogLik shape" << endl;
+        fail++;
+        return;
+      }
+      const double via = seam.logLik(f);
+      // Bitwise equality: same double bits through the same oracle path.
+      if(std::memcmp(&direct, &via, sizeof(double)) != 0
+         && !(std::isnan(direct) && std::isnan(via)))
+      {
+        cout << "FAIL " << label << " CNoiseLatentLogLik " << via
+             << " vs essLogLikelihood " << direct << endl;
+        fail++;
+      }
+      else
+        cout << "PASS " << label << " CNoiseLatentLogLik matches essLogLikelihood" << endl;
+    };
+
+    CMatrix y(3, 1), f(3, 1);
+    y.setVal(0.0, 0); y.setVal(2.0, 1); y.setVal(1.0, 2);
+    f.setVal(0.2, 0); f.setVal(-0.4, 1); f.setVal(0.7, 2);
+
+    CPoissonNoise pois(&y);
+    checkMatch(pois, y, f, "Poisson");
+
+    CStudentTNoise st(&y);
+    st.setVariance(1.5);
+    st.setDegFree(4.0);
+    checkMatch(st, y, f, "Student-t");
+
+    CMatrix y01(3, 1), fPr(3, 1);
+    y01.setVal(1.0, 0); y01.setVal(0.0, 1); y01.setVal(1.0, 2);
+    fPr.setVal(0.3, 0); fPr.setVal(-0.5, 1); fPr.setVal(0.1, 2);
+    CProbitNoise pr(&y01);
+    checkMatch(pr, y01, fPr, "probit");
+
+    CGaussianNoise gn(&y);
+    gn.setVariance(0.8);
+    checkMatch(gn, y, f, "Gaussian");
+
+    // Softmax block CapPointDerivs (CIP-005A layout).
+    CMatrix yMc(2, 2), fMc(2, 2);
+    yMc.zeros();
+    yMc.setVal(1.0, 0, 0);
+    yMc.setVal(1.0, 1, 1);
+    fMc.setVal(0.4, 0, 0); fMc.setVal(-0.2, 0, 1);
+    fMc.setVal(-0.1, 1, 0); fMc.setVal(0.3, 1, 1);
+    CSoftmaxNoise sm(&yMc, 2);
+    checkMatch(sm, yMc, fMc, "softmax");
   }
 
   if(fail == 0)

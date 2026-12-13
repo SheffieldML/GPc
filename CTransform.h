@@ -58,6 +58,16 @@ struct CParamLeaf
   }
 };
 
+// CIP-005F Phase B: named nesting over the flat leaf list (GPy ParameterTree.Node).
+// Children are in insertion (paramz / GPy) order. A node either holds nested
+// nodes or leaf indices into the owner's paramLeaves.
+struct CParamNode
+{
+  string name;
+  vector<CParamNode> children;
+  vector<unsigned int> leafIndices;
+};
+
 // This is a base class for non-linear variable transformation.
 class CTransform 
 {
@@ -553,7 +563,7 @@ class CTransformable
   CMatrix& getParamBlock() { return paramBlock; }
   const vector<CParamLeaf>& getParamLeaves() const { return paramLeaves; }
   vector<CParamLeaf>& getParamLeaves() { return paramLeaves; }
-  void clearParamLeaves() { paramLeaves.clear(); }
+  void clearParamLeaves() { paramLeaves.clear(); paramRoot = CParamNode(); }
   void addParamLeaf(const CParamLeaf& leaf) { paramLeaves.push_back(leaf); }
   bool paramLeavesCoverBlock() const;
   // Fill size / transforms / fixed from transArray and the fix mask.
@@ -561,6 +571,15 @@ class CTransformable
   virtual void syncParamLeavesFromIndexLists();
   void setParamFixed(unsigned int index, bool val);
   bool isParamFixed(unsigned int index) const;
+  const CParamNode& getParamRoot() const { return paramRoot; }
+  void rebuildParamTree(const string& rootName);
+  bool findParamLeaf(unsigned int globalIndex, unsigned int& leafIndex, unsigned int& local) const;
+  void setParamTreeTie(unsigned int memberIndex, unsigned int ownerIndex);
+  void clearParamTreeTies();
+  bool isParamTreeFollower(unsigned int index) const;
+  int paramTreeOwner(unsigned int index) const;
+  void flattenParamTree(CMatrix& out) const;
+  void unflattenParamTree(const CMatrix& opt);
   // Allocate 1×nParams block from virtual getParam (not getParams: that prefers
   // the block once sized and would self-copy before fields are loaded).
   void syncParamBlockFromParams()
@@ -587,6 +606,8 @@ class CTransformable
   CMatrix paramBlock;
   vector<CParamLeaf> paramLeaves;
   vector<char> paramFixed;
+  CParamNode paramRoot;
+  vector<int> paramTieOwner;
 
 };
 

@@ -1802,6 +1802,62 @@ int main()
         }
       }
 
+      // CIP-005B Phase 3: Cholesky raw stochastic pack/unpack via CMatrix vech.
+      {
+        const unsigned int N = 10, M = 3;
+        const double beta = 15.0;
+        CMatrix X(N, 1), y(N, 1), Z(M, 1);
+        for(unsigned int i = 0; i < N; i++)
+          {
+            X.setVal(-1.0 + 2.0 * (double)i / (double)(N - 1), i, 0);
+            y.setVal(0.4 * X.getVal(i, 0), i, 0);
+          }
+        for(unsigned int k = 0; k < M; k++)
+          Z.setVal(-0.8 + 1.6 * (double)k / (double)(M - 1), k, 0);
+        CMlpKern kern(X);
+        kern.setParam(1.0, 0);
+        kern.setParam(1.0, 1);
+        kern.setParam(1.0, 2);
+        CSvgp sv(&kern, &X, &y, Z, beta, 0);
+        // Points inducing has no raw snapshot; weight-space does (CIP-0049).
+        sv.setInducingType("weightspace");
+        sv.setQParamMode(CSvgp::QModeCholesky);
+        sv.naturalGradientStep(0.5);
+        const double elbo0 = sv.elbo();
+        const CMatrix m0 = sv.getWhitenedMean();
+        const CMatrix S0 = sv.getWhitenedCov(0);
+
+        CMatrix raw;
+        sv.getRawStochasticParams(raw);
+        expect(raw.getRows() == 1 && raw.getCols() == sv.getStochasticNumParams(),
+               "CIP-005B: raw stochastic vector width");
+        CMatrix raw2(raw);
+        raw2.setVal(raw.getVal(0) + 1e-4, 0);
+        sv.setRawStochasticParams(raw2);
+        CMatrix raw3;
+        sv.getRawStochasticParams(raw3);
+        expect(fabs(raw3.getVal(0) - raw2.getVal(0)) < 1e-14,
+               "CIP-005B: raw stochastic round-trip after perturb");
+        sv.setRawStochasticParams(raw);
+        expect(fabs(sv.elbo() - elbo0) < 1e-9,
+               "CIP-005B: ELBO restored after raw stochastic round-trip");
+        expect(maxAbsDiff(sv.getWhitenedMean(), m0) < 1e-12,
+               "CIP-005B: whitened mean restored after raw pack");
+        expect(maxAbsDiff(sv.getWhitenedCov(0), S0) < 1e-10,
+               "CIP-005B: whitened cov restored after unpack+syrk");
+
+        vector<unsigned int> all(N);
+        for(unsigned int i = 0; i < N; i++) all[i] = i;
+        CMatrix gQ;
+        sv.qParamsGrad(gQ, all);
+        expect(gQ.getCols() == sv.getQParamNum() && std::isfinite(gQ.getVal(0)),
+               "CIP-005B: qParamsGrad/packQGradsFromMS finite");
+        CMatrix gKl;
+        const double kl = sv.klQ(&gKl);
+        expect(std::isfinite(kl) && gKl.getCols() == sv.getQParamNum(),
+               "CIP-005B: klGradPackedQ finite");
+      }
+
       // CIP-002A Phase 5: .model stream round-trip preserves kernel, Z, β, q.
       {
         const unsigned int N = 12, M = 4, q = 2;

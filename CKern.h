@@ -480,6 +480,9 @@ class CKern : public CMatInterface, public CStreamInterface, public CTransformab
   {
     return nParams;
   }
+  // CIP-005B Phase 3: one leaf per named parameter + contiguous paramBlock.
+  void initParamBlockLeaves();
+  void syncParamBlockEntry(unsigned int paramNo, double val);
   // Assign a name to the kernel parameters.
   void setParamName(const string name, unsigned int index)
     {
@@ -718,6 +721,8 @@ class CComponentKern : public CKern
       addTransform(kern->getTransform(i), kern->getTransformIndex(i)+oldNParams);
     setStationary(isStationary() && kern->isStationary());
     components.push_back(std::move(kern));
+    // CIP-005B Phase 3: compound owns a flat paramBlock covering all children.
+    initParamBlockLeaves();
     return static_cast<unsigned int>(components.size()-1);
   }
   virtual void setParam(double val, unsigned int paramNo)
@@ -730,6 +735,7 @@ class CComponentKern : public CKern
       if(paramNo <= end)
       {
 	components[i]->setParam(val, paramNo-start);
+	syncParamBlockEntry(paramNo, val);
 	return;
       }      
       start = end + 1;

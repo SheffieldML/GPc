@@ -108,6 +108,50 @@ void CMatrix::columnNormsSquared(CMatrix& out) const
     out.vals[j] = ddot_(nrows, vals + j * nrows, 1, vals + j * nrows, 1);
 }
 
+void CMatrix::packLowerTri(CMatrix& out, unsigned int offset) const
+{
+  DIMENSIONMATCH(isSquare());
+  const unsigned int n = nrows;
+  const unsigned int nPacked = n * (n + 1) / 2;
+  DIMENSIONMATCH(out.getRows() == 1);
+  DIMENSIONMATCH(offset + nPacked <= out.getCols());
+  unsigned int k = offset;
+  for(unsigned int c = 0; c < n; c++)
+    for(unsigned int r = c; r < n; r++)
+      out.vals[k++] = vals[r + c * nrows];
+}
+
+void CMatrix::unpackLowerTri(const CMatrix& packed, unsigned int offset)
+{
+  DIMENSIONMATCH(isSquare());
+  const unsigned int n = nrows;
+  const unsigned int nPacked = n * (n + 1) / 2;
+  DIMENSIONMATCH(packed.getRows() == 1);
+  DIMENSIONMATCH(offset + nPacked <= packed.getCols());
+  zeros();
+  unsigned int k = offset;
+  for(unsigned int c = 0; c < n; c++)
+    for(unsigned int r = c; r < n; r++)
+      vals[r + c * nrows] = packed.vals[k++];
+  setTriangular(true);
+}
+
+void CMatrix::copyColToRowSegment(CMatrix& out, unsigned int j, unsigned int offset) const
+{
+  BOUNDCHECK(j < ncols);
+  DIMENSIONMATCH(out.getRows() == 1);
+  DIMENSIONMATCH(offset + nrows <= out.getCols());
+  dcopy_(nrows, vals + j * nrows, 1, out.vals + offset, 1);
+}
+
+void CMatrix::copyRowSegmentToCol(const CMatrix& in, unsigned int offset, unsigned int j)
+{
+  BOUNDCHECK(j < ncols);
+  DIMENSIONMATCH(in.getRows() == 1);
+  DIMENSIONMATCH(offset + nrows <= in.getCols());
+  dcopy_(nrows, in.vals + offset, 1, vals + j * nrows, 1);
+}
+
 void CMatrix::copy(const CMatrix& x)
 {
   // Level 1 Blas operation y <- x

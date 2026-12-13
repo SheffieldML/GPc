@@ -461,6 +461,15 @@ public:
   void halveStrictLower();
   // Column squared norms into an ncols×1 vector (BLAS ddot per column).
   void columnNormsSquared(CMatrix& out) const;
+  // CIP-005B Phase 3: vech(tril) including diagonal → row vector at offset
+  // (column-by-column: for c=0..n-1, rows c..n-1). Length n(n+1)/2.
+  void packLowerTri(CMatrix& out, unsigned int offset = 0) const;
+  // Inverse of packLowerTri into this square matrix (upper zeroed).
+  void unpackLowerTri(const CMatrix& packed, unsigned int offset = 0);
+  // Copy column j into a 1×* row vector starting at offset (BLAS dcopy).
+  void copyColToRowSegment(CMatrix& out, unsigned int j, unsigned int offset) const;
+  // Inverse: fill column j from out[offset .. offset+nrows).
+  void copyRowSegmentToCol(const CMatrix& in, unsigned int offset, unsigned int j);
   // Scale the matrix by a constant alpha.
   void scale(double alpha)
   {

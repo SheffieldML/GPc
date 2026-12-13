@@ -884,6 +884,28 @@ void CKern::initDefaultActiveDims()
   for(unsigned int i=0; i<inputDim; i++)
     activeDims[i] = i;
 }
+
+void CKern::initParamBlockLeaves()
+{
+  // CIP-005B Phase 3: one leaf per optimiser coordinate (name from getParamName).
+  clearParamLeaves();
+  const unsigned int n = getNumParams();
+  for(unsigned int i = 0; i < n; i++)
+  {
+    CParamLeaf leaf;
+    leaf.name = getParamName(i);
+    leaf.offset = i;
+    addParamLeaf(leaf);
+  }
+  syncParamBlockFromParams();
+}
+
+void CKern::syncParamBlockEntry(unsigned int paramNo, double val)
+{
+  if(paramBlockActive())
+    getParamBlock().setVal(val, paramNo);
+}
+
 bool CKern::isDefaultActiveDims() const
 {
   if(activeDims.size()!=inputDim)
@@ -1556,13 +1578,7 @@ void CWhiteKern::_init()
 void CWhiteKern::setInitParam()
 {
   variance = exp(-2.0);
-  // CIP-005B Phase 3: pilot contiguous leaf for the single variance parameter.
-  clearParamLeaves();
-  CParamLeaf leaf;
-  leaf.name = "variance";
-  leaf.offset = 0;
-  addParamLeaf(leaf);
-  syncParamBlockFromParams();
+  initParamBlockLeaves();
 }
 
 inline double CWhiteKern::diagComputeElement(const CMatrix& X, unsigned int index) const
@@ -1586,8 +1602,7 @@ void CWhiteKern::setParam(double val, unsigned int paramNo)
   default:
     throw ndlexceptions::Error("Requested parameter doesn't exist.");
   }
-  if(paramBlockActive())
-    getParamBlock().setVal(val, paramNo);
+  syncParamBlockEntry(paramNo, val);
 }
 // Parameters are kernel parameters
 double CWhiteKern::getParam(unsigned int paramNo) const
@@ -1850,7 +1865,8 @@ void CBiasKern::_init()
 
 void CBiasKern::setInitParam()
 {
-  variance = exp(-2.0);  
+  variance = exp(-2.0);
+  initParamBlockLeaves();
 }
 
 double CBiasKern::diagComputeElement(const CMatrix& X, unsigned int index) const
@@ -1875,6 +1891,7 @@ void CBiasKern::setParam(double val, unsigned int paramNo)
   default:
     throw ndlexceptions::Error("Requested parameter doesn't exist.");
   }
+  syncParamBlockEntry(paramNo, val);
 }
 double CBiasKern::getParam(unsigned int paramNo) const
 {
@@ -2249,6 +2266,7 @@ void CRbfKern::setInitParam()
 {
   inverseWidth = 1.0;
   variance = 1.0;
+  initParamBlockLeaves();
 }
 
 inline double CRbfKern::diagComputeElement(const CMatrix& X, unsigned int index) const
@@ -2277,6 +2295,7 @@ void CRbfKern::setParam(double val, unsigned int paramNo)
     throw ndlexceptions::Error("Requested parameter doesn't exist.");
   }
   invalidateWorkspace();
+  syncParamBlockEntry(paramNo, val);
 }
 double CRbfKern::getParam(unsigned int paramNo) const
 {
@@ -3762,7 +3781,8 @@ void CMlpKern::setInitParam()
 {
   weightVariance = 10.0;
   biasVariance = 10.0;
-  variance = 1.0;  
+  variance = 1.0;
+  initParamBlockLeaves();
 }
 
 inline double CMlpKern::diagComputeElement(const CMatrix& X, unsigned int index) const
@@ -3789,6 +3809,7 @@ void CMlpKern::setParam(double val, unsigned int paramNo)
   default:
     throw ndlexceptions::Error("Requested parameter doesn't exist.");
   }
+  syncParamBlockEntry(paramNo, val);
 }
 double CMlpKern::getParam(unsigned int paramNo) const
 {
@@ -7215,6 +7236,21 @@ void CMlpardKern::setInitParam()
   {
     addTransform(CTransform::defaultZeroOne(), i);
   }
+  // CIP-005B Phase 3: scalar leaves + one scales leaf with shape {d}.
+  clearParamLeaves();
+  for(unsigned int i = 0; i < 3; i++)
+  {
+    CParamLeaf leaf;
+    leaf.name = getParamName(i);
+    leaf.offset = i;
+    addParamLeaf(leaf);
+  }
+  CParamLeaf scalesLeaf;
+  scalesLeaf.name = "inputScale";
+  scalesLeaf.shape.push_back(getInputDim());
+  scalesLeaf.offset = 3;
+  addParamLeaf(scalesLeaf);
+  syncParamBlockFromParams();
 }
 
 double CMlpardKern::diagComputeElement(const CMatrix& X, unsigned int index) const
@@ -7253,6 +7289,7 @@ void CMlpardKern::setParam(double val, unsigned int paramNo)
       throw ndlexceptions::Error("Requested parameter doesn't exist.");
     }  
   }
+  syncParamBlockEntry(paramNo, val);
 }
 double CMlpardKern::getParam(unsigned int paramNo) const
 {

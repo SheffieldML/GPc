@@ -17,8 +17,8 @@ Last refresh: **2026-12-13** (post Waves 1–2 / CIP-005A / CIP-0055 Closed).
 | Weight-space inducing | [CIP-0028](../../cip/cip0028.md) | [`examples/weightspace_ridge_1d.ipynb`](../examples/weightspace_ridge_1d.ipynb) |
 | `basic_classification` (EP) | [cgp_ep_classification](../../docs/tutorials/cgp_ep_classification.md); IVM large-\(N\) — [ivm_unitsquare](../../docs/tutorials/ivm_unitsquare.md) | [`examples/basic_classification.ipynb`](../examples/basic_classification.ipynb); `gpc.GPClassification` EP/Laplace (CIP-0036) with `ep_eta` / `ep_delta` / `laplace_*` knobs. Sparse EP: `SparseGPClassification(..., inference="ep")` or `approx="epdtc"` ([CIP-005D](../../cip/cip005D.md); [`examples/sparse_ep_classification.py`](../examples/sparse_ep_classification.py)). IVM: `gpc.IVM` ([CIP-005E](../../cip/cip005E.md); [`examples/ivm_unitsquare.py`](../examples/ivm_unitsquare.py)) |
 | Coregionalization / ICM | [coregionalization_toy](../../docs/tutorials/coregionalization_toy.md) | `gpc.kern.Coregionalize` / `IndexWhite`, `gpc.util.multioutput`, `GPCoregionalizedRegression` (CIP-0038 Phase D). Sparse MixedNoise object-graph teaching still thin |
-| GPLVM / Bayesian GPLVM / MRD | [gplvm_oil100](../../docs/tutorials/gplvm_oil100.md), [bgplvm_oil100](../../docs/tutorials/bgplvm_oil100.md), [mrd](../../docs/tutorials/mrd.md) | `gpc.models.GPLVM`, `BayesianGPLVM`, `MRD` (CIP-0039). SVI / minibatch: `gpc.SviBayesianGPLVM` / `gpc.models.SviBayesianGPLVM` (CIP-005C Wave 2 / CIP-0030); notebook cell still thin — see [fill-thin-notebook-cells](../../backlog/documentation/2026-12-13_cip005C-fill-thin-notebook-cells.md) |
-| SVGP (uncollapsed) | [svgp](../../docs/tutorials/svgp.md) | `gpc.models.SVGP` / `gpc.models.CSvgp` ([CIP-002A](../../cip/cip002A.md) / CIP-005C Wave 2) — Hensman uncollapsed; not GPy `core.SVGP` API identity |
+| GPLVM / Bayesian GPLVM / MRD | [gplvm_oil100](../../docs/tutorials/gplvm_oil100.md), [bgplvm_oil100](../../docs/tutorials/bgplvm_oil100.md), [mrd](../../docs/tutorials/mrd.md) | `gpc.models.GPLVM`, `BayesianGPLVM`, `MRD` (CIP-0039). SVI / minibatch: `gpc.SviBayesianGPLVM` — [`examples/svi_bayesian_gplvm.ipynb`](../examples/svi_bayesian_gplvm.ipynb) (CIP-005C Wave 2 / CIP-0030) |
+| SVGP (uncollapsed) | [svgp](../../docs/tutorials/svgp.md) | `gpc.models.SVGP` / `CSvgp` — [`examples/hensman_svgp.ipynb`](../examples/hensman_svgp.ipynb) ([CIP-002A](../../cip/cip002A.md) / CIP-005C Wave 2); not GPy `core.SVGP` API identity |
 | Deep GP (DSVI) | [deepgp](../../docs/tutorials/deepgp.md) | `gpc.models.DeepGP` ([CIP-0035](../../cip/cip0035.md)) |
 | Likelihood zoo / links | [likelihood_zoo](../../docs/tutorials/likelihood_zoo.md) | `gpc.likelihoods` + Laplace / GH VE where supported ([CIP-003A](../../cip/cip003A.md) / [CIP-004E](../../cip/cip004E.md)); EP cavity for Poisson/Student-t ([CIP-0059](../../cip/cip0059.md)) |
 | Warped / TP / state-space | native tests | `WarpedGP`, `InputWarpedGP`, `TPRegression` ([CIP-0052](../../cip/cip0052.md)); `StateSpace` + `gpc.kern.sde_*` ([CIP-004B](../../cip/cip004B.md)) |
@@ -40,14 +40,14 @@ These are **open gaps or teaching holes**, not missing class names.
 
 | Topic | Status | Owner |
 |---|---|---|
-| Sparse EP / EPDTC classification | Done — `SparseGPClassification(..., inference="ep")` | [CIP-005D](../../cip/cip005D.md); [`examples/sparse_ep_classification.py`](../examples/sparse_ep_classification.py) |
-| IVM as a `gpc` classifier | Done — `gpc.IVM` | [CIP-005E](../../cip/cip005E.md); [`examples/ivm_unitsquare.py`](../examples/ivm_unitsquare.py) |
-| SVI Bayesian GPLVM façade | Done — `gpc.SviBayesianGPLVM` (notebook cell thin) | CIP-005C Wave 2 / CIP-0030 |
+| Sparse EP / EPDTC classification | Done — notebook + script | [CIP-005D](../../cip/cip005D.md); [`sparse_ep_classification.ipynb`](../examples/sparse_ep_classification.ipynb) |
+| IVM as a `gpc` classifier | Done — notebook + script | [CIP-005E](../../cip/cip005E.md); [`ivm_unitsquare.ipynb`](../examples/ivm_unitsquare.ipynb) |
+| SVI Bayesian GPLVM façade | Done — notebook + script | [`svi_bayesian_gplvm.ipynb`](../examples/svi_bayesian_gplvm.ipynb) |
+| Hensman uncollapsed SVGP | Done — notebook + script | [`hensman_svgp.ipynb`](../examples/hensman_svgp.ipynb) |
 | Multi-class / block ESS | Done — `elliptical_slice` → `(S,N,C)` | [CIP-005A](../../cip/cip005A.md) Closed |
 | EP `eta`/`delta` and Laplace knobs | Done on `GPClassification` | CIP-005C Wave 2 |
 | Windows binary wheels | Done — hard-gated `windows-2022` + delvewheel | [CIP-0055](../../cip/cip0055.md) Closed |
 | Sparse `likelihood.variance` teaching | Docs follow-on | [`2026-11-21_cip0027-python-sparse-likelihood-variance`](../../backlog/features/2026-11-21_cip0027-python-sparse-likelihood-variance.md) |
-| Thin Notebook cells (sparse EP, IVM, SVI BGPLVM, Hensman SVGP) | Ready backlog | [`2026-12-13_cip005C-fill-thin-notebook-cells`](../../backlog/documentation/2026-12-13_cip005C-fill-thin-notebook-cells.md) |
 | `ParameterTree` / post-paramz API | Proposed (gated on CIP-005B Part 4 / `0.1.0`) | [CIP-005F](../../cip/cip005F.md) |
 | Full GPy/`paramz` object graph, regex indexing | Non-goal (use paths / ParameterTree) | [REQ-0024](../../requirements/req0024_gpy-116-full-equivalence.md) |
 

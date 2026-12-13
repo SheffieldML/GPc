@@ -110,7 +110,7 @@ Waves 1–4 child CIPs are Closed except Wave 3 ([CIP-005F](./cip005F.md) still 
 | Task | Purpose |
 |---|---|
 | [2026-12-13_cip005C-refresh-tutorial-checklist](../backlog/documentation/2026-12-13_cip005C-refresh-tutorial-checklist.md) | Wave 4: checklist + matrix teaching row — **Completed** |
-| [2026-12-13_cip005C-fill-thin-notebook-cells](../backlog/documentation/2026-12-13_cip005C-fill-thin-notebook-cells.md) | Wave 4: thin Notebook cells for Wave 1–2 surfaces |
+| [2026-12-13_cip005C-fill-thin-notebook-cells](../backlog/documentation/2026-12-13_cip005C-fill-thin-notebook-cells.md) | Wave 4: thin Notebook cells for Wave 1–2 surfaces — **Completed** |
 | [2026-12-13_cip005C-close-after-parametertree](../backlog/features/2026-12-13_cip005C-close-after-parametertree.md) | Gate: Accept/Close 005F → REQ-0024 Validated → Close 005C |
 
 No CIP-005F implementation tasks yet (CIP still Proposed). Public-name audit already Completed.

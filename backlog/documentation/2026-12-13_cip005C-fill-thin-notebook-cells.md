@@ -1,7 +1,7 @@
 ---
 id: "2026-12-13_cip005C-fill-thin-notebook-cells"
 title: "CIP-005C: fill thin Notebook cells for Wave 1–2 surfaces"
-status: "Ready"
+status: "Completed"
 priority: "Low"
 created: "2026-12-13"
 last_updated: "2026-12-13"
@@ -32,9 +32,9 @@ Priority surfaces (already have Python examples or constructors):
 
 ## Acceptance Criteria
 
-- [ ] Each priority surface has either a package-local notebook under `python/examples/` or an explicit matrix Notebook cell pointing at SheffieldML/notebook
-- [ ] Matrix Notebook column updated; no new `missing` modelling rows
-- [ ] Smoke: notebook or twin script runs under current `gpc` without local C++ rebuild instructions beyond `python/README.md`
+- [x] Each priority surface has either a package-local notebook under `python/examples/` or an explicit matrix Notebook cell pointing at SheffieldML/notebook
+- [x] Matrix Notebook column updated; no new `missing` modelling rows
+- [x] Smoke: notebook or twin script runs under current `gpc` without local C++ rebuild instructions beyond `python/README.md`
 
 ## Implementation Notes
 
@@ -45,9 +45,14 @@ Priority surfaces (already have Python examples or constructors):
 
 - CIP: 005C
 - Depends: `2026-12-13_cip005C-refresh-tutorial-checklist`
+- Notebooks: `sparse_ep_classification`, `ivm_unitsquare`, `svi_bayesian_gplvm`, `hensman_svgp`
 
 ## Progress Updates
 
 ### 2026-12-13
 
 Task created as CIP-005C backlog breakdown (Wave 4 teaching).
+
+### 2026-12-13 (completed)
+
+Added four Colab-ready notebooks (+ SVI/SVGP twin scripts). Matrix Notebook cells filled; subset checklist updated. Smoke: all four `.py` twins pass under `PYTHONPATH=python`.

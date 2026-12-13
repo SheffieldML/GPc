@@ -6,7 +6,7 @@ Pin: **GPy 1.16.0**. Status legend: `ok` | `thin` | `missing` | `nongoal`.
 
 The gaps table in [python-facade.md](./python-facade.md) is a short view of `missing`/`thin` rows here.
 
-Last audit refresh: **2026-12-13** (tutorial ↔ façade checklist refreshed; ParameterTree still `missing`).
+Last audit refresh: **2026-12-13** (tutorial checklist + Wave 1–2 teaching notebooks; ParameterTree still `missing`).
 
 ## Models / inference
 
@@ -14,15 +14,15 @@ Last audit refresh: **2026-12-13** (tutorial ↔ façade checklist refreshed; Pa
 |---|---|---|---|---|---|---|
 | `GPRegression` | `CGp` FTC | `models.GPRegression` | python tests | `toy_1d_regression` | ok | CIP-001D |
 | `SparseGPRegression` / VarDTC | `CGp` DTCVAR | `SparseGPRegression` | python tests | `sparse_gp_regression_1d` | ok | CIP-0026/27 |
-| Collapsed sparse alias `SVGP` | — | `models.SVGP` wraps `CSvgp`; FutureWarning on old `approx` usage | `test_cip005C_wave2` | thin | ok | CIP-005C Wave 2 |
-| Hensman `core.SVGP` | `CSvgp` | `models.CSvgp` | `testSvgp` | thin | ok | CIP-005C Wave 2 |
+| Collapsed sparse alias `SVGP` | — | Prefer `SparseGPRegression`; old `SVGP(approx=…)` → FutureWarning | `test_cip005C_wave2` | `sparse_gp_regression_1d` | ok | CIP-005C Wave 2 |
+| Hensman `core.SVGP` | `CSvgp` | `models.SVGP` / `models.CSvgp` | `testSvgp` / `test_cip005C_wave2` | `hensman_svgp` | ok | CIP-005C Wave 2 |
 | `GPClassification` EP/Laplace FTC | `CGp` EP/Laplace | `GPClassification` | CIP-0036 | `basic_classification` | ok | CIP-0033/36 |
 | EP `eta`/`delta` knobs | `CEpInference` | `GPClassification.ep_eta/ep_delta` | `test_gp_classification` | — | ok | CIP-005C Wave 2 |
 | Laplace `tol`/`jitter`/`max_iters` | `CLaplaceInference` | `GPClassification.laplace_*` | `test_gp_classification` | — | ok | CIP-005C Wave 2 |
-| Sparse EP / EPDTC classification | `CGp` EPDTC | `SparseGPClassification(..., inference="ep")` | CIP-005D | `examples/sparse_ep_classification.py` | ok | CIP-005D |
-| IVM classifier | `CIvm` | `models.IVM` / `gpc.IVM` | CIP-005E | `examples/ivm_unitsquare.py` | ok | CIP-005E |
+| Sparse EP / EPDTC classification | `CGp` EPDTC | `SparseGPClassification(..., inference="ep")` | CIP-005D | `sparse_ep_classification` | ok | CIP-005D |
+| IVM classifier | `CIvm` | `models.IVM` / `gpc.IVM` | CIP-005E | `ivm_unitsquare` | ok | CIP-005E |
 | `GPLVM` / `BayesianGPLVM` / `MRD` | `CGplvm` / `CBayesGplvm` / `CMrd` | matching façades | CIP-0039 | thin | ok | CIP-0039 |
-| SVI Bayesian GPLVM | `CSviBayesGplvm` | `models.SviBayesianGPLVM` | `test_cip005C_wave2` | — | ok | CIP-005C Wave 2 / CIP-0030 |
+| SVI Bayesian GPLVM | `CSviBayesGplvm` | `models.SviBayesianGPLVM` | `test_cip005C_wave2` | `svi_bayesian_gplvm` | ok | CIP-005C Wave 2 / CIP-0030 |
 | `BayesianGPLVMMiniBatch` | CIP-0051 | façade | CIP-0051 | thin | ok | CIP-0051 |
 | `SparseGPClassificationUncertainInput` | CIP-0051 | façade | CIP-0051 | thin | ok | CIP-0051 |
 | `PEP` sparse | `CGp` PEP | approx=`pep` | CIP-0051 | thin | ok | CIP-0051 |

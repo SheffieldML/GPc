@@ -150,7 +150,7 @@ python-gpc-test: python-gpc
 # $(LIBGP_OBJS) — Make evaluates prerequisites immediately (CIP-004B CI fix).
 # CIP-001D / CIP-0035 / CIP-004B: GPLVM façades + DeepGP + SDE/state-space in libgp.
 KERN_OBJS = CKern.o CSde.o
-LIBGP_OBJS = CGp.o CStateSpace.o CInducing.o CCholAdjoint.o CLQAdjoint.o CClctrl.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o CInlaHyperparameters.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CMultioutput.o CDist.o ndlassert.o CMltools.o CGplvm.o CBayesGplvm.o CSviBayesGplvm.o CIvm.o CMrd.o CSvgp.o CAdam.o CStochasticOptimisable.o CDeepGp.o CHmc.o CEss.o CWhitenedJointTarget.o CVariationalTarget.o CJson.o CInterchange.o
+LIBGP_OBJS = CGp.o CStateSpace.o CInducing.o CCholAdjoint.o CLQAdjoint.o CClctrl.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o CInlaHyperparameters.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CMultioutput.o CDist.o ndlassert.o CMltools.o CGplvm.o CBayesGplvm.o CSviBayesGplvm.o CIvm.o CMrd.o CSvgp.o CAdam.o CStochasticOptimisable.o CDeepGp.o CHmc.o CEss.o CLatentLogLik.o CWhitenedJointTarget.o CVariationalTarget.o CJson.o CInterchange.o
 
 # CIP-0013: objective+gradient timing harness (use RELEASE=1 for timed builds).
 bench: benchGPc
@@ -603,7 +603,7 @@ testHmc: testHmc.o CHmc.o CGplvm.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o
 
 # CIP-0053: ESS verification (analytic Gaussian, 1-D probit grid, seed, shapes,
 # likelihood adapter, CGp kernel-only prior).
-testEss: testEss.o CEss.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
+testEss: testEss.o CEss.o CLatentLogLik.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 # CIP-0057: whitened joint HMC target (FD grads, refusals, seed, reject restore).

@@ -25,7 +25,7 @@ Implement [CIP-0062](../../cip/cip0062.md): control-variable Metropolis–Hastin
 ## Acceptance Criteria
 
 - [x] Phase 0: `CMatrix::pivotedChol` (`dpstrf`) with rank / discarded-trace tests
-- [ ] Phase 1: `CLatentLogLik` / `CNoiseLatentLogLik` bitwise-equal to `essLogLikelihood`
+- [x] Phase 1: `CLatentLogLik` / `CNoiseLatentLogLik` bitwise-equal to `essLogLikelihood`
 - [ ] Phase 2: `CControlVar` with explicit \(\mathbf X_c\); gates G1–G4
 - [ ] Phase 3: placement + adaptive \(M\) (burn-in only); gates G5–G6
 - [ ] Phase 4: `CGp` / Python / CSV / CIP-0058 harness column
@@ -38,3 +38,6 @@ Task created (Ready) after CIP-0062 Accept. Branch: `cip0062-control-variable-mc
 
 ### 2026-12-13 (Phase 0)
 `pivotedChol` + `testPivotedChol` landed; status In Progress.
+
+### 2026-12-13 (Phase 1)
+`CLatentLogLik` / `CNoiseLatentLogLik`; `testEss` bitwise match across CapPointDerivs zoo.

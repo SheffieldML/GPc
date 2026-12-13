@@ -92,8 +92,24 @@ Optional extras (not required for `import gpc` or core tests):
 
 ```bash
 pip install "GPyc[plot]"        # or: pip install matplotlib
+pip install "GPyc[emukit]"      # CIP-0061 Emukit BO surrogate smokes
 pip install pods jupyter        # notebooks / examples
 # or: pip install -e "python/[plot,examples,test]"
+```
+
+### Emukit BO surrogate ([CIP-0061](../cip/cip0061.md) / [REQ-0026](../requirements/req0026_emukit-downstream-harness.md))
+
+`gpc.emukit.GPcModelWrapper` duck-types Emukit’s `IModel` over `GPRegression` / `SparseGPRegression`. Emukit stays optional; default unit / wheel CI skips via `pytest.importorskip("emukit")`.
+
+```python
+import numpy as np
+from gpc.emukit import GPcModelWrapper
+
+X = np.random.rand(5, 1)
+Y = np.sin(3 * X)
+model = GPcModelWrapper.from_regression(X, Y)
+model.optimize()
+# Plug into Emukit ExpectedImprovement / BayesianOptimizationLoop…
 ```
 
 ```python

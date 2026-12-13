@@ -66,7 +66,9 @@ Porting map: [`python/docs/gpy_side_by_side.md`](../python/docs/gpy_side_by_side
 
 ## Release validation ([CIP-0060](../cip/cip0060.md) / [REQ-0025](../requirements/req0025_release-validation-suite.md))
 
-`python/release_validation/` holds short construct → train → predict/sample idioms keyed to the capability matrix, plus persistence smokes. Run with `pytest python/release_validation -m release`. Matrix drift: `python python/scripts/check_capability_matrix.py`. Soft CI: `.github/workflows/release-validation.yml`; wheel `test-command` can include the release marker. Emukit downstream smokes stay [CIP-0061](../cip/cip0061.md).
+`python/release_validation/` holds short construct → train → predict/sample idioms keyed to the capability matrix, plus persistence smokes. Run with `pytest python/release_validation -m release`. Matrix drift: `python python/scripts/check_capability_matrix.py`. Soft CI: `.github/workflows/release-validation.yml`; wheel `test-command` can include the release marker.
+
+**Emukit BO surrogate** ([CIP-0061](../cip/cip0061.md) / [REQ-0026](../requirements/req0026_emukit-downstream-harness.md)): `gpc.emukit.GPcModelWrapper` is a thin duck-typed Emukit `IModel` over `GPRegression` / `SparseGPRegression`. Install `GPyc[emukit]` for the optional loop smokes under `python/release_validation/emukit_smokes/` (`pytest -m emukit`); without Emukit they skip via `importorskip`. Adapter unit tests in `python/tests/test_cip0061_emukit_adapter.py` never require Emukit. The smoke directory is deliberately not named `emukit/` so it cannot shadow the installed Emukit package on `PYTHONPATH`.
 
 ## Likelihood zoo ([CIP-003A](../cip/cip003A.md) / [CIP-003E](../cip/cip003E.md) / [CIP-004E](../cip/cip004E.md))
 

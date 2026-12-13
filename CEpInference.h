@@ -25,10 +25,15 @@ class CEpInference
   CEpInference();
 
   void setMaxIters(unsigned int n) { maxIters = n; }
-  void setEta(double e) { eta = e; }
-  void setDelta(double d) { delta = d; }
+  void setEta(double e) { eta = e; invalidateWarmSites(); }
+  void setDelta(double d) { delta = d; invalidateWarmSites(); }
   void setTol(double t) { tol = t; }
-  void setJitter(double j) { jitter = j; }
+  void setJitter(double j) { jitter = j; invalidateWarmSites(); }
+  // GPy default is sequential rank-1 site updates (parallel_updates=False).
+  // Parallel mode keeps the original full-sweep update for fixtures.
+  void setParallelUpdates(bool on) { sequentialUpdates = !on; }
+  bool parallelUpdates() const { return !sequentialUpdates; }
+  void invalidateWarmSites() { warmValid = false; }
   double getEta() const { return eta; }
   double getDelta() const { return delta; }
   double getTol() const { return tol; }
@@ -44,7 +49,8 @@ class CEpInference
              CEpSites& sites,
              CMatrix& mu,
              CMatrix& varDiag,
-             const CMatrix* m0OrNull = 0);
+             const CMatrix* m0OrNull = 0,
+             bool refreshOnly = false);
 
   // After a successful run: dL/dK = ½(ααᵀ − W) with W=(K+Σ̃)^{-1} (GPy).
   // Out must be N×N; written symmetric.
@@ -69,13 +75,17 @@ class CEpInference
   // likelihood, summed over latents (GPy's _ep_marginal per latent, with the
   // per-datum log Z entering once per block). For a blockSize-1 likelihood and
   // K = 1 this is the usual EP; for Gaussian noise it equals the exact marginal.
+  // refreshOnly: one posterior from the sites already in `sites` (no site
+  // loop). Uses the cached log Z_tilde from the last full run. This is GPy's
+  // alternated mode: EP once, then a Cholesky per hyperparameter step.
   double runBlock(const std::vector<CMatrix>& Ks,
                   const CMatrix& Y,
                   const CNoise& noise,
                   CEpSites& sites,
                   CMatrix& mu,
                   CMatrix& varDiag,
-                  const CMatrix* m0OrNull = 0);
+                  const CMatrix* m0OrNull = 0,
+                  bool refreshOnly = false);
   // After runBlock: dL/dK for latent k (N x N, symmetric); ½(ααᵀ − W) as in fillDLDK.
   void fillDLDKBlock(unsigned int k, CMatrix& dLdK) const;
   // Posterior at test inputs for latent k.
@@ -92,7 +102,8 @@ class CEpInference
   double runDTC(const CMatrix& Kmm, const CMatrix& Kmn,
                 const CMatrix& Y, CEpSites& sites,
                 CMatrix& mu, CMatrix& varDiag,
-                const CMatrix* m0OrNull = 0);
+                const CMatrix* m0OrNull = 0,
+                bool refreshOnly = false);
 
   // Sparse predictive after runDTC. Kstar_u is N_*×M (k(X*, X_u)), kss is N_*×1 diag prior var.
   void predictiveMeanVarDTC(const CMatrix& Kstar_u,
@@ -121,17 +132,32 @@ class CEpInference
                           CMatrix& mu,
                           CMatrix& Sigma,
                           CMatrix& varDiag,
-                          double& logDetB);
+                          double& logDetB,
+                          bool withGradCache);
+
+  // GPy posteriorParams._update_rank1. Sigma is full symmetric N×N;
+  // muCol/vdCol select the latent column (0 for scalar EP).
+  static void rank1Update(CMatrix& Sigma, CMatrix& mu, unsigned int muCol,
+                          CMatrix& varDiag, unsigned int vdCol,
+                          unsigned int i, double deltaTau, double deltaV);
 
   unsigned int maxIters;
   double eta;
   double delta;
   double tol;
   double jitter;
+  bool sequentialUpdates;
   unsigned int itersUsed;
   bool didConverge;
   double logMarginal;
   double logZTilde;
+
+  // Sites from the last full run, reused as the next cold-start (GPy ga_approx_old).
+  bool warmValid;
+  unsigned int warmN;
+  unsigned int warmK;
+  CMatrix warmTau;
+  CMatrix warmV;
 
   // Cached for dL/dK after run (mean-zero prior).
   mutable CMatrix alpha;

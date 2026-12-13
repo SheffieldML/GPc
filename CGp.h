@@ -164,8 +164,8 @@ public:
   void setLaplaceInference(bool on);
   bool isLaplaceInference() const { return laplaceInference; }
   // CIP-005D: EP hyper-parameters (damping η, step δ).
-  void setEpEta(double e) { epEngine.setEta(e); epUpToDate = false; }
-  void setEpDelta(double d) { epEngine.setDelta(d); epUpToDate = false; }
+  void setEpEta(double e) { epEngine.setEta(e); epUpToDate = false; epSitesLocked = false; }
+  void setEpDelta(double d) { epEngine.setDelta(d); epUpToDate = false; epSitesLocked = false; }
   double getEpEta() const { return epEngine.getEta(); }
   double getEpDelta() const { return epEngine.getDelta(); }
   // Newton stopping rule of the Laplace mode search (defaults mirror GPy: 30 iterations, 1e-4).
@@ -765,6 +765,10 @@ public:
   bool laplaceInference; // CIP-0033 FTC Laplace
   mutable bool epUpToDate;
   mutable bool laplaceUpToDate;
+  // During optimise(), match GPy's alternated EP: one full site loop, then
+  // each hyperparameter step only refreshes the Gaussian term from frozen sites.
+  mutable bool epAlternate;
+  mutable bool epSitesLocked;
   mutable CEpInference epEngine;
   mutable CLaplaceInference laplaceEngine; // solver settings (template for the columns)
   mutable std::vector<CLaplaceInference> laplaceCols; // one per output (CIP-003E)

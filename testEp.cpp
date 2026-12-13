@@ -78,6 +78,7 @@ static int testEpLogMarginalFixture()
   CEpInference ep;
   ep.setJitter(1e-6);
   ep.setTol(1e-8);
+  ep.setParallelUpdates(true); // frozen fixture is the parallel schedule
   CEpSites sites;
   CMatrix mu, varDiag;
   const double L = ep.run(K, Y, sites, mu, varDiag);
@@ -88,6 +89,18 @@ static int testEpLogMarginalFixture()
   fail += checkClose("EP converged", ep.converged() ? 1.0 : 0.0, 1.0, 0.0);
   fail += checkClose("fixture log_marginal", L, Lref, 1e-10);
   fail += checkClose("fixture iters", (double)ep.lastIters(), 7.0, 0.0);
+
+  CEpInference seq;
+  seq.setJitter(1e-6);
+  seq.setTol(1e-8);
+  CEpSites sitesSeq;
+  CMatrix muSeq, varSeq;
+  const double Lseq = seq.run(K, Y, sitesSeq, muSeq, varSeq);
+  fail += checkClose("sequential EP converged", seq.converged() ? 1.0 : 0.0, 1.0, 0.0);
+  fail += checkClose("sequential vs parallel log_marginal", Lseq, L, 1e-6);
+  // Same sites, new posterior: refreshOnly must match the full-run marginal.
+  const double Lrefreshed = seq.run(K, Y, sitesSeq, muSeq, varSeq, 0, true);
+  fail += checkClose("refreshOnly matches full EP", Lrefreshed, Lseq, 1e-8);
   return fail;
 }
 

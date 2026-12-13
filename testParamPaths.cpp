@@ -383,6 +383,85 @@ int main()
            "compound leaf records child prior at flat index");
   }
 
+  // --- CIP-005F Phase B: Node nesting, path → leaf, flatten/unflatten ---
+  {
+    CRbfKern rbf(1);
+    expect(rbf.getParamRoot().name == "rbf", "RBF tree root is rbf");
+    expect(rbf.getParamRoot().children.empty() && rbf.getParamRoot().leafIndices.size() == 2,
+           "RBF tree is a node of two leaves");
+    unsigned int leafIndex = 0;
+    unsigned int local = 99;
+    rbf.resolveParamTreePath("lengthscale", leafIndex, local);
+    expect(leafIndex == 0 && local == 0, "RBF lengthscale resolves to leaf 0 local 0");
+    rbf.resolveParamTreePath("variance", leafIndex, local);
+    expect(leafIndex == 1 && local == 0, "RBF variance resolves to leaf 1 local 0");
+
+    CMatrix trans(1, rbf.getNumParams());
+    rbf.getTransParams(trans);
+    CMatrix flat;
+    rbf.flattenParamTree(flat);
+    expect(flat.getCols() == rbf.getNumParams() && flat.equals(trans, tol),
+           "RBF flatten matches getTransParams when nothing is fixed");
+    CMatrix bumped(trans);
+    bumped.setVal(trans.getVal(0) + 0.25, 0);
+    rbf.unflattenParamTree(bumped);
+    CMatrix flat2;
+    rbf.flattenParamTree(flat2);
+    expect(flat2.equals(bumped, tol), "RBF unflatten round-trip");
+
+    rbf.setParamFixed(1, true);
+    rbf.flattenParamTree(flat);
+    expect(flat.getCols() == 1, "RBF flatten drops a fixed coordinate");
+    rbf.setParamFixed(1, false);
+  }
+
+  {
+    CMlpardKern mlpard(3);
+    expect(mlpard.getParamRoot().name == "mlp", "MLPARD tree root uses GPy component name");
+    expect(mlpard.getParamRoot().leafIndices.size() == 4, "MLPARD tree has four leaves");
+    unsigned int leafIndex = 0;
+    unsigned int local = 99;
+    mlpard.resolveParamTreePath("inputScale_1", leafIndex, local);
+    expect(leafIndex == 3 && local == 1, "MLPARD inputScale_1 is vector leaf local 1");
+  }
+
+  {
+    CCmpndKern cmpnd(1);
+    CRbfKern rbf(1);
+    CWhiteKern white(1);
+    cmpnd.addKern(&rbf);
+    cmpnd.addKern(&white);
+    expect(cmpnd.getParamRoot().name == "cmpnd", "compound tree root is cmpnd");
+    expect(cmpnd.getParamRoot().children.size() == 2, "compound has two child nodes");
+    expect(cmpnd.getParamRoot().children[0].name == "rbf"
+           && cmpnd.getParamRoot().children[1].name == "white",
+           "compound children are rbf then white");
+    expect(cmpnd.getParamRoot().children[0].leafIndices.size() == 2
+           && cmpnd.getParamRoot().children[1].leafIndices.size() == 1,
+           "compound child nodes hold the component leaves");
+    unsigned int leafIndex = 0;
+    unsigned int local = 99;
+    cmpnd.resolveParamTreePath("rbf.variance", leafIndex, local);
+    expect(leafIndex == 1 && local == 0, "compound rbf.variance is leaf 1");
+    cmpnd.resolveParamTreePath("white.variance", leafIndex, local);
+    expect(leafIndex == 2 && local == 0, "compound white.variance is leaf 2");
+
+    CMatrix trans(1, cmpnd.getNumParams());
+    cmpnd.getTransParams(trans);
+    CMatrix flat;
+    cmpnd.flattenParamTree(flat);
+    expect(flat.equals(trans, tol), "compound flatten matches trans params");
+
+    cmpnd.setParamTreeTie(2, 1);
+    cmpnd.flattenParamTree(flat);
+    expect(flat.getCols() == cmpnd.getNumParams() - 1,
+           "compound flatten omits a tied follower (CIP-0050 reduction)");
+    CMatrix opt(flat);
+    cmpnd.unflattenParamTree(opt);
+    expectNear(cmpnd.getTransParam(2), cmpnd.getTransParam(1), tol,
+               "unflatten broadcasts the owner value to the follower");
+  }
+
   if(failures)
   {
     cout << failures << " failure(s)." << endl;

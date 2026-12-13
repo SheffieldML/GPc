@@ -908,6 +908,19 @@ void CKern::initParamBlockLeaves()
   }
   syncParamLeavesFromIndexLists();
   syncParamBlockFromParams();
+  rebuildParamTree();
+}
+
+void CKern::rebuildParamTree()
+{
+  CTransformable::rebuildParamTree(gpyComponentName());
+}
+
+void CKern::resolveParamTreePath(const string& path, unsigned int& leafIndex, unsigned int& local) const
+{
+  const unsigned int global = paramIndex(path);
+  if(!findParamLeaf(global, leafIndex, local))
+    throw ndlexceptions::Error("Parameter path '" + path + "' is not covered by a param leaf.");
 }
 
 void CKern::addPrior(CDist* prior, unsigned int index)
@@ -7278,6 +7291,7 @@ void CMlpardKern::setInitParam()
   addParamLeaf(scalesLeaf);
   syncParamLeavesFromIndexLists();
   syncParamBlockFromParams();
+  rebuildParamTree();
 }
 
 double CMlpardKern::diagComputeElement(const CMatrix& X, unsigned int index) const

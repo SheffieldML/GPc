@@ -504,6 +504,8 @@ class CKern : public CMatInterface, public CStreamInterface, public CTransformab
   }
   // CIP-005B Phase 3: one leaf per named parameter + contiguous paramBlock.
   void initParamBlockLeaves();
+  void rebuildParamTree();
+  void resolveParamTreePath(const string& path, unsigned int& leafIndex, unsigned int& local) const;
   void syncParamBlockEntry(unsigned int paramNo, double val);
   // Assign a name to the kernel parameters.
   void setParamName(const string name, unsigned int index)

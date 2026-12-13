@@ -25,7 +25,7 @@ title: "Python ParameterTree façade aligned with GPy post-paramz"
 
 - [x] Proposed - Initial idea documented
 - [x] Accepted - Approved, ready to start work
-- [x] In Progress - Actively being implemented (worktree `GPc-cip005F` / `cip005F-richer-leaves`)
+- [x] In Progress - Actively being implemented (worktree `GPc-cip005F` / `cip005F-phase-b-node`)
 - [ ] Implemented - Work complete, awaiting verification
 - [ ] Closed - Verified and complete
 - [ ] Rejected - Will not be implemented
@@ -103,7 +103,7 @@ GPy `Leaf` (CIP-0017, `parameter_tree.py` on GPy `main`):
 - [x] Draft Proposed (Wave 3 placeholder)
 - [x] Accept after CIP-005B Part 4 / `0.1.0`
 - [x] Phase A: richer C++ `CParamLeaf` (transforms, fixed, priors; values as `paramBlock` view)
-- [ ] Phase B: C++ `Node` + flatten order
+- [x] Phase B: C++ `Node` + flatten order
 - [ ] Phase C: Python `ParameterTree` / pytree
 - [ ] Close
 
@@ -122,6 +122,10 @@ Phase A added to this CIP: complete GPy `Leaf` fields on `CParamLeaf` in C++ bef
 ### 2026-12-13 (Phase A implementation)
 
 In Progress on worktree `GPc-cip005F` / branch `cip005F-richer-leaves`. `CParamLeaf` now carries `size`, grouped `transforms`, `fixed`, and `priors`. `syncParamLeavesFromIndexLists` fills them from `transArray`, `paramFixed`, and `CRegularisable` (compounds walk children). SCG/HMC still use `transArray`.
+
+### 2026-12-13 (Phase B)
+
+`CParamNode` nests leaves by dotted `getParamName` (GPy component order). `flattenParamTree` / `unflattenParamTree` emit unconstrained free coordinates and honour kernel-level ties (`setParamTreeTie`) the way CIP-0050 reduces `getOptParams`. Path resolution reuses CIP-0014 `paramIndex`. Python remains Phase C.
 
 ## References
 

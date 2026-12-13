@@ -85,6 +85,167 @@ bool CTransformable::isParamFixed(unsigned int index) const
   return paramFixed[index] != 0;
 }
 
+namespace {
+
+void splitDotPath(const string& path, vector<string>& parts)
+{
+  parts.clear();
+  size_t start = 0;
+  while(start <= path.size())
+  {
+    size_t dot = path.find('.', start);
+    if(dot == string::npos)
+    {
+      parts.push_back(path.substr(start));
+      break;
+    }
+    parts.push_back(path.substr(start, dot - start));
+    start = dot + 1;
+  }
+}
+
+CParamNode& ensureChild(CParamNode& node, const string& name)
+{
+  for(size_t i = 0; i < node.children.size(); i++)
+  {
+    if(node.children[i].name == name)
+      return node.children[i];
+  }
+  CParamNode child;
+  child.name = name;
+  node.children.push_back(child);
+  return node.children.back();
+}
+
+void insertLeafPath(CParamNode& node, const vector<string>& parts, unsigned int part,
+                    unsigned int leafIndex)
+{
+  if(parts.empty())
+    return;
+  if(part + 1 >= parts.size())
+  {
+    node.leafIndices.push_back(leafIndex);
+    return;
+  }
+  insertLeafPath(ensureChild(node, parts[part]), parts, part + 1, leafIndex);
+}
+
+} // namespace
+
+void CTransformable::rebuildParamTree(const string& rootName)
+{
+  paramRoot = CParamNode();
+  paramRoot.name = rootName;
+  for(unsigned int i = 0; i < paramLeaves.size(); i++)
+  {
+    vector<string> parts;
+    splitDotPath(paramLeaves[i].name, parts);
+    if(parts.size() <= 1)
+      paramRoot.leafIndices.push_back(i);
+    else
+      insertLeafPath(paramRoot, parts, 0, i);
+  }
+}
+
+bool CTransformable::findParamLeaf(unsigned int globalIndex, unsigned int& leafIndex,
+                                  unsigned int& local) const
+{
+  for(unsigned int i = 0; i < paramLeaves.size(); i++)
+  {
+    const CParamLeaf& leaf = paramLeaves[i];
+    if(globalIndex >= leaf.offset && globalIndex < leaf.offset + leaf.size)
+    {
+      leafIndex = i;
+      local = globalIndex - leaf.offset;
+      return true;
+    }
+  }
+  return false;
+}
+
+void CTransformable::setParamTreeTie(unsigned int memberIndex, unsigned int ownerIndex)
+{
+  BOUNDCHECK(memberIndex < getNumParams());
+  BOUNDCHECK(ownerIndex < getNumParams());
+  if(memberIndex == ownerIndex)
+    return;
+  if(paramTieOwner.size() != getNumParams())
+    paramTieOwner.assign(getNumParams(), -1);
+  // Follow existing owner chain; refuse cycles.
+  int walk = static_cast<int>(ownerIndex);
+  while(walk >= 0 && walk < static_cast<int>(paramTieOwner.size()) && paramTieOwner[walk] >= 0)
+  {
+    if(paramTieOwner[walk] == static_cast<int>(memberIndex))
+      throw ndlexceptions::Error("param tree ties form a cycle");
+    walk = paramTieOwner[walk];
+  }
+  paramTieOwner[memberIndex] = static_cast<int>(ownerIndex);
+}
+
+void CTransformable::clearParamTreeTies()
+{
+  paramTieOwner.clear();
+}
+
+bool CTransformable::isParamTreeFollower(unsigned int index) const
+{
+  return paramTreeOwner(index) >= 0;
+}
+
+int CTransformable::paramTreeOwner(unsigned int index) const
+{
+  if(index >= paramTieOwner.size())
+    return -1;
+  return paramTieOwner[index];
+}
+
+void CTransformable::flattenParamTree(CMatrix& out) const
+{
+  vector<double> packed;
+  packed.reserve(getNumParams());
+  for(size_t li = 0; li < paramLeaves.size(); li++)
+  {
+    const CParamLeaf& leaf = paramLeaves[li];
+    for(unsigned int local = 0; local < leaf.size; local++)
+    {
+      const unsigned int g = leaf.offset + local;
+      if(isParamFixed(g) || isParamTreeFollower(g))
+        continue;
+      packed.push_back(getTransParam(g));
+    }
+  }
+  out.resize(1, static_cast<unsigned int>(packed.size()));
+  for(unsigned int i = 0; i < packed.size(); i++)
+    out.setVal(packed[i], i);
+}
+
+void CTransformable::unflattenParamTree(const CMatrix& opt)
+{
+  unsigned int k = 0;
+  for(size_t li = 0; li < paramLeaves.size(); li++)
+  {
+    const CParamLeaf& leaf = paramLeaves[li];
+    for(unsigned int local = 0; local < leaf.size; local++)
+    {
+      const unsigned int g = leaf.offset + local;
+      if(isParamFixed(g) || isParamTreeFollower(g))
+        continue;
+      if(k >= opt.getCols())
+        throw ndlexceptions::Error("unflattenParamTree: optimiser vector is too short");
+      setTransParam(opt.getVal(k), g);
+      k++;
+    }
+  }
+  if(k != opt.getCols())
+    throw ndlexceptions::Error("unflattenParamTree: optimiser vector is too long");
+  for(unsigned int i = 0; i < getNumParams(); i++)
+  {
+    const int owner = paramTreeOwner(i);
+    if(owner >= 0)
+      setTransParam(getTransParam(static_cast<unsigned int>(owner)), i);
+  }
+}
+
 const double CTransform::eps = 1e-16;
 CTransform* CTransform::defaultPositive()
 {

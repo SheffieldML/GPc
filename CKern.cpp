@@ -1555,7 +1555,14 @@ void CWhiteKern::_init()
 }
 void CWhiteKern::setInitParam()
 {
-  variance = exp(-2.0);  
+  variance = exp(-2.0);
+  // CIP-005B Phase 3: pilot contiguous leaf for the single variance parameter.
+  clearParamLeaves();
+  CParamLeaf leaf;
+  leaf.name = "variance";
+  leaf.offset = 0;
+  addParamLeaf(leaf);
+  syncParamBlockFromParams();
 }
 
 inline double CWhiteKern::diagComputeElement(const CMatrix& X, unsigned int index) const
@@ -1579,6 +1586,8 @@ void CWhiteKern::setParam(double val, unsigned int paramNo)
   default:
     throw ndlexceptions::Error("Requested parameter doesn't exist.");
   }
+  if(paramBlockActive())
+    getParamBlock().setVal(val, paramNo);
 }
 // Parameters are kernel parameters
 double CWhiteKern::getParam(unsigned int paramNo) const
@@ -1624,9 +1633,8 @@ void CWhiteKern::compute(CMatrix& K, const CMatrix& X) const
 {
   DIMENSIONMATCH(K.rowsMatch(X));
   MATRIXPROPERTIES(K.isSquare());
-  K.zeros();
-  for(unsigned int i=0; i<K.getRows(); i++)
-    K.setVal(variance, i, i);
+  // CIP-005B Phase 1: diagonal fill inside CMatrix (no O(N) setVal from kern).
+  K.diag(variance);
   K.setSymmetric(true);
 }
 
@@ -4024,95 +4032,234 @@ void CMlpKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned
     K.setVal(variance*asin(numer/sqrt(denom1*denom2)), i, 0);
   }
 }
+
+// CIP-005B Phase 2: MLP ∂L/∂θ helpers — gemm/syrk Gram plus one map/reduction pass.
+static inline void mlpGradParamsAccumPair(double crossProd, double norm2i, double norm2j,
+                                          double covG, double w, double b, double v,
+                                          double& g1, double& g2, double& g3)
+{
+  const double numer = w * crossProd + b;
+  const double denomi = w * norm2i + b + 1.0;
+  const double denomj = w * norm2j + b + 1.0;
+  const double denom = sqrt(denomi * denomj);
+  const double arg = numer / denom;
+  const double baseCovGrad = v / sqrt(1.0 - arg * arg) * covG;
+  const double denom3 = denom * denom * denom;
+  g1 += baseCovGrad * (crossProd / denom
+                       - 0.5 * numer / denom3 * (denomi * norm2j + norm2i * denomj));
+  g2 += baseCovGrad * (1.0 / denom
+                       - 0.5 * numer / denom3 * ((norm2i + norm2j) * w + 2.0 * b + 2.0));
+  g3 += asin(arg) * covG;
+}
+
+static void mlpGradParamsAccumDiag(double norm2i, double covG, double w, double b, double v,
+                                   double& g1, double& g2, double& g3)
+{
+  const double numer = w * norm2i + b;
+  const double denom = numer + 1.0;
+  const double denom3 = denom * denom * denom;
+  const double arg = numer / denom;
+  const double baseCovGrad = v / sqrt(1.0 - arg * arg) * covG;
+  g1 += baseCovGrad * (norm2i / denom - 0.5 * numer / denom3 * (2.0 * denom * norm2i));
+  g2 += baseCovGrad * (1.0 / denom
+                       - 0.5 * numer / denom3 * (2.0 * w * norm2i + 2.0 * b + 2.0));
+  g3 += asin(arg) * covG;
+}
+
+static void mlpFillRowNorm2Unweighted(CMatrix& norms, const CMatrix& X)
+{
+  norms.resize(1, X.getRows());
+  for(unsigned int i = 0; i < X.getRows(); i++)
+    norms.setVal(X.norm2Row(i), i);
+}
+
+static void mlpGradParamsBulkRect(const CMatrix& G, const CMatrix& norm2i, const CMatrix& norm2j,
+                                  const CMatrix& covGrad, double w, double b, double v,
+                                  double& g1, double& g2, double& g3)
+{
+  const unsigned int N = G.getRows();
+  const unsigned int M = G.getCols();
+  DIMENSIONMATCH(covGrad.getRows() == N && covGrad.getCols() == M);
+  g1 = g2 = g3 = 0.0;
+  const double* gp = G.getVals();
+  const double* cgp = covGrad.getVals();
+  for(unsigned int j = 0; j < M; j++)
+  {
+    const double n2j = norm2j.getVal(j);
+    for(unsigned int i = 0; i < N; i++)
+    {
+      const size_t ix = (size_t)i + (size_t)N * j;
+      mlpGradParamsAccumPair(gp[ix], norm2i.getVal(i), n2j, cgp[ix], w, b, v, g1, g2, g3);
+    }
+  }
+}
+
+static void mlpGradParamsBulkSym(const CMatrix& G, const CMatrix& norm2i, const CMatrix& covGrad,
+                                 double w, double b, double v,
+                                 double& g1, double& g2, double& g3)
+{
+  const unsigned int N = G.getRows();
+  MATRIXPROPERTIES(G.isSquare());
+  MATRIXPROPERTIES(covGrad.isSymmetric());
+  g1 = g2 = g3 = 0.0;
+  for(unsigned int j = 0; j < N; j++)
+    for(unsigned int i = 0; i < j; i++)
+      mlpGradParamsAccumPair(G.getVal(i, j), norm2i.getVal(i), norm2i.getVal(j),
+                             covGrad.getVal(i, j), w, b, v, g1, g2, g3);
+  g1 *= 2.0;
+  g2 *= 2.0;
+  g3 *= 2.0;
+  for(unsigned int i = 0; i < N; i++)
+    mlpGradParamsAccumDiag(norm2i.getVal(i), covGrad.getVal(i, i), w, b, v, g1, g2, g3);
+}
+
+static void mlpArdFillGram(CMatrix& G, CMatrix& norm2i, CMatrix& norm2j,
+                           const CMatrix& X, const CMatrix& X2, const CMatrix& scales)
+{
+  CMatrix Xs(X), X2s(X2);
+  for(unsigned int j = 0; j < X.getCols(); j++)
+  {
+    const double sq = sqrt(scales.getVal(j));
+    Xs.scaleCol(j, sq);
+    X2s.scaleCol(j, sq);
+  }
+  G.gemm(Xs, X2s, 1.0, 0.0, "n", "t");
+  norm2i.resize(1, X.getRows());
+  norm2j.resize(1, X2.getRows());
+  for(unsigned int i = 0; i < X.getRows(); i++)
+    norm2i.setVal(Xs.norm2Row(i), i);
+  for(unsigned int j = 0; j < X2.getRows(); j++)
+    norm2j.setVal(X2s.norm2Row(j), j);
+}
+
+static void mlpGradParamsBulkRectScales(CMatrix& gscales,
+                                        const CMatrix& X, const CMatrix& X2,
+                                        const CMatrix& G, const CMatrix& norm2i,
+                                        const CMatrix& norm2j, const CMatrix& covGrad,
+                                        double w, double b, double v)
+{
+  const unsigned int N = X.getRows();
+  const unsigned int M = X2.getRows();
+  const unsigned int d = X.getCols();
+  gscales.zeros();
+  for(unsigned int j = 0; j < M; j++)
+  {
+    const double n2j = norm2j.getVal(j);
+    const double denomj = w * n2j + b + 1.0;
+    for(unsigned int i = 0; i < N; i++)
+    {
+      const double cross = G.getVal(i, j);
+      const double n2i = norm2i.getVal(i);
+      const double numer = w * cross + b;
+      const double denomi = w * n2i + b + 1.0;
+      const double denom = sqrt(denomi * denomj);
+      const double arg = numer / denom;
+      const double baseCovGrad = v / sqrt(1.0 - arg * arg) * covGrad.getVal(i, j);
+      const double denom3 = denom * denom * denom;
+      for(unsigned int k = 0; k < d; k++)
+      {
+        const double xik = X.getVal(i, k);
+        const double xjk = X2.getVal(j, k);
+        gscales.addVal((xik * xjk / denom
+                        - 0.5 * numer / denom3 * (xik * xik * denomj + xjk * xjk * denomi))
+                           * baseCovGrad * w,
+                       k);
+      }
+    }
+  }
+}
+
+static void mlpGradParamsBulkSymScales(CMatrix& gscales, const CMatrix& X,
+                                       const CMatrix& G, const CMatrix& norm2i,
+                                       const CMatrix& covGrad,
+                                       double w, double b, double v)
+{
+  const unsigned int N = X.getRows();
+  const unsigned int d = X.getCols();
+  gscales.zeros();
+  for(unsigned int j = 0; j < N; j++)
+  {
+    const double n2j = norm2i.getVal(j);
+    const double denomj = w * n2j + b + 1.0;
+    for(unsigned int i = 0; i < j; i++)
+    {
+      const double cross = G.getVal(i, j);
+      const double n2i = norm2i.getVal(i);
+      const double numer = w * cross + b;
+      const double denomi = w * n2i + b + 1.0;
+      const double denom = sqrt(denomi * denomj);
+      const double arg = numer / denom;
+      const double baseCovGrad = v / sqrt(1.0 - arg * arg) * covGrad.getVal(i, j);
+      const double denom3 = denom * denom * denom;
+      for(unsigned int k = 0; k < d; k++)
+      {
+        const double xik = X.getVal(i, k);
+        const double xjk = X.getVal(j, k);
+        gscales.addVal((xik * xjk / denom
+                        - 0.5 * numer / denom3 * (xik * xik * denomj + xjk * xjk * denomi))
+                           * baseCovGrad * w,
+                       k);
+      }
+    }
+  }
+  gscales.scale(2.0);
+  for(unsigned int i = 0; i < N; i++)
+  {
+    const double n2i = norm2i.getVal(i);
+    const double numer = w * n2i + b;
+    const double denom = numer + 1.0;
+    const double denom3 = denom * denom * denom;
+    const double arg = numer / denom;
+    const double baseCovGrad = v / sqrt(1.0 - arg * arg) * covGrad.getVal(i, i);
+    for(unsigned int k = 0; k < d; k++)
+    {
+      const double xik = X.getVal(i, k);
+      gscales.addVal((xik * xik / denom - 0.5 * numer / denom3 * (2.0 * xik * xik * denom))
+                         * baseCovGrad * w,
+                     k);
+    }
+  }
+}
+
 void CMlpKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& covGrad, bool regularise) const
 {
   DIMENSIONMATCH(g.getRows()==1);
   DIMENSIONMATCH(g.getCols()==nParams);
-  double g1=0.0;
-  double g2=0.0;
-  double g3=0.0;
-  innerProdi.resize(1, X.getRows());
-  innerProdj.resize(1, X2.getRows());
-  for(unsigned int j=0; j<X2.getRows(); j++)
-    innerProdj.setVal(X2.norm2Row(j), j);
-  // do off diagonal gradients first.
-  for(unsigned int i=0; i<X.getRows(); i++)
-  {
-    innerProdi.setVal(X.norm2Row(i), i);
-    for(unsigned int j=0; j<X2.getRows(); j++)
-    {	  
-      double crossProd=X.dotRowRow(i, X2, j);
-      double numer=weightVariance*crossProd + biasVariance;
-      double denomi=weightVariance*innerProdi.getVal(i)+biasVariance+1.0;  
-      double denomj=weightVariance*innerProdj.getVal(j)+biasVariance+1.0;  
-      double denom = sqrt(denomi*denomj);
-      double arg = numer/denom;
-      double baseCovGrad = variance/sqrt(1-arg*arg)*covGrad.getVal(i, j);
-      double denom3=denom*denom*denom;
-      g1+=baseCovGrad*(crossProd/denom-0.5*numer/denom3*(denomi*innerProdj.getVal(j) + innerProdi.getVal(i)*denomj));
-      g2+=baseCovGrad*(1.0/denom-0.5*numer/denom3*((innerProdi.getVal(i)+innerProdj.getVal(j))*weightVariance +2.0*biasVariance+2.0));
-      g3+=asin(arg)*covGrad.getVal(i, j);
-    }
-  }
+  const double w = weightVariance;
+  const double b = biasVariance;
+  const double v = variance;
+  mlpFillRowNorm2Unweighted(innerProdi, X);
+  mlpFillRowNorm2Unweighted(innerProdj, X2);
+  CMatrix G(X.getRows(), X2.getRows());
+  G.gemm(X, X2, 1.0, 0.0, "n", "t");
+  double g1, g2, g3;
+  // Bulk vs element/syrk-vs-gemm agreement is verified in testKern, not on the
+  // hot path: MATCHTOL absolute checks fail under Adam (BLAS reassociation).
+  mlpGradParamsBulkRect(G, innerProdi, innerProdj, covGrad, w, b, v, g1, g2, g3);
   g.setVal(g1, 0);
   g.setVal(g2, 1);
   g.setVal(g3, 2);
   if(regularise)
     addPriorGrad(g);
-  
 }
 void CMlpKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& covGrad, bool regularise) const
 {
   DIMENSIONMATCH(g.getRows()==1);
   DIMENSIONMATCH(g.getCols()==nParams);
-  double g1=0.0;
-  double g2=0.0;
-  double g3=0.0;
-  innerProdi.resize(1, X.getRows());
-
-  // do off diagonal gradients first.
-  for(unsigned int i=0; i<X.getRows(); i++)
-  {
-    innerProdi.setVal(X.norm2Row(i), i);
-    for(unsigned int j=0; j<i; j++)
-    {	  
-      double crossProd=X.dotRowRow(i, X, j);
-      double numer=weightVariance*crossProd + biasVariance;
-      double denomi=weightVariance*innerProdi.getVal(i)+biasVariance+1.0;  
-      double denomj=weightVariance*innerProdi.getVal(j)+biasVariance+1.0;  
-      double denom = sqrt(denomi*denomj);
-      double arg = numer/denom;
-      double baseCovGrad = variance/sqrt(1-arg*arg)*covGrad.getVal(i, j);
-      double denom3=denom*denom*denom;
-      g1+=baseCovGrad*(crossProd/denom-0.5*numer/denom3*(denomi*innerProdi.getVal(j) + innerProdi.getVal(i)*denomj));
-      g2+=baseCovGrad*(1.0/denom-0.5*numer/denom3*((innerProdi.getVal(i)+innerProdi.getVal(j))*weightVariance +2.0*biasVariance+2.0));
-      g3+=asin(arg)*covGrad.getVal(i, j);
-    }
-  }
-  // double the result due to symmetry.
-  g1*=2;
-  g2*=2;
-  g3*=2;
-  // add effect of diagonals.
-  for(unsigned int i=0; i<X.getRows(); i++)
-  {
-    double numer = weightVariance*innerProdi.getVal(i)+biasVariance;
-    double denom = numer+1.0;
-    double denom3=denom*denom*denom;
-    double arg = numer/denom;
-    double baseCovGrad = variance/sqrt(1-arg*arg)*covGrad.getVal(i, i);
-    g1+=baseCovGrad*(innerProdi.getVal(i)/denom-0.5*numer/denom3*(2*denom*innerProdi.getVal(i)));
-      
-    g2+=baseCovGrad*(1.0/denom-0.5*numer/denom3*(2.0*weightVariance*innerProdi.getVal(i)+2.0*biasVariance+2.0));
-    g3+=asin(arg)*covGrad.getVal(i, i);
-
-  }
+  MATRIXPROPERTIES(covGrad.isSymmetric());
+  const double w = weightVariance;
+  const double b = biasVariance;
+  const double v = variance;
+  mlpFillRowNorm2Unweighted(innerProdi, X);
+  CMatrix G(X.getRows(), X.getRows());
+  G.syrk(X, 1.0, 0.0, "u", "n");
+  double g1, g2, g3;
+  mlpGradParamsBulkSym(G, innerProdi, covGrad, w, b, v, g1, g2, g3);
   g.setVal(g1, 0);
   g.setVal(g2, 1);
   g.setVal(g3, 2);
   if(regularise)
     addPriorGrad(g);
-
 }
 double CMlpKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& covGrad) const
 {
@@ -7244,164 +7391,50 @@ void CMlpardKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2,
 {
   DIMENSIONMATCH(g.getRows()==1);
   DIMENSIONMATCH(g.getCols()==nParams);
-  double g1=0.0;
-  double g2=0.0;
-  double g3=0.0;
-  innerProdi.resize(1, X.getRows());
-  innerProdj.resize(1, X2.getRows());
-  gscales.zeros();
-  innerProdi.zeros();
-  for(unsigned int i=0; i<X.getRows(); i++)
-  {
-    double val=0.0;
-    for(unsigned int k=0; k<getInputDim(); k++)
-    {
-      double x = X.getVal(i, k);
-      val+=x*x*scales.getVal(k);
-    }
-    innerProdi.setVal(val, i);
-  }
-  for(unsigned int j=0; j<X2.getRows(); j++)
-  {
-    double val=0.0;
-    for(unsigned int k=0; k<getInputDim(); k++)
-    {
-      double x = X2.getVal(j, k);
-      val+=x*x*scales.getVal(k);
-    }
-    innerProdj.setVal(val, j);
-  }
-  
-  for(unsigned int i=0; i<X.getRows(); i++)
-  {
-    for(unsigned int j=0; j<X2.getRows(); j++)
-    {
-      double val=0.0;
-      for(unsigned int k=0; k<getInputDim(); k++)
-      {
-	double xi = X.getVal(i, k);
-	double xj = X2.getVal(j, k);
-	val+=xi*xj*scales.getVal(k);
-      }
-      double numer=weightVariance*val + biasVariance;
-      double denomi=weightVariance*innerProdi.getVal(i)+biasVariance+1.0;  
-      double denomj=weightVariance*innerProdj.getVal(j)+biasVariance+1.0;  
-      double denom = sqrt(denomi*denomj);
-      double arg = numer/denom;
-      double baseCovGrad = variance/sqrt(1-arg*arg)*covGrad.getVal(i, j);
-      double denom3=denom*denom*denom;
-      g1+=baseCovGrad*(val/denom-0.5*numer/denom3*(denomi*innerProdj.getVal(j) + innerProdi.getVal(i)*denomj));
-      g2+=baseCovGrad*(1.0/denom-0.5*numer/denom3*((innerProdi.getVal(i)+innerProdj.getVal(j))*weightVariance+2.0*biasVariance+2.0));
-      g3+=asin(arg)*covGrad.getVal(i, j);
-
-
-      for(unsigned int k=0; k<getInputDim(); k++)
-      {
-	double g4=gscales.getVal(k);
-	double xik=X.getVal(i, k);
-	double xjk=X2.getVal(j, k);
-	g4+=(xik*xjk/denom - 0.5*numer/denom3*(xik*xik*denomj + xjk*xjk*denomi))*baseCovGrad*weightVariance;
-	gscales.setVal(g4, k);
-      }
-    }
-  }
+  const double w = weightVariance;
+  const double b = biasVariance;
+  const double v = variance;
+  CMatrix G(X.getRows(), X2.getRows());
+  mlpArdFillGram(G, innerProdi, innerProdj, X, X2, scales);
+  double g1, g2, g3;
+  mlpGradParamsBulkRect(G, innerProdi, innerProdj, covGrad, w, b, v, g1, g2, g3);
+  gscales.resize(1, getInputDim());
+  mlpGradParamsBulkRectScales(gscales, X, X2, G, innerProdi, innerProdj, covGrad, w, b, v);
   g.setVal(g1, 0);
   g.setVal(g2, 1);
   g.setVal(g3, 2);
-  for(unsigned int k=0; k<getInputDim(); k++)
-    g.setVal(gscales.getVal(k), k+3);
+  for(unsigned int k = 0; k < getInputDim(); k++)
+    g.setVal(gscales.getVal(k), k + 3);
   if(regularise)
     addPriorGrad(g);
-
 }
 void CMlpardKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& covGrad, bool regularise) const
 {
   DIMENSIONMATCH(g.getRows()==1);
   DIMENSIONMATCH(g.getCols()==nParams);
-  double g1=0.0;
-  double g2=0.0;
-  double g3=0.0;
+  MATRIXPROPERTIES(covGrad.isSymmetric());
+  const double w = weightVariance;
+  const double b = biasVariance;
+  const double v = variance;
+  CMatrix Xs(X);
+  for(unsigned int j = 0; j < X.getCols(); j++)
+    Xs.scaleCol(j, sqrt(scales.getVal(j)));
+  CMatrix G(X.getRows(), X.getRows());
+  G.syrk(Xs, 1.0, 0.0, "u", "n");
   innerProdi.resize(1, X.getRows());
-  gscales.zeros();
-  innerProdi.zeros();
-  for(unsigned int i=0; i<X.getRows(); i++)
-  {
-    double val=0.0;
-    for(unsigned int k=0; k<getInputDim(); k++)
-    {
-      double x = X.getVal(i, k);
-      val+=x*x*scales.getVal(k);
-    }
-    innerProdi.setVal(val, i);
-  }
-  
-  for(unsigned int i=0; i<X.getRows(); i++)
-  {
-    for(unsigned int j=0; j<i; j++)
-    {
-      double val=0.0;
-      for(unsigned int k=0; k<getInputDim(); k++)
-      {
-	double xi = X.getVal(i, k);
-	double xj = X.getVal(j, k);
-	val+=xi*xj*scales.getVal(k);
-      }
-      double numer=weightVariance*val + biasVariance;
-      double denomi=weightVariance*innerProdi.getVal(i)+biasVariance+1.0;  
-      double denomj=weightVariance*innerProdi.getVal(j)+biasVariance+1.0;  
-      double denom = sqrt(denomi*denomj);
-      double arg = numer/denom;
-      double baseCovGrad = variance/sqrt(1-arg*arg)*covGrad.getVal(i, j);
-      double denom3=denom*denom*denom;
-      g1+=baseCovGrad*(val/denom-0.5*numer/denom3*(denomi*innerProdi.getVal(j) + innerProdi.getVal(i)*denomj));
-      g2+=baseCovGrad*(1.0/denom-0.5*numer/denom3*((innerProdi.getVal(i)+innerProdi.getVal(j))*weightVariance+2.0*biasVariance+2.0));
-      g3+=asin(arg)*covGrad.getVal(i, j);
-
-
-      for(unsigned int k=0; k<getInputDim(); k++)
-      {
-	double g4=gscales.getVal(k);
-	double xik=X.getVal(i, k);
-	double xjk=X.getVal(j, k);
-	g4+=(xik*xjk/denom - 0.5*numer/denom3*(xik*xik*denomj + xjk*xjk*denomi))*baseCovGrad*weightVariance;
-	gscales.setVal(g4, k);
-      }
-    }
-  }
-  // double due to symmetriy.
-  g1*=2.0;
-  g2*=2.0;
-  g3*=2.0;
-  gscales.scale(2.0);
-  // add effect of diagonals.
-  for(unsigned int i=0; i<X.getRows(); i++)
-  {
-    double numer = weightVariance*innerProdi.getVal(i)+biasVariance;
-    double denom = numer+1.0;
-    double denom3=denom*denom*denom;
-    double arg = numer/denom;
-    double baseCovGrad = variance/sqrt(1-arg*arg)*covGrad.getVal(i, i);
-    g1+=baseCovGrad*(innerProdi.getVal(i)/denom-0.5*numer/denom3*(2*denom*innerProdi.getVal(i)));
-      
-    g2+=baseCovGrad*(1.0/denom-0.5*numer/denom3*(2.0*weightVariance*innerProdi.getVal(i)+2.0*biasVariance+2.0));
-    g3+=asin(arg)*covGrad.getVal(i, i);
-
-    for(unsigned int k=0; k<getInputDim(); k++)
-    {
-      double g4=gscales.getVal(k);
-      double xik=X.getVal(i, k);
-      g4+=(xik*xik/denom - 0.5*numer/denom3*(2*xik*xik*denom))*baseCovGrad*weightVariance;
-      gscales.setVal(g4, k);
-    }
-  }
+  for(unsigned int i = 0; i < X.getRows(); i++)
+    innerProdi.setVal(Xs.norm2Row(i), i);
+  double g1, g2, g3;
+  mlpGradParamsBulkSym(G, innerProdi, covGrad, w, b, v, g1, g2, g3);
+  gscales.resize(1, getInputDim());
+  mlpGradParamsBulkSymScales(gscales, X, G, innerProdi, covGrad, w, b, v);
   g.setVal(g1, 0);
   g.setVal(g2, 1);
   g.setVal(g3, 2);
-  for(unsigned int k=0; k<getInputDim(); k++)
-    g.setVal(gscales.getVal(k), k+3);
+  for(unsigned int k = 0; k < getInputDim(); k++)
+    g.setVal(gscales.getVal(k), k + 3);
   if(regularise)
     addPriorGrad(g);
-
 }
 double CMlpardKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& covGrad) const
 {

@@ -24,6 +24,7 @@ tags:
 
 **Examples**:
 - Implementing matrix products and factorisations through LAPACK/BLAS wrappers in `CMatrix`
+- CIP-005B triangle / column primitives (`copyUpperToLower`, `columnNormsSquared`, `halveStrictLower`, …) so size-growing element access stays inside `CMatrix`, not in kernels or sparse glue
 - Selecting ATLAS, Accelerate, or vendor BLAS via `make.inc` rather than rewriting kernels in C++
 - Keeping FORTRAN numerical routines behind `ndlfortran` where that is the established path
 - Spending optimisation effort on calling sequences and memory layout, not on hand-rolled GEMM

@@ -1730,10 +1730,9 @@ void CSvgp::packQGradsFromMS(CMatrix& gQ, const CMatrix& gM,
   unsigned int counter = 0;
   for(unsigned int j = 0; j < outputDim; j++)
   {
-    CMatrix Gsym(M, M);
-    for(unsigned int r = 0; r < M; r++)
-      for(unsigned int s = 0; s < M; s++)
-        Gsym.setVal(0.5 * (gS[j].getVal(r, s) + gS[j].getVal(s, r)), r, s);
+    // CIP-005B: symmetrise via CMatrix then GEMM (avoid full M² get/set nest for average).
+    CMatrix Gsym(gS[j]);
+    Gsym.copySymmetric("u");
     CMatrix gL(M, M);
     gL.zeros();
     gL.gemm(Gsym, qChol[j], 2.0, 0.0, "n", "n");
@@ -1810,12 +1809,9 @@ void CSvgp::marginalsGradAt(const CMatrix& XB, const CMatrix& gMean,
     // gS_j += A diag(gVar_{:,j}) A^T as one BLAS-3 product (was O(B M^2)
     // scalar accessor calls per output).
     CMatrix AD(wsAB);
+    // CIP-005B Phase 4: column scale inside CMatrix (no BM element nest).
     for(unsigned int k = 0; k < B; k++)
-    {
-      const double gV = gVar.getVal(k, j);
-      for(unsigned int r = 0; r < M; r++)
-        AD.setVal(AD.getVal(r, k) * gV, r, k);
-    }
+      AD.scaleCol(k, gVar.getVal(k, j));
     gS[j].gemm(AD, wsAB, 1.0, 1.0, "n", "t");
   }
 

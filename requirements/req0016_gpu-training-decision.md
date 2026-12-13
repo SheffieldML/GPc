@@ -23,6 +23,8 @@ Before GPc grows a GPU training path, maintainers record an explicit decision am
 ## Acceptance Criteria
 
 - [ ] A written decision (this requirement moved Ready/In Progress, or a CIP that implements it) names option A, B, or C (or a documented hybrid) and the motivating use case
+- [ ] The decision must **not preclude option A** (native device backend); wording that treats B as settled is out of date
+- [ ] Backend-neutral prerequisites in [CIP-005B](../cip/cip005B.md) are met (or explicitly waived with evidence) before an option is Accepted
 - [ ] The decision lists non-goals for the first GPU delivery (e.g. default GitHub-hosted GPU CI, FP32-only Cholesky, multi-node)
 - [ ] If A is chosen: a follow-on CIP covers device residency, kernel bulk APIs, adjoint parity tests, and self-hosted GPU runners
 - [ ] If B is chosen: GPc remains the CPU reference; a prototype ports the closed forms of interest to JAX/PyTorch and checks against GPc fixtures to stated tolerances

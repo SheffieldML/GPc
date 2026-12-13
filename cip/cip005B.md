@@ -2,8 +2,8 @@
 author: "Neil Lawrence"
 created: "2026-12-08"
 id: "005B"
-last_updated: "2026-12-08"
-status: "Proposed"
+last_updated: "2026-12-13"
+status: "In Progress"
 compressed: false
 related_requirements: ["0016", "0013", "0007", "0002", "0008"]
 related_cips: ["002D", "003F", "0009", "0014", "0050", "004D", "0025"]
@@ -22,13 +22,13 @@ title: "Backend-neutral numerical core: bulk kernels, CMatrix primitives and con
 
 > CIPs describe HOW to achieve requirements (WHAT). This CIP delivers the prerequisites that every route in [REQ-0016](../requirements/req0016_gpu-training-decision.md) shares, without choosing one. It completes item B2 of [CIP-002D](./cip002D.md) Part B ("the bulk interfaces should be the only hot-path API"), which was recorded but never scheduled, and it is the storage half of a later parameter-tree CIP.
 
-> **Scheduling:** Remains **Proposed** for design reference and Phase 0 evidence. Implementation waits until after the first GPyc `0.1.0` release; do not accept or start Phases 1–5 before that.
+> **Scheduling:** GPyc `0.1.0` shipped (2026-12-13). This CIP is **Accepted**; implement Phases 1–5 as sequential PRs. [CIP-005F](./cip005F.md) stays Proposed until Phase 3 (Part 4) lands.
 
 ## Status
 
 - [x] Proposed - Initial idea documented (post-`0.1.0` implementation)
-- [ ] Accepted - Approved, ready to start work
-- [ ] In Progress - Actively being implemented
+- [x] Accepted - Approved, ready to start work (2026-12-13)
+- [x] In Progress - Actively being implemented (2026-12-13)
 - [ ] Implemented - Work complete, awaiting verification
 - [ ] Closed - Verified and complete
 - [ ] Rejected - Will not be implemented
@@ -234,12 +234,12 @@ Each phase is a separate PR, keeps all suites green under `CHECKS=full` and `REL
 - **Parameters:** path, tie, fix, prior and stream round-trip tests; a new test checks that leaf descriptors cover every optimiser coordinate exactly once.
 - **Performance:** `bench-timing` workflow, before and after each phase.
 
-## Open Questions
+## Open Questions (resolved 2026-12-13)
 
-1. Should the parameter block be a `CMatrix` (one row) or a new lightweight type? `CMatrix` keeps one place where data lives; a new type can carry leaf descriptors directly.
-2. Are \(O(N)\) host loops on the diagonal (`CWhiteKern::compute`, the stationary diagonal fill) worth moving to primitives in Phase 1, or tolerated until a backend exists? The rule above says move them.
-3. Should the `CNoise` block methods take `CMatrix` views (Part 3), or keep raw pointers with a documented promise that the memory is host memory until a backend lands?
-4. Is the long tail of kernels on `CElementwiseKern` acceptable indefinitely, provided `isBulkNative()` is false and a backend refuses them?
+1. **Parameter block storage:** one contiguous `CMatrix` (row or column vector) owned by each `CTransformable`, plus a separate leaf-descriptor list `{name, shape, offset, transforms, fixed mask, priors}`. Keeps residency in `CMatrix` (CIP-002D B1); descriptors match GPy `ParameterTree.Leaf` for CIP-005F.
+2. **O(N) diagonal host loops:** move in Phase 1 (`CWhiteKern::compute`, stationary diagonal fill). The CIP rule requires this; tolerate only until that PR merges.
+3. **`CNoise` batched APIs:** take `CMatrix` (or documented column-view) arguments, not raw `const double*`. Host-until-backend promises are insufficient for the residency rule.
+4. **Kernel long tail:** `CElementwiseKern` adapter is acceptable indefinitely. `isBulkNative() == false` is a recorded state; a future device backend refuses those kernels.
 
 ## Related Requirements
 
@@ -251,12 +251,18 @@ Each phase is a separate PR, keeps all suites green under `CHECKS=full` and `REL
 
 ## Implementation Status
 
-- [x] Phase 0: evidence harness and baseline (`cip/cip005B/evidence/`)
-- [ ] Phase 1: `CMatrix` primitives and `CGp` sparse glue
-- [ ] Phase 2: whole-matrix kernel contract, adapter, MLP family, then priority kernels
-- [ ] Phase 3: contiguous parameter blocks, array transforms, variational leaves
-- [ ] Phase 4: `CSvgp`/`CDeepGp` per-datum loops; workspaces out of kernels
-- [ ] Phase 5: CI gate, tenet and target-architecture updates, REQ-0016 amendment
+- [x] Phase 0: evidence harness and baseline (`cip/cip005B/evidence/`); `make elemcount` (2026-12-13)
+- [x] Phase 1: `CMatrix` primitives and `CGp` sparse glue (E1 Linux reconfirm via `elemcount` workflow)
+- [x] Phase 2: `CElementwiseKern` / `isBulkNative()`; MLP (+ ARD) bulk `getGradParams` (priority-kernel tail remains)
+- [ ] Phase 3: contiguous parameter blocks, array transforms, variational leaves (foundation: `CParamLeaf` + param block + array `CTransform`)
+- [ ] Phase 4: `CSvgp`/`CDeepGp` per-datum loops; workspaces out of kernels (started: `marginalsGradAt` column scale)
+- [x] Phase 5: warn-only `elemcount` CI; REQ-0016 / target-architecture / tenet amendments (hard E1 gate deferred until Phases 3–4 close)
+
+### Progress
+
+#### 2026-12-13
+
+Accepted after GPyc `0.1.0` release. Open questions locked. Phase backlog spawned. Landed Phase 0–2 code paths; Phase 3 leaf/`CParamLeaf` + `paramBlock` helpers and array transforms; Phase 4 `marginalsGradAt` scaleCol; Phase 5 warn-only workflow + docs. CIP-005F remains Proposed until Phase 3 leaf migration completes. Hard Close waits on E1 gates for Phases 3–4.
 
 ## References
 

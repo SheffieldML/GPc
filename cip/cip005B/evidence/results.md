@@ -1,6 +1,10 @@
 # CIP-005B evidence results
 
-Measured 2026-12-08 on `main` at 13a1c7a, Linux x86_64, g++ 13, valgrind 3.22.0, reference BLAS/LAPACK, Fortran shim (no gfortran on the measuring machine; the shim only replaces special functions and L-BFGS, none of which sit on the measured paths). Reproduce with `build_O0.sh` then `run_cases.sh` from the repo root.
+Measured 2026-12-08 on `main` at 13a1c7a, Linux x86_64, g++ 13, valgrind 3.22.0, reference BLAS/LAPACK, Fortran shim (no gfortran on the measuring machine; the shim only replaces special functions and L-BFGS, none of which sit on the measured paths). Reproduce with `make elemcount` (or `build_O0.sh` then `run_cases.sh`) from the repo root.
+
+**2026-12-13:** Phase 0 convenience target `make elemcount` landed. Full callgrind re-baseline after Phase 1–2 code lands should be captured on Linux CI (`.github/workflows/elemcount.yml`); macOS agents without valgrind skip local reconfirm.
+
+**2026-12-13 (CI slim):** PR `Elemcount (warn)` runs `make elemcount-ci` against [`cases-ci.txt`](./cases-ci.txt) (DTCVAR/FITC RBF \(N\)=1000/2000 only), with `OPENBLAS_NUM_THREADS=1` and `benchGPc --warm 0`. Full [`cases.txt`](./cases.txt) remains `make elemcount` / `workflow_dispatch`.
 
 ## Per-step element access by caller (`run_cases.sh`)
 

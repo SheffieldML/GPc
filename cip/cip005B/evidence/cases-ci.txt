@@ -1,0 +1,6 @@
+# CIP-005B Phase 1 E1 gate only (PR elemcount). Full table: cases.txt.
+# Outside-CMatrix counts at N=1000 and N=2000 must match for each approx.
+dtcvar_rbf_N1000_M50|--kind dtcvar --kern rbf --N 1000 --M 50
+dtcvar_rbf_N2000_M50|--kind dtcvar --kern rbf --N 2000 --M 50
+fitc_rbf_N1000_M50|--kind fitc --kern rbf --N 1000 --M 50
+fitc_rbf_N2000_M50|--kind fitc --kern rbf --N 2000 --M 50

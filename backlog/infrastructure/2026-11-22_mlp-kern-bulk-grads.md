@@ -1,12 +1,12 @@
 ---
 id: "2026-11-22_mlp-kern-bulk-grads"
 title: "CMlpKern: bulk getGradParams / getGradX (CIP-002D remainder)"
-status: "Proposed"
+status: "Abandoned"
 priority: "High"
 created: "2026-11-22"
-last_updated: "2026-11-22"
+last_updated: "2026-12-13"
 category: "infrastructure"
-related_cips: ["002D", "0035", "0028"]
+related_cips: ["002D", "0035", "0028", "005B"]
 owner: "Neil Lawrence"
 dependencies: []
 tags:
@@ -43,6 +43,10 @@ Rewrite `CMlpKern::getGradParams` and `getGradX` (and ARD siblings if they share
 - PR context: out of scope for #142; measured alongside that work
 
 ## Progress Updates
+
+### 2026-12-13
+
+Abandoned: absorbed into [2026-12-13_cip005B-phase2-kernel-contract](./2026-12-13_cip005B-phase2-kernel-contract.md) (CIP-005B Phase 2 MLP bulk ports). Do not implement this task separately.
 
 ### 2026-11-22
 

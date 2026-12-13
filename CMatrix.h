@@ -445,6 +445,22 @@ public:
   void copySymmetric(const char* type);
   void copyRowRow(unsigned int i, const CMatrix& X, unsigned int k);
   void copyColCol(unsigned int j, const CMatrix& X, unsigned int k);
+
+  // CIP-005B Phase 1: triangle / column primitives (element access stays in CMatrix).
+  // L := tril(U^T) from upper-triangular factor storage.
+  void copyUpperToLower(const CMatrix& U);
+  // this := tril(A) including diagonal (A may be wider Householder storage).
+  void copyLowerTriangle(const CMatrix& A);
+  // this := L^T stored as upper (Cholesky consumer layout).
+  void transposeLowerToUpper(const CMatrix& L);
+  // Symmetric matrix from lower-triangular values (diag + mirror).
+  void symmetriseFromLower(const CMatrix& tril);
+  // Murray Φ: tril(A) with half diagonal.
+  void phiTrilHalfDiagFrom(const CMatrix& A);
+  // Off-diagonal lower (and upper if present) *= 0.5; diagonal unchanged.
+  void halveStrictLower();
+  // Column squared norms into an ncols×1 vector (BLAS ddot per column).
+  void columnNormsSquared(CMatrix& out) const;
   // Scale the matrix by a constant alpha.
   void scale(double alpha)
   {

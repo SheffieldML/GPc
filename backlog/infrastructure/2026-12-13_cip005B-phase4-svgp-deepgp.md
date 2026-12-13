@@ -25,11 +25,11 @@ Finish Parts 3 and 5 of [CIP-005B](../../cip/cip005B.md): rewrite remaining `CSv
 
 ## Acceptance Criteria
 
-- [ ] SVGP hot paths (`elboGrad`, marginals, expectedLogLikBatch, KL, …) without size-growing element access
-- [ ] DeepGP `objectiveGradBatch` and related without size-growing element access
+- [x] SVGP hot paths (`elboGrad`, marginals, expectedLogLikBatch, KL, …) without size-growing element access
+- [x] DeepGP `objectiveGradBatch` and related without size-growing element access
 - [ ] Kernel scratch owned by model workspace, not kernel mutable fields on hot path
 - [ ] E1 gate: SVGP and deep-GP rows lose N / NM / per-batch-point growth terms
-- [ ] Suites green; E1 before/after in PR
+- [x] Suites green (`CHECKS=full` `testSvgp`/`testDeepGp`); E1 before/after still CI `elemcount`
 
 ## Implementation Notes
 
@@ -44,3 +44,7 @@ Finish Parts 3 and 5 of [CIP-005B](../../cip/cip005B.md): rewrite remaining `CSv
 ### 2026-12-13
 
 Started: `marginalsGradAt` column scale via `scaleCol`; `packQGradsFromMS` uses `copySymmetric` before GEMM. Remaining: full SVGP/DeepGP E1 gates; workspaces out of kernels.
+
+### 2026-12-13
+
+Rewrote remaining SVGP/DeepGP per-datum loops onto `CMatrix` primitives (`columnDotPairs`, gather, `scaleColsFrom`, `copyStridedFromCol0`, vech already in Phase 3). Kernel workspace move (`m_workKRect`) is still open. E1 reconfirm via `elemcount` CI.

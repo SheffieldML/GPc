@@ -152,6 +152,116 @@ void CMatrix::copyRowSegmentToCol(const CMatrix& in, unsigned int offset, unsign
   dcopy_(nrows, in.vals + offset, 1, vals + j * nrows, 1);
 }
 
+void CMatrix::columnDotPairs(const CMatrix& B, CMatrix& out) const
+{
+  DIMENSIONMATCH(B.nrows == nrows && B.ncols == ncols);
+  out.resize(ncols, 1);
+  for(unsigned int j = 0; j < ncols; j++)
+    out.vals[j] = ddot_(nrows, vals + j * nrows, 1, B.vals + j * B.nrows, 1);
+}
+
+void CMatrix::scaleColsFrom(const CMatrix& s)
+{
+  DIMENSIONMATCH((s.nrows == ncols && s.ncols == 1) || (s.nrows == 1 && s.ncols == ncols));
+  for(unsigned int j = 0; j < ncols; j++)
+    dscal_(nrows, s.vals[j], vals + j * nrows, 1);
+}
+
+void CMatrix::scaleRowsFrom(const CMatrix& s)
+{
+  DIMENSIONMATCH(s.nrows == nrows && s.ncols == 1);
+  for(unsigned int i = 0; i < nrows; i++)
+    dscal_(ncols, s.vals[i], vals + i, nrows);
+}
+
+void CMatrix::gatherRowsFrom(const CMatrix& X, const std::vector<unsigned int>& idx)
+{
+  resize((unsigned int)idx.size(), X.ncols);
+  for(unsigned int i = 0; i < idx.size(); i++)
+    copyRowRow(i, X, idx[i]);
+}
+
+void CMatrix::gatherColsFrom(const CMatrix& src, const std::vector<unsigned int>& idx)
+{
+  resize(src.nrows, (unsigned int)idx.size());
+  for(unsigned int j = 0; j < idx.size(); j++)
+    copyColCol(j, src, idx[j]);
+}
+
+void CMatrix::gatherCol0From(const CMatrix& src, const std::vector<unsigned int>& idx)
+{
+  DIMENSIONMATCH(src.ncols == 1);
+  resize((unsigned int)idx.size(), 1);
+  for(unsigned int i = 0; i < idx.size(); i++)
+  {
+    BOUNDCHECK(idx[i] < src.nrows);
+    vals[i] = src.vals[idx[i]];
+  }
+}
+
+void CMatrix::gatherColFromRows(const CMatrix& src, unsigned int srcCol,
+                                const std::vector<unsigned int>& idx)
+{
+  BOUNDCHECK(srcCol < src.ncols);
+  resize((unsigned int)idx.size(), 1);
+  for(unsigned int i = 0; i < idx.size(); i++)
+  {
+    BOUNDCHECK(idx[i] < src.nrows);
+    vals[i] = src.vals[idx[i] + srcCol * src.nrows];
+  }
+}
+
+void CMatrix::copyStridedFromCol0(const CMatrix& src, unsigned int nRows, unsigned int nCols,
+                                  unsigned int base, unsigned int rowStride, unsigned int colStride)
+{
+  DIMENSIONMATCH(src.ncols == 1);
+  resize(nRows, nCols);
+  for(unsigned int j = 0; j < nCols; j++)
+    for(unsigned int i = 0; i < nRows; i++)
+    {
+      const unsigned int srcIdx = base + i * rowStride + j * colStride;
+      BOUNDCHECK(srcIdx < src.nrows);
+      vals[i + nRows * j] = src.vals[srcIdx];
+    }
+}
+
+void CMatrix::scaleStrictLower(double alpha)
+{
+  MATRIXPROPERTIES(isSquare());
+  for(unsigned int i = 0; i < nrows; i++)
+    for(unsigned int j = 0; j < i; j++)
+      vals[i + j * nrows] *= alpha;
+}
+
+void CMatrix::clampLatentDiag(const CMatrix& kxx)
+{
+  DIMENSIONMATCH(ncols == 1);
+  DIMENSIONMATCH(kxx.nrows == nrows && kxx.ncols == 1);
+  for(unsigned int i = 0; i < nrows; i++)
+  {
+    if(vals[i] < 0.0)
+    {
+      const double scale = (kxx.vals[i] > 0.0) ? kxx.vals[i] : 1.0;
+      SANITYCHECK(vals[i] >= -1e-10 * scale);
+      vals[i] = 0.0;
+    }
+  }
+}
+
+void CMatrix::copyRowSegmentFrom(const CMatrix& src, unsigned int destOffset)
+{
+  DIMENSIONMATCH(nrows == 1 && src.nrows == 1);
+  DIMENSIONMATCH(destOffset + src.ncols <= ncols);
+  dcopy_(src.ncols, src.vals, 1, vals + destOffset, 1);
+}
+
+void CMatrix::axpyRowSegment(const CMatrix& src, unsigned int destOffset, double alpha)
+{
+  DIMENSIONMATCH(nrows == 1 && src.nrows == 1);
+  DIMENSIONMATCH(destOffset + src.ncols <= ncols);
+  daxpy_(src.ncols, alpha, src.vals, 1, vals + destOffset, 1);
+}
+
 void CMatrix::copy(const CMatrix& x)
 {
   // Level 1 Blas operation y <- x

@@ -8,18 +8,6 @@
 #include <cmath>
 #include <iostream>
 
-// CIP-002A numerics soak: round-off may make latent var slightly negative; clamp
-// only after asserting the dip is tiny relative to k(x,x).
-static void clampLatentVar(double& v, double kxx)
-{
-  if(v < 0.0)
-  {
-    const double scale = (kxx > 0.0) ? kxx : 1.0;
-    SANITYCHECK(v >= -1e-10 * scale);
-    v = 0.0;
-  }
-}
-
 CSvgp::CSvgp(CKern* kernel, const CMatrix* X, const CMatrix* y, const CMatrix& Zin,
              double betaVal, int verbos)
   : pkern(kernel), ownKern(false), pX(X), py(y), ownData(false), pnoise(0), pmean(0),
@@ -395,18 +383,41 @@ double CSvgp::expectedLogLikBatch(const vector<unsigned int>& rows,
   const unsigned int B = rows.size();
   gMuB.resize(B, outputDim);
   gVarB.resize(B, outputDim);
+  CMatrix yB;
+  yB.gatherRowsFrom(*py, rows);
+  const unsigned int bs = (pnoise != 0) ? pnoise->blockSize() : 1;
+  if(bs == 1 && pnoise == 0)
+  {
+    // Gaussian default: r = y-μ, gμ = β r, gvar = -β/2, closed-form ELBO term.
+    CMatrix r(yB);
+    r.axpy(mu, -1.0);
+    gMuB.copy(r);
+    gMuB.scale(beta);
+    gVarB.ones();
+    gVarB.scale(-0.5 * beta);
+    CMatrix r2(r);
+    r2.dotMultiply(r);
+    r2.axpy(var, 1.0);
+    const double nEl = (double)B * (double)outputDim;
+    return c * (nEl * (-ndlutil::HALFLOGTWOPI + 0.5 * log(beta))
+                - 0.5 * beta * r2.sum());
+  }
   double L = 0.0;
   double gMu = 0.0, gVar = 0.0;
-  const unsigned int bs = (pnoise != 0) ? pnoise->blockSize() : 1;
+  const double* yv = yB.getVals();
+  const double* mup = mu.getVals();
+  const double* varp = var.getVals();
+  double* gmp = gMuB.getVals();
+  double* gvp = gVarB.getVals();
   if(bs == 1)
   {
     for(unsigned int j = 0; j < outputDim; j++)
       for(unsigned int k = 0; k < B; k++)
       {
-        L += c * expectedLogLik(py->getVal(rows[k], j), mu.getVal(k, j),
-                                var.getVal(k, j), gMu, gVar, j);
-        gMuB.setVal(gMu, k, j);
-        gVarB.setVal(gVar, k, j);
+        const unsigned int t = k + B * j;
+        L += c * expectedLogLik(yv[t], mup[t], varp[t], gMu, gVar, j);
+        gmp[t] = gMu;
+        gvp[t] = gVar;
       }
     return L;
   }
@@ -416,16 +427,18 @@ double CSvgp::expectedLogLikBatch(const vector<unsigned int>& rows,
     {
       for(unsigned int b = 0; b < bs; b++)
       {
-        by[b] = py->getVal(rows[k], j0 + b);
-        bm[b] = mu.getVal(k, j0 + b);
-        bv[b] = var.getVal(k, j0 + b);
+        const unsigned int t = k + B * (j0 + b);
+        by[b] = yv[t];
+        bm[b] = mup[t];
+        bv[b] = varp[t];
       }
       L += c * pnoise->expectedLogLikelihoodBlock(by.data(), bm.data(), bv.data(), j0,
                                                   bgm.data(), bgv.data());
       for(unsigned int b = 0; b < bs; b++)
       {
-        gMuB.setVal(bgm[b], k, j0 + b);
-        gVarB.setVal(bgv[b], k, j0 + b);
+        const unsigned int t = k + B * (j0 + b);
+        gmp[t] = bgm[b];
+        gvp[t] = bgv[b];
       }
     }
   return L;
@@ -451,15 +464,7 @@ bool CSvgp::isFullOrderedBatch(const vector<unsigned int>& batch) const
 
 void CSvgp::gatherXB(const vector<unsigned int>& batch, CMatrix& XB) const
 {
-  const unsigned int B = batch.size();
-  const unsigned int q = getInputDim();
-  XB.resize(B, q);
-  for(unsigned int k = 0; k < B; k++)
-  {
-    const unsigned int i = batch[k];
-    for(unsigned int d = 0; d < q; d++)
-      XB.setVal(pX->getVal(i, d), k, d);
-  }
+  XB.gatherRowsFrom(*pX, batch);
 }
 
 void CSvgp::formABFromX(const CMatrix& XB, CMatrix& AB, CMatrix& dK,
@@ -472,11 +477,8 @@ void CSvgp::formABFromX(const CMatrix& XB, CMatrix& AB, CMatrix& dK,
   dQ.resize(B, 1);
   pInducing->computeKuf(AB, *pkern, XB);
   AB.trsm(cholKuu, 1.0, "L", "U", "T", "N");
-  for(unsigned int k = 0; k < B; k++)
-  {
-    dK.setVal(pkern->diagComputeElement(XB, k), k);
-    dQ.setVal(AB.dotColCol(k, AB, k), k);
-  }
+  pkern->diagCompute(dK, XB);
+  AB.columnDotPairs(AB, dQ);
 }
 
 void CSvgp::formAB(const vector<unsigned int>& batch, CMatrix& AB,
@@ -497,13 +499,9 @@ void CSvgp::formAB(const vector<unsigned int>& batch, CMatrix& AB,
   }
 
   ensureFullData();
-  for(unsigned int k = 0; k < B; k++)
-  {
-    const unsigned int i = batch[k];
-    AB.copyColCol(k, A, i);
-    dK.setVal(diagK.getVal(i), k);
-    dQ.setVal(diagQ.getVal(i), k);
-  }
+  AB.gatherColsFrom(A, batch);
+  dK.gatherCol0From(diagK, batch);
+  dQ.gatherCol0From(diagQ, batch);
 }
 
 void CSvgp::fillMarginalsFromX(const CMatrix& XB, CMatrix& muOut,
@@ -516,19 +514,21 @@ void CSvgp::fillMarginalsFromX(const CMatrix& XB, CMatrix& muOut,
   varOut.resize(B, outputDim);
   muOut.gemm(wsAB, qMean, 1.0, 0.0, "t", "n");
   addMeanAt(XB, muOut);
+  const bool doClamp = !pkern->diagIsEstimated();
+  CMatrix vcol;
   for(unsigned int j = 0; j < outputDim; j++)
   {
     wsSAB.resize(M, B);
     wsSAB.symm(qCov[j], wsAB, 1.0, 0.0, "u", "l");
-    for(unsigned int k = 0; k < B; k++)
+    wsAB.columnDotPairs(wsSAB, vcol);
+    if(!dropResidual)
     {
-      double v = wsAB.dotColCol(k, wsSAB, k);
-      if(!dropResidual)
-        v += wsDK.getVal(k) - wsDQ.getVal(k);
-      if(!pkern->diagIsEstimated())
-        clampLatentVar(v, wsDK.getVal(k));
-      varOut.setVal(v, k, j);
+      vcol.axpy(wsDK, 1.0);
+      vcol.axpy(wsDQ, -1.0);
     }
+    if(doClamp)
+      vcol.clampLatentDiag(wsDK);
+    varOut.copyColCol(j, vcol, 0);
   }
 }
 
@@ -577,20 +577,21 @@ void CSvgp::fillMarginals(const vector<unsigned int>& batch,
     }
   }
 
+  const bool doClamp = !pkern->diagIsEstimated();
+  CMatrix vcol;
   for(unsigned int j = 0; j < outputDim; j++)
   {
-    // S~ A_B  then column dots with A_B
     wsSAB.resize(M, B);
     wsSAB.symm(qCov[j], *pA, 1.0, 0.0, "u", "l");
-    for(unsigned int k = 0; k < B; k++)
+    pA->columnDotPairs(wsSAB, vcol);
+    if(!dropResidual)
     {
-      double v = pA->dotColCol(k, wsSAB, k);
-      if(!dropResidual)
-        v += pDK->getVal(k) - pDQ->getVal(k);
-      if(!pkern->diagIsEstimated())
-        clampLatentVar(v, pDK->getVal(k));
-      varOut.setVal(v, k, j);
+      vcol.axpy(*pDK, 1.0);
+      vcol.axpy(*pDQ, -1.0);
     }
+    if(doClamp)
+      vcol.clampLatentDiag(*pDK);
+    varOut.copyColCol(j, vcol, 0);
   }
 }
 
@@ -618,13 +619,7 @@ void CSvgp::upperCholOfS(unsigned int j, CMatrix& U) const
   const unsigned int M = numInducing;
   if(qParamMode == QModeCholesky && j < qChol.size() && qChol[j].getRows() == M)
   {
-    U.resize(M, M);
-    U.zeros();
-    for(unsigned int r = 0; r < M; r++)
-      for(unsigned int c = 0; c <= r; c++)
-        U.setVal(qChol[j].getVal(r, c), c, r);
-    // pdinv / logDet require the triangular property flag (CHECKS=full).
-    U.setTriangular(true);
+    U.transposeLowerToUpper(qChol[j]);
     return;
   }
   U.deepCopy(qCov[j]);
@@ -931,18 +926,28 @@ double CSvgp::elboGradAt(CMatrix& gKern, CMatrix& gZ, double& gBeta,
     // difference, i.e. Abar += m_j (c gMu)^T + (S_j A_B - A_B) diag(2 c gVar).
     wsABS.deepCopy(wsSAB);
     wsABS.axpy(wsAB, -1.0);
-    for(unsigned int k = 0; k < B; k++)
+    coefMu.copyColCol(0, wsGMu, j);
+    coefMu.scale(c);
+    CMatrix coefVar(B, 1);
+    coefVar.copyColCol(0, wsGVar, j);
+    gLambda.axpy(coefVar, c);
+    if(pnoise == 0)
     {
-      const unsigned int i = yRows[k];
-      const double yv = py->getVal(i, j);
-      const double mu = wsMu.getVal(k, j);
-      const double var = wsVar.getVal(k, j);
-      gMu = wsGMu.getVal(k, j); gVar = wsGVar.getVal(k, j);
-      gBeta += c * expectedLogLikBetaDeriv(yv, mu, var);
-      gLambda.addVal(c * gVar, k);
-      coefMu.setVal(c * gMu, k);
-      wsABS.scaleCol(k, 2.0 * c * gVar);
+      CMatrix ycol;
+      ycol.gatherColFromRows(*py, j, yRows);
+      CMatrix mucol(B, 1);
+      mucol.copyColCol(0, wsMu, j);
+      CMatrix varcol(B, 1);
+      varcol.copyColCol(0, wsVar, j);
+      CMatrix r(ycol);
+      r.axpy(mucol, -1.0);
+      CMatrix r2(r);
+      r2.dotMultiply(r);
+      r2.axpy(varcol, 1.0);
+      gBeta += c * (0.5 / beta * (double)B - 0.5 * r2.sum());
     }
+    coefVar.scale(2.0 * c);
+    wsABS.scaleColsFrom(coefVar);
     Abar.axpy(wsABS, 1.0);
     Abar.ger(mj, coefMu, 1.0);
   }
@@ -951,13 +956,8 @@ double CSvgp::elboGradAt(CMatrix& gKern, CMatrix& gZ, double& gBeta,
   trsmAdjointUT(KufBar, Ubar, cholKuu, wsAB, Abar);
   CMatrix KuuBar;
   cholAdjointUpperBlocked(KuuBar, cholKuu, Ubar);
-  for(unsigned int i = 0; i < M; i++)
-    for(unsigned int jj = 0; jj < i; jj++)
-    {
-      const double v = 0.5 * KuuBar.getVal(i, jj);
-      KuuBar.setVal(v, i, jj);
-      KuuBar.setVal(v, jj, i);
-    }
+  KuuBar.scaleStrictLower(0.5);
+  KuuBar.copySymmetric("l");
   KuuBar.setSymmetric(true);
 
   gKern.resize(1, nKern);
@@ -975,17 +975,14 @@ double CSvgp::elboGradAt(CMatrix& gKern, CMatrix& gZ, double& gBeta,
 
   CMatrix tempG(1, nKern);
   pkern->getDiagGradTransParams(tempG, XB, gLambda, false);
-  for(unsigned int i = 0; i < nKern; i++)
-    gKern.addVal(tempG.getVal(i), i);
+  gKern.axpy(tempG, 1.0);
 
   if(wantX)
   {
-    // ∂k(x,x)/∂x contribution (zero for stationary kernels; needed for MLP).
     CMatrix dgX(B, q);
     pkern->getDiagGradX(dgX, XB, false);
-    for(unsigned int k = 0; k < B; k++)
-      for(unsigned int d = 0; d < q; d++)
-        gXOrNull->addVal(gLambda.getVal(k) * dgX.getVal(k, d), k, d);
+    dgX.scaleRowsFrom(gLambda);
+    gXOrNull->axpy(dgX, 1.0);
   }
 
   meanGradsAt(gMeanOrNull, gXOrNull, XB, c);
@@ -1700,11 +1697,9 @@ void CSvgp::qParamsGrad(CMatrix& gQ, const vector<unsigned int>& batch) const
   dataTermQGrads(batch, gM, gS);
 
   packQGradsFromMS(gQ, gM, gS);
-  // Subtract the KL gradient analytically (see klGradPackedQ).
   CMatrix gKl;
   klGradPackedQ(gKl);
-  for(unsigned int i = 0; i < nQ; i++)
-    gQ.setVal(gQ.getVal(i) - gKl.getVal(i), i);
+  gQ.axpy(gKl, -1.0);
 }
 
 void CSvgp::packQGradsFromMS(CMatrix& gQ, const CMatrix& gM,
@@ -1773,30 +1768,26 @@ void CSvgp::marginalsGradAt(const CMatrix& XB, const CMatrix& gMean,
   }
 
   CMatrix mj(M, 1);
+  CMatrix gMuCol(B, 1);
+  CMatrix gVCol(B, 1);
   for(unsigned int j = 0; j < outputDim; j++)
   {
     mj.copyColCol(0, qMean, j);
     wsSAB.resize(M, B);
     wsSAB.symm(qCov[j], wsAB, 1.0, 0.0, "u", "l");
-    for(unsigned int k = 0; k < B; k++)
-    {
-      const double gMu = gMean.getVal(k, j);
-      const double gV = gVar.getVal(k, j);
-      gLambda.addVal(gV, k);
-      for(unsigned int r = 0; r < M; r++)
-      {
-        const double da = gMu * mj.getVal(r)
-          + 2.0 * gV * (wsSAB.getVal(r, k) - wsAB.getVal(r, k));
-        Abar.setVal(Abar.getVal(r, k) + da, r, k);
-        gM.setVal(gM.getVal(r, j) + gMu * wsAB.getVal(r, k), r, j);
-      }
-    }
-    // gS_j += A diag(gVar_{:,j}) A^T as one BLAS-3 product (was O(B M^2)
-    // scalar accessor calls per output).
+    gMuCol.copyColCol(0, gMean, j);
+    gVCol.copyColCol(0, gVar, j);
+    gLambda.axpy(gVCol, 1.0);
+    Abar.ger(mj, gMuCol, 1.0);
+    CMatrix diff(wsSAB);
+    diff.axpy(wsAB, -1.0);
+    CMatrix twoGV(gVCol);
+    twoGV.scale(2.0);
+    diff.scaleColsFrom(twoGV);
+    Abar.axpy(diff, 1.0);
+    gM.gemvColCol(j, wsAB, gMuCol, 0, 1.0, 1.0, "n");
     CMatrix AD(wsAB);
-    // CIP-005B Phase 4: column scale inside CMatrix (no BM element nest).
-    for(unsigned int k = 0; k < B; k++)
-      AD.scaleCol(k, gVar.getVal(k, j));
+    AD.scaleColsFrom(gVCol);
     gS[j].gemm(AD, wsAB, 1.0, 1.0, "n", "t");
   }
 
@@ -1804,13 +1795,8 @@ void CSvgp::marginalsGradAt(const CMatrix& XB, const CMatrix& gMean,
   trsmAdjointUT(KufBar, Ubar, cholKuu, wsAB, Abar);
   CMatrix KuuBar;
   cholAdjointUpperBlocked(KuuBar, cholKuu, Ubar);
-  for(unsigned int i = 0; i < M; i++)
-    for(unsigned int jj = 0; jj < i; jj++)
-    {
-      const double v = 0.5 * KuuBar.getVal(i, jj);
-      KuuBar.setVal(v, i, jj);
-      KuuBar.setVal(v, jj, i);
-    }
+  KuuBar.scaleStrictLower(0.5);
+  KuuBar.copySymmetric("l");
   KuuBar.setSymmetric(true);
 
   gKern.resize(1, nKern);
@@ -1828,16 +1814,14 @@ void CSvgp::marginalsGradAt(const CMatrix& XB, const CMatrix& gMean,
 
   CMatrix tempG(1, nKern);
   pkern->getDiagGradTransParams(tempG, XB, gLambda, false);
-  for(unsigned int i = 0; i < nKern; i++)
-    gKern.addVal(tempG.getVal(i), i);
+  gKern.axpy(tempG, 1.0);
 
   if(wantX)
   {
     CMatrix dgX(B, q);
     pkern->getDiagGradX(dgX, XB, false);
-    for(unsigned int k = 0; k < B; k++)
-      for(unsigned int d = 0; d < q; d++)
-        gXOrNull->addVal(gLambda.getVal(k) * dgX.getVal(k, d), k, d);
+    dgX.scaleRowsFrom(gLambda);
+    gXOrNull->axpy(dgX, 1.0);
   }
 
   if(qParamMode == QModeCholesky)

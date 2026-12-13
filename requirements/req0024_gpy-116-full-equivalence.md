@@ -1,7 +1,7 @@
 ---
 id: "0024"
 title: "gpc recreates every GPy 1.16 modelling capability with GPy-shaped APIs"
-status: "In Progress"
+status: "Validated"
 priority: "High"
 created: "2026-12-12"
 last_updated: "2026-12-13"
@@ -30,14 +30,14 @@ This elevates [REQ-000E](./req000E_gpy-facing-python-facade.md) (keep **Implemen
 - [x] IVM is reachable from `gpc` for the native active-set classifier path (Wave 1)
 - [x] Remaining Wave-2 modelling gaps (SVI BGPLVM façade, Hensman `SVGP` naming, EP/Laplace knobs, multi-class ESS, public-name audit) are closed or non-goaled
 - [x] Path get/set / ties / façade sugar ship in GPyc **0.1.0** (CIP-0014 / 0050); no `paramz` clone
-- [ ] Parameter API identity aligns with post-`paramz` `ParameterTree` / pytree (Wave 3 / [CIP-005F](../cip/cip005F.md)); deferred after 0.1.0
+- [x] Parameter API identity aligns with post-`paramz` `ParameterTree` / pytree (Wave 3 / [CIP-005F](../cip/cip005F.md) Closed): `gpc.core.ParameterTree` snapshot façade; not a `paramz` clone
 - [x] Windows `pip install GPyc` needs no local maths toolchain ([CIP-0055](../cip/cip0055.md)) or is non-goaled with an explicit matrix row
 - [x] Automated checks pin GPy **1.16.0** (or document native equivalence) within `ndlutil::MATCHTOL` or documented Monte Carlo bands ([REQ-0025](./req0025_release-validation-suite.md) / [CIP-0060](../cip/cip0060.md))
 - [x] Non-goals: cloning `paramz` / `Parameterized` / regex-`IndexOperations`; bit-identical numerics; replacing native CLI as primary share format ([REQ-0009](./req0009_gpy-tutorial-parity-native.md)); putting Python allocations inside objective / gradient / kernel `compute`
 
 ## Notes (Optional)
 
-HOW is the umbrella [CIP-005C](../cip/cip005C.md) and child CIPs (005D sparse EP, 005E IVM, 005F ParameterTree, plus Wave-2 backlog and [CIP-005A](../cip/cip005A.md) / [CIP-0055](../cip/cip0055.md)). GPyc **0.1.0** covers the modelling bar with path APIs; ParameterTree remains Wave 3. Living gaps: [docs/python-facade.md](../docs/python-facade.md#gaps-vs-gpy-010).
+HOW is the umbrella [CIP-005C](../cip/cip005C.md) and child CIPs (005D sparse EP, 005E IVM, 005F ParameterTree, plus Wave-2 backlog and [CIP-005A](../cip/cip005A.md) / [CIP-0055](../cip/cip0055.md)). GPyc **0.1.0** covers the modelling bar; ParameterTree shipped after the cut ([CIP-005F](../cip/cip005F.md) Closed). Living matrix: [docs/gpy-116-capability-matrix.md](../docs/gpy-116-capability-matrix.md).
 
 ## References
 
@@ -45,6 +45,10 @@ HOW is the umbrella [CIP-005C](../cip/cip005C.md) and child CIPs (005D sparse EP
 - **External Links**: [GPy 1.16.0 release](https://github.com/SheffieldML/GPy/releases/tag/v1.16.0); GPy CIP-0017 ParameterTree (1.20 line)
 
 ## Progress Updates
+
+### 2026-12-13 (Validated)
+
+CIP-005F Closed. `gpc.core.ParameterTree` is the post-`paramz` snapshot surface; `paramz` graphs remain nongoal. CIP-005C Closed. Status → Validated.
 
 ### 2026-12-13 (GPyc 0.1.0)
 

@@ -254,15 +254,19 @@ Each phase is a separate PR, keeps all suites green under `CHECKS=full` and `REL
 - [x] Phase 0: evidence harness and baseline (`cip/cip005B/evidence/`); `make elemcount` (2026-12-13)
 - [x] Phase 1: `CMatrix` primitives and `CGp` sparse glue (E1 Linux reconfirm via `elemcount` workflow)
 - [x] Phase 2: `CElementwiseKern` / `isBulkNative()`; MLP (+ ARD) bulk `getGradParams` (priority-kernel tail remains)
-- [ ] Phase 3: contiguous parameter blocks, array transforms, variational leaves (foundation: `CParamLeaf` + param block + array `CTransform`)
+- [x] Phase 3: contiguous parameter blocks, array transforms, variational leaves (vech pack; SVGP/DeepGP packing rewrite; RBF/MLP/Bias/Cmpnd leaves; deep-GP cases in `cases-ci.txt`). Remaining before Close: universal non-virtual `getParam`/`setParam`.
 - [ ] Phase 4: `CSvgp`/`CDeepGp` per-datum loops; workspaces out of kernels (started: `marginalsGradAt` column scale)
-- [x] Phase 5: warn-only `elemcount` CI; REQ-0016 / target-architecture / tenet amendments (hard E1 gate deferred until Phases 3–4 close)
+- [x] Phase 5: warn-only `elemcount` CI; REQ-0016 / target-architecture / tenet amendments (hard E1 gate deferred until Phase 4 close)
 
 ### Progress
 
 #### 2026-12-13
 
 Accepted after GPyc `0.1.0` release. Open questions locked. Phase backlog spawned. Landed Phase 0–2 code paths; Phase 3 leaf/`CParamLeaf` + `paramBlock` helpers and array transforms; Phase 4 `marginalsGradAt` scaleCol; Phase 5 warn-only workflow + docs. CIP-005F remains Proposed until Phase 3 leaf migration completes. Hard Close waits on E1 gates for Phases 3–4.
+
+#### 2026-12-13 (Phase 3)
+
+`packLowerTri`/`unpackLowerTri` + column↔row segment; `packQGradsFromMS` / stochastic get-set / `klGradPackedQ` / `packOptIntoStochastic` on primitives; priority kernels on `paramBlock`+leaves; fixed `syncParamBlockFromParams` to load via `getParam`. CIP-005F Accepted (Part 4 storage ready).
 
 ## References
 

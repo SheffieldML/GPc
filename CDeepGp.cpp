@@ -74,22 +74,27 @@ void pcaTop(const CMatrix& X, unsigned int D, CMatrix& P)
 void packOptIntoStochastic(CSvgp& layer, const CMatrix& gKern, const CMatrix& gZ,
                            double gBeta, const CMatrix& gQ, CMatrix& gOut)
 {
+  // CIP-005B Phase 3: BLAS copies instead of M²-scaling setVal nests.
   const unsigned int nStoch = layer.getStochasticNumParams();
   const unsigned int nOpt = layer.getOptNumParams();
   gOut.resize(1, nStoch);
   gOut.zeros();
   unsigned int counter = 0;
-  for(unsigned int i = 0; i < gKern.getCols(); i++)
-    gOut.setVal(gKern.getVal(i), counter++);
+  const unsigned int nKern = gKern.getCols();
+  if(nKern > 0)
+    dcopy_(nKern, gKern.getVals(), 1, gOut.getVals(), 1);
+  counter = nKern;
   // Fixed-window families (Hermite) reserve no inducing parameters: pack gZ only
   // up to the count the optimiser vector holds.
   const unsigned int zEnd = counter + layer.getInducing()->getNumParams();
-  for(unsigned int j = 0; j < gZ.getCols(); j++)
-    for(unsigned int i = 0; i < gZ.getRows(); i++)
-      if(counter < zEnd)
-        gOut.setVal(gZ.getVal(i, j), counter++);
-  while(counter < nOpt - 1)
-    gOut.setVal(0.0, counter++);
+  const unsigned int nZflat = gZ.getRows() * gZ.getCols();
+  const unsigned int nZslot = zEnd - counter;
+  const unsigned int nZcopy = (nZslot < nZflat) ? nZslot : nZflat;
+  if(nZcopy > 0)
+    dcopy_(nZcopy, gZ.getVals(), 1, gOut.getVals() + counter, 1);
+  counter = zEnd;
+  // Remaining opt slots (means, pad) already zero from gOut.zeros().
+  counter = (nOpt > 0) ? (nOpt - 1) : 0;
   // Learned window widths are the last slots of the inducing block; see
   // CSvgp::packInducingGrad.
   if(layer.getInducing()->learnsWindowWidth())
@@ -102,8 +107,8 @@ void packOptIntoStochastic(CSvgp& layer, const CMatrix& gKern, const CMatrix& gZ
   }
   if(nOpt > 0 && counter == nOpt - 1)
     gOut.setVal(gBeta, counter++);
-  for(unsigned int i = 0; i < gQ.getCols(); i++)
-    gOut.setVal(gQ.getVal(i), counter++);
+  if(gQ.getCols() > 0)
+    dcopy_(gQ.getCols(), gQ.getVals(), 1, gOut.getVals() + counter, 1);
 }
 
 } // namespace

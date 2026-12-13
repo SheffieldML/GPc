@@ -234,6 +234,66 @@ int main()
     expect(white.getParamLeaves().empty(), "White clearParamLeaves");
   }
 
+  // --- CIP-005B Phase 3: leaf coverage (union of ranges = nParams) ---
+  auto leafCoverageOk = [](const CKern& kern) -> bool {
+    const unsigned int n = kern.getNumParams();
+    vector<bool> hit(n, false);
+    const vector<CParamLeaf>& leaves = kern.getParamLeaves();
+    if(leaves.empty() || !kern.paramBlockActive())
+      return false;
+    for(size_t li = 0; li < leaves.size(); li++)
+    {
+      const CParamLeaf& leaf = leaves[li];
+      unsigned int len = 1;
+      if(!leaf.shape.empty())
+      {
+        len = 1;
+        for(size_t s = 0; s < leaf.shape.size(); s++)
+          len *= leaf.shape[s];
+      }
+      else if(li + 1 < leaves.size())
+        len = leaves[li + 1].offset - leaf.offset;
+      else
+        len = n - leaf.offset;
+      if(leaf.offset + len > n)
+        return false;
+      for(unsigned int k = 0; k < len; k++)
+        hit[leaf.offset + k] = true;
+    }
+    for(unsigned int i = 0; i < n; i++)
+      if(!hit[i])
+        return false;
+    return true;
+  };
+
+  {
+    CRbfKern rbf(2);
+    CMlpKern mlp(2);
+    CMlpardKern mlpard(3);
+    CBiasKern bias(1);
+    expect(rbf.paramBlockActive() && leafCoverageOk(rbf), "RBF leaf coverage");
+    expect(mlp.paramBlockActive() && leafCoverageOk(mlp), "MLP leaf coverage");
+    expect(mlpard.paramBlockActive() && leafCoverageOk(mlpard), "MLPARD leaf coverage");
+    expect(mlpard.getParamLeaves().size() == 4, "MLPARD has 3 scalars + scales leaf");
+    expect(mlpard.getParamLeaves()[3].shape.size() == 1 &&
+           mlpard.getParamLeaves()[3].shape[0] == 3, "MLPARD scales leaf shape");
+    expect(bias.paramBlockActive() && leafCoverageOk(bias), "Bias leaf coverage");
+
+    CMatrix pr(1, rbf.getNumParams());
+    rbf.getParams(pr);
+    for(unsigned int i = 0; i < rbf.getNumParams(); i++)
+      expectNear(pr.getVal(i), rbf.getParam(i), tol, "RBF getParams matches getParam");
+
+    CCmpndKern cmpnd(2);
+    CRbfKern rbfChild(2);
+    CWhiteKern whiteChild(2);
+    cmpnd.addKern(&rbfChild);
+    cmpnd.addKern(&whiteChild);
+    expect(cmpnd.paramBlockActive() && leafCoverageOk(cmpnd), "Cmpnd leaf coverage after addKern");
+    cmpnd.setParam(0.55, 0);
+    expectNear(cmpnd.getParamBlock().getVal(0), 0.55, tol, "Cmpnd setParam syncs block");
+  }
+
   if(failures)
   {
     cout << failures << " failure(s)." << endl;

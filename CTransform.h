@@ -519,11 +519,14 @@ class CTransformable
   const vector<CParamLeaf>& getParamLeaves() const { return paramLeaves; }
   void clearParamLeaves() { paramLeaves.clear(); }
   void addParamLeaf(const CParamLeaf& leaf) { paramLeaves.push_back(leaf); }
-  // Allocate 1×nParams block from current getParams(); subclasses call after ctor.
+  // Allocate 1×nParams block from virtual getParam (not getParams: that prefers
+  // the block once sized and would self-copy before fields are loaded).
   void syncParamBlockFromParams()
   {
-    paramBlock.resize(1, getNumParams());
-    getParams(paramBlock);
+    const unsigned int n = getNumParams();
+    paramBlock.resize(1, n);
+    for(unsigned int i = 0; i < n; i++)
+      paramBlock.setVal(getParam(i), i);
   }
   virtual void onParamsChanged() {}
 

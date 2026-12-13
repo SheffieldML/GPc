@@ -1277,21 +1277,21 @@ void CSvgp::getRawStochasticParams(CMatrix& param) const
   param.resize(1, nStoch);
   CMatrix opt(1, nOpt);
   getRawOptParams(opt);
-  for(unsigned int i = 0; i < nOpt; i++)
-    param.setVal(opt.getVal(i), i);
+  if(nOpt > 0)
+    dcopy_(nOpt, opt.getVals(), 1, param.getVals(), 1);
   if(qParamMode == QModeCholesky)
   {
     if(qChol.size() != outputDim)
       throw ndlexceptions::Error("CSvgp::getRawStochasticParams: Cholesky q is uninitialised");
     const unsigned int M = numInducing;
+    const unsigned int nPacked = M * (M + 1) / 2;
     unsigned int counter = nOpt;
     for(unsigned int j = 0; j < outputDim; j++)
     {
-      for(unsigned int r = 0; r < M; r++)
-        param.setVal(qMean.getVal(r, j), counter++);
-      for(unsigned int c = 0; c < M; c++)
-        for(unsigned int r = c; r < M; r++)
-          param.setVal(qChol[j].getVal(r, c), counter++);
+      qMean.copyColToRowSegment(param, j, counter);
+      counter += M;
+      qChol[j].packLowerTri(param, counter);
+      counter += nPacked;
     }
   }
 }
@@ -1301,39 +1301,26 @@ void CSvgp::setRawStochasticParams(const CMatrix& param)
   DIMENSIONMATCH(param.getRows() == 1 && param.getCols() == getStochasticNumParams());
   const unsigned int nOpt = getOptNumParams();
   CMatrix opt(1, nOpt);
-  for(unsigned int i = 0; i < nOpt; i++)
-    opt.setVal(param.getVal(i), i);
+  if(nOpt > 0)
+    dcopy_(nOpt, param.getVals(), 1, opt.getVals(), 1);
   setRawOptParams(opt);
   if(qParamMode == QModeCholesky)
   {
     ensureCholStorage();
     const unsigned int M = numInducing;
+    const unsigned int nPacked = M * (M + 1) / 2;
     unsigned int counter = nOpt;
     for(unsigned int j = 0; j < outputDim; j++)
     {
-      for(unsigned int r = 0; r < M; r++)
-        qMean.setVal(param.getVal(counter++), r, j);
-      qChol[j].zeros();
-      for(unsigned int c = 0; c < M; c++)
-        for(unsigned int r = c; r < M; r++)
-        {
-          const double v = param.getVal(counter++);
-          qChol[j].setVal(v, r, c);
-        }
-      // Rebuild qCov = L L^T from the restored factor.
+      qMean.copyRowSegmentToCol(param, counter, j);
+      counter += M;
+      qChol[j].resize(M, M);
+      qChol[j].unpackLowerTri(param, counter);
+      counter += nPacked;
+      // Rebuild qCov = L L^T from the restored factor (CIP-005B Phase 3).
       qCov[j].resize(M, M);
-      qCov[j].zeros();
-      qCov[j].setSymmetric(true);
-      for(unsigned int c = 0; c < M; c++)
-        for(unsigned int r = c; r < M; r++)
-        {
-          double acc = 0.0;
-          for(unsigned int k = 0; k <= c; k++)
-            acc += qChol[j].getVal(r, k) * qChol[j].getVal(c, k);
-          qCov[j].setVal(acc, r, c);
-          if(r != c)
-            qCov[j].setVal(acc, c, r);
-        }
+      qCov[j].syrk(qChol[j], 1.0, 0.0, "l", "n");
+      qCov[j].copySymmetric("l");
     }
   }
 }
@@ -1726,27 +1713,25 @@ void CSvgp::packQGradsFromMS(CMatrix& gQ, const CMatrix& gM,
   if(qParamMode != QModeCholesky)
     throw ndlexceptions::Error("CSvgp::packQGradsFromMS requires QModeCholesky");
   const unsigned int M = numInducing;
+  const unsigned int nPacked = M * (M + 1) / 2;
   gQ.resize(1, getQParamNum());
   unsigned int counter = 0;
   for(unsigned int j = 0; j < outputDim; j++)
   {
-    // CIP-005B: symmetrise via CMatrix then GEMM (avoid full M² get/set nest for average).
+    // CIP-005B: symmetrise via CMatrix then GEMM; pack with vech (Phase 3).
     CMatrix Gsym(gS[j]);
     Gsym.copySymmetric("u");
     CMatrix gL(M, M);
     gL.zeros();
     gL.gemm(Gsym, qChol[j], 2.0, 0.0, "n", "n");
+    // Diagonal of ∂L/∂L carries an extra L_ii factor (exp-parameterisation).
+    for(unsigned int i = 0; i < M; i++)
+      gL.setVal(gL.getVal(i, i) * qChol[j].getVal(i, i), i, i);
 
-    for(unsigned int r = 0; r < M; r++)
-      gQ.setVal(gM.getVal(r, j), counter++);
-    for(unsigned int c = 0; c < M; c++)
-      for(unsigned int r = c; r < M; r++)
-      {
-        double g = gL.getVal(r, c);
-        if(r == c)
-          g *= qChol[j].getVal(r, c);
-        gQ.setVal(g, counter++);
-      }
+    gM.copyColToRowSegment(gQ, j, counter);
+    counter += M;
+    gL.packLowerTri(gQ, counter);
+    counter += nPacked;
   }
 }
 
@@ -1875,18 +1860,23 @@ void CSvgp::klGradPackedQ(CMatrix& gQ) const
   if(qParamMode != QModeCholesky)
     throw ndlexceptions::Error("CSvgp::klGradPackedQ requires QModeCholesky");
   const unsigned int M = numInducing;
+  const unsigned int nPacked = M * (M + 1) / 2;
   gQ.resize(1, getQParamNum());
   unsigned int counter = 0;
+  CMatrix Lwork(M, M);
   for(unsigned int j = 0; j < outputDim; j++)
   {
-    for(unsigned int r = 0; r < M; r++)
-      gQ.setVal(qMean.getVal(r, j), counter++);
-    for(unsigned int c = 0; c < M; c++)
-      for(unsigned int r = c; r < M; r++)
-      {
-        const double l = qChol[j].getVal(r, c);
-        gQ.setVal(r == c ? l * l - 1.0 : l, counter++);
-      }
+    qMean.copyColToRowSegment(gQ, j, counter);
+    counter += M;
+    // Packed KL factor gradient: off-diag L_rc, diag L_ii^2 - 1 (inside CMatrix).
+    Lwork.copy(qChol[j]);
+    for(unsigned int i = 0; i < M; i++)
+    {
+      const double lii = Lwork.getVal(i, i);
+      Lwork.setVal(lii * lii - 1.0, i, i);
+    }
+    Lwork.packLowerTri(gQ, counter);
+    counter += nPacked;
   }
 }
 

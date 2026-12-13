@@ -225,6 +225,56 @@ int testCip005BPrimitives()
   else
     cout << "columnNormsSquared matches." << endl;
 
+  // CIP-005B Phase 3: vech(tril) pack/unpack and column↔row segment.
+  {
+    CMatrix Ltri(n, n);
+    Ltri.zeros();
+    Ltri.setVal(1.0, 0, 0);
+    Ltri.setVal(2.0, 1, 0); Ltri.setVal(3.0, 1, 1);
+    Ltri.setVal(4.0, 2, 0); Ltri.setVal(5.0, 2, 1); Ltri.setVal(6.0, 2, 2);
+    CMatrix packed(1, n * (n + 1) / 2);
+    Ltri.packLowerTri(packed);
+    const double wantPack[6] = {1.0, 2.0, 4.0, 3.0, 5.0, 6.0};
+    bool packOk = true;
+    for(unsigned int i = 0; i < 6; i++)
+      if(fabs(packed.getVal(i) - wantPack[i]) > MAXDIFF)
+        packOk = false;
+    CMatrix L2(n, n);
+    L2.unpackLowerTri(packed);
+    bool unpackOk = true;
+    for(unsigned int i = 0; i < n; i++)
+      for(unsigned int j = 0; j < n; j++)
+      {
+        const double want = (i >= j) ? Ltri.getVal(i, j) : 0.0;
+        if(fabs(L2.getVal(i, j) - want) > MAXDIFF)
+          unpackOk = false;
+      }
+    if(!packOk || !unpackOk)
+    {
+      cout << "FAILURE: packLowerTri/unpackLowerTri." << endl;
+      fail++;
+    }
+    else
+      cout << "packLowerTri/unpackLowerTri matches." << endl;
+
+    CMatrix means(n, 2);
+    means.setVal(10.0, 0, 1); means.setVal(20.0, 1, 1); means.setVal(30.0, 2, 1);
+    CMatrix row(1, 10);
+    row.zeros();
+    means.copyColToRowSegment(row, 1, 3);
+    CMatrix means2(n, 2);
+    means2.zeros();
+    means2.copyRowSegmentToCol(row, 3, 1);
+    if(fabs(row.getVal(3) - 10.0) > MAXDIFF || fabs(row.getVal(5) - 30.0) > MAXDIFF ||
+       fabs(means2.getVal(1, 1) - 20.0) > MAXDIFF)
+    {
+      cout << "FAILURE: copyColToRowSegment/copyRowSegmentToCol." << endl;
+      fail++;
+    }
+    else
+      cout << "copyColToRowSegment/copyRowSegmentToCol matches." << endl;
+  }
+
   return fail;
 }
 

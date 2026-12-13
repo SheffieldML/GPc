@@ -1,0 +1,37 @@
+---
+id: "2026-12-13_cip0062-control-variable-mcmc"
+title: "CIP-0062: Control-variable MCMC for dense GP latents"
+status: "Ready"
+priority: "High"
+created: "2026-12-13"
+last_updated: "2026-12-13"
+category: "features"
+related_cips: ["0062"]
+owner: "Neil Lawrence"
+dependencies: []
+tags:
+- backlog
+- mcmc
+- control-variables
+- cip0062
+---
+
+# Task: CIP-0062 control-variable MCMC
+
+## Description
+
+Implement [CIP-0062](../../cip/cip0062.md): control-variable Metropolis–Hastings for \(p(\mathbf f\mid\mathbf y,\theta)\) at fixed hyperparameters, the `CLatentLogLik` seam, placement / adaptive \(M\), and surfaces. Serves [REQ-0020](../../requirements/req0020_posterior-samples-of-latent-functions.md) / [REQ-0022](../../requirements/req0022_ess-vs-approx-verification.md); unblocks [CIP-0063](../../cip/cip0063.md).
+
+## Acceptance Criteria
+
+- [ ] Phase 0: `CMatrix::pivotedChol` (`dpstrf`) with rank / discarded-trace tests
+- [ ] Phase 1: `CLatentLogLik` / `CNoiseLatentLogLik` bitwise-equal to `essLogLikelihood`
+- [ ] Phase 2: `CControlVar` with explicit \(\mathbf X_c\); gates G1–G4
+- [ ] Phase 3: placement + adaptive \(M\) (burn-in only); gates G5–G6
+- [ ] Phase 4: `CGp` / Python / CSV / CIP-0058 harness column
+- [ ] Docs; CIP Close
+
+## Progress Updates
+
+### 2026-12-13
+Task created (Ready) after CIP-0062 Accept. Branch: `cip0062-control-variable-mcmc`.

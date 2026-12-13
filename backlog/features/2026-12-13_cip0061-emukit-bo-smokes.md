@@ -33,3 +33,6 @@ Deliver [CIP-0061](../../cip/cip0061.md) / [REQ-0026](../../requirements/req0026
 
 ### 2026-12-13
 Task created; CIP-0061 Accepted; implementation completed on `cip0061-emukit-bo-smokes` (8 pytest passes with Emukit).
+
+### 2026-12-13 (closed)
+Merged #247; CIP-0061 Closed; REQ-0026 Validated.

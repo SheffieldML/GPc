@@ -275,6 +275,52 @@ int testCip005BPrimitives()
       cout << "copyColToRowSegment/copyRowSegmentToCol matches." << endl;
   }
 
+  // CIP-005B Phase 4: column dots, gather, column scale, row-segment axpy.
+  {
+    CMatrix A(2, 3);
+    A.setVal(1.0, 0, 0); A.setVal(2.0, 1, 0);
+    A.setVal(3.0, 0, 1); A.setVal(4.0, 1, 1);
+    A.setVal(0.0, 0, 2); A.setVal(5.0, 1, 2);
+    CMatrix B(2, 3);
+    B.setVal(1.0, 0, 0); B.setVal(0.0, 1, 0);
+    B.setVal(0.0, 0, 1); B.setVal(1.0, 1, 1);
+    B.setVal(2.0, 0, 2); B.setVal(2.0, 1, 2);
+    CMatrix dots;
+    A.columnDotPairs(B, dots);
+    CMatrix X(3, 2);
+    X.setVal(10.0, 0, 0); X.setVal(20.0, 1, 0); X.setVal(30.0, 2, 0);
+    X.setVal(1.0, 0, 1); X.setVal(2.0, 1, 1); X.setVal(3.0, 2, 1);
+    vector<unsigned int> ridx(2);
+    ridx[0] = 2; ridx[1] = 0;
+    CMatrix G;
+    G.gatherRowsFrom(X, ridx);
+    CMatrix col0;
+    col0.gatherCol0From(dots, ridx);
+    A.scaleColsFrom(dots);
+    CMatrix row(1, 5);
+    row.zeros();
+    CMatrix src(1, 2);
+    src.setVal(7.0, 0); src.setVal(8.0, 1);
+    row.copyRowSegmentFrom(src, 1);
+    row.axpyRowSegment(src, 3, 1.0);
+    bool ok = (fabs(dots.getVal(0) - 1.0) <= MAXDIFF &&
+               fabs(dots.getVal(1) - 4.0) <= MAXDIFF &&
+               fabs(dots.getVal(2) - 10.0) <= MAXDIFF &&
+               fabs(G.getVal(0, 0) - 30.0) <= MAXDIFF &&
+               fabs(G.getVal(1, 1) - 1.0) <= MAXDIFF &&
+               fabs(col0.getVal(0) - 10.0) <= MAXDIFF &&
+               fabs(A.getVal(0, 1) - 12.0) <= MAXDIFF &&
+               fabs(row.getVal(1) - 7.0) <= MAXDIFF &&
+               fabs(row.getVal(4) - 8.0) <= MAXDIFF);
+    if(!ok)
+    {
+      cout << "FAILURE: Phase 4 CMatrix gather/scale primitives." << endl;
+      fail++;
+    }
+    else
+      cout << "Phase 4 CMatrix gather/scale primitives match." << endl;
+  }
+
   return fail;
 }
 

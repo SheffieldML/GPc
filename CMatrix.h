@@ -470,6 +470,32 @@ public:
   void copyColToRowSegment(CMatrix& out, unsigned int j, unsigned int offset) const;
   // Inverse: fill column j from out[offset .. offset+nrows).
   void copyRowSegmentToCol(const CMatrix& in, unsigned int offset, unsigned int j);
+  // Pairwise column dots: out[j] = this(:,j)·B(:,j). out is ncols×1.
+  void columnDotPairs(const CMatrix& B, CMatrix& out) const;
+  // Scale column j by s[j]. s is ncols×1 or 1×ncols.
+  void scaleColsFrom(const CMatrix& s);
+  // Scale row i by s[i]. s is nrows×1.
+  void scaleRowsFrom(const CMatrix& s);
+  // this := X(idx, :) (resize).
+  void gatherRowsFrom(const CMatrix& X, const std::vector<unsigned int>& idx);
+  // this := src(:, idx) (resize).
+  void gatherColsFrom(const CMatrix& src, const std::vector<unsigned int>& idx);
+  // this := src(idx, 0) as ncols=1 (src is N×1).
+  void gatherCol0From(const CMatrix& src, const std::vector<unsigned int>& idx);
+  // this := src(idx, srcCol) as ncols=1.
+  void gatherColFromRows(const CMatrix& src, unsigned int srcCol,
+                         const std::vector<unsigned int>& idx);
+  // this(i,j) := src.vals[base + i*rowStride + j*colStride]; src is N×1.
+  void copyStridedFromCol0(const CMatrix& src, unsigned int nRows, unsigned int nCols,
+                           unsigned int base, unsigned int rowStride, unsigned int colStride);
+  // Strict lower triangle *= alpha (diagonal unchanged).
+  void scaleStrictLower(double alpha);
+  // Clamp this B×1 latent variance vs kxx (CIP-002A SANITYCHECK).
+  void clampLatentDiag(const CMatrix& kxx);
+  // dest 1×* row: copy src 1×n into dest[destOffset ..).
+  void copyRowSegmentFrom(const CMatrix& src, unsigned int destOffset);
+  // dest 1×* row: dest[destOffset ..) += alpha * src.
+  void axpyRowSegment(const CMatrix& src, unsigned int destOffset, double alpha);
   // Scale the matrix by a constant alpha.
   void scale(double alpha)
   {
@@ -1094,6 +1120,17 @@ public:
   {
     for(unsigned int i = 0; i<nrows*ncols; i++)
       vals[i] = std::log(vals[i]);
+  }
+  void elemSqrt()
+  {
+    for(unsigned int i = 0; i<nrows*ncols; i++)
+      vals[i] = std::sqrt(vals[i]);
+  }
+  void maxc(double lo)
+  {
+    for(unsigned int i = 0; i<nrows*ncols; i++)
+      if(vals[i] < lo)
+	vals[i] = lo;
   }
 
   // Lapack operations

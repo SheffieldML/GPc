@@ -575,10 +575,7 @@ double CDeepGp::objectiveGradBatch(const vector<unsigned int>& batch, CMatrix& g
     vector<CMatrix> vars(numLayers - 1);
     vector<CMatrix> epss(numLayers - 1);
 
-    Hs[0].resize(B, inputDim);
-    for(unsigned int b = 0; b < B; b++)
-      for(unsigned int d = 0; d < inputDim; d++)
-        Hs[0].setVal(X.getVal(batch[b], d), b, d);
+    Hs[0].gatherRowsFrom(X, batch);
 
     for(unsigned int ell = 0; ell + 1 < numLayers; ell++)
     {
@@ -587,23 +584,17 @@ double CDeepGp::objectiveGradBatch(const vector<unsigned int>& batch, CMatrix& g
       layers[ell]->marginalsAt(Hs[ell], mu, var);
       mus[ell].deepCopy(mu);
       vars[ell].deepCopy(var);
-      epss[ell].resize(B, Dout);
-      for(unsigned int b = 0; b < B; b++)
-        for(unsigned int j = 0; j < Dout; j++)
-          {
-            const unsigned int idx =
-              (k * B + b) * epsPerPoint + layerEpsOff[ell] + j;
-            epss[ell].setVal(epsAll.getVal(idx, 0), b, j);
-          }
-      CMatrix Hnext(B, Dout);
+      epss[ell].copyStridedFromCol0(epsAll, B, Dout,
+                                   (k * B) * epsPerPoint + layerEpsOff[ell],
+                                   epsPerPoint, 1);
+      CMatrix Hnext;
       pushMean(ell, Hs[ell], Hnext);
-      for(unsigned int b = 0; b < B; b++)
-        for(unsigned int j = 0; j < Dout; j++)
-          {
-            const double s = sqrt(max(vars[ell].getVal(b, j), 0.0));
-            Hnext.setVal(Hnext.getVal(b, j) + mus[ell].getVal(b, j)
-                         + s * epss[ell].getVal(b, j), b, j);
-          }
+      Hnext.axpy(mus[ell], 1.0);
+      CMatrix s(vars[ell]);
+      s.maxc(0.0);
+      s.elemSqrt();
+      s.dotMultiply(epss[ell]);
+      Hnext.axpy(s, 1.0);
       Hs[ell + 1].deepCopy(Hnext);
     }
 
@@ -618,22 +609,19 @@ double CDeepGp::objectiveGradBatch(const vector<unsigned int>& batch, CMatrix& g
     layers[Lf]->qParamsGradAt(gQf, Hs[Lf], batch, c);
     CMatrix gFinal;
     packOptIntoStochastic(*layers[Lf], gKern, gZ, gBeta, gQf, gFinal);
-    for(unsigned int i = 0; i < gFinal.getCols(); i++)
-      gLayer[Lf].setVal(gLayer[Lf].getVal(i) + gFinal.getVal(i), i);
+    gLayer[Lf].axpy(gFinal, 1.0);
 
     CMatrix gH(gX);
     for(int ell = (int)numLayers - 2; ell >= 0; --ell)
     {
-      const unsigned int Dout = layerDims[ell + 1];
-      CMatrix gMean(B, Dout), gVar(B, Dout);
-      for(unsigned int b = 0; b < B; b++)
-        for(unsigned int j = 0; j < Dout; j++)
-          {
-            const double gh = gH.getVal(b, j);
-            const double s = sqrt(max(vars[ell].getVal(b, j), 1e-300));
-            gMean.setVal(gh, b, j);
-            gVar.setVal(gh * epss[ell].getVal(b, j) / (2.0 * s), b, j);
-          }
+      CMatrix gMean(gH);
+      CMatrix s(vars[ell]);
+      s.maxc(1e-300);
+      s.elemSqrt();
+      CMatrix gVar(gH);
+      gVar.dotMultiply(epss[ell]);
+      gVar.dotDivide(s);
+      gVar.scale(0.5);
       CMatrix gKernH, gZH, gQH, gXH;
       // CIP-0040: the data inputs of layer 0 need no gradient (and a convolutional
       // first layer cannot supply one), so skip the input-gradient path there.
@@ -644,16 +632,13 @@ double CDeepGp::objectiveGradBatch(const vector<unsigned int>& batch, CMatrix& g
       {
         CMatrix gHprev(B, layerDims[ell]);
         meanMaps[ell].gradX(gHprev, gH, Hs[ell]);
-        for(unsigned int b = 0; b < B; b++)
-          for(unsigned int d = 0; d < layerDims[ell]; d++)
-            gHprev.setVal(gHprev.getVal(b, d) + gXH.getVal(b, d), b, d);
+        gHprev.axpy(gXH, 1.0);
         gH.deepCopy(gHprev);
       }
 
       CMatrix gThis;
       packOptIntoStochastic(*layers[ell], gKernH, gZH, 0.0, gQH, gThis);
-      for(unsigned int i = 0; i < gThis.getCols(); i++)
-        gLayer[ell].setVal(gLayer[ell].getVal(i) + gThis.getVal(i), i);
+      gLayer[ell].axpy(gThis, 1.0);
     }
   }
 
@@ -665,16 +650,11 @@ double CDeepGp::objectiveGradBatch(const vector<unsigned int>& batch, CMatrix& g
     L -= kl;
     L += pkerns[ell]->priorLogProb();
     const unsigned int nOpt = layers[ell]->getOptNumParams();
-    for(unsigned int i = 0; i < gKl.getCols(); i++)
-      gLayer[ell].setVal(gLayer[ell].getVal(nOpt + i) - gKl.getVal(i), nOpt + i);
+    gLayer[ell].axpyRowSegment(gKl, nOpt, -1.0);
   }
 
   for(unsigned int ell = 0; ell < numLayers; ell++)
-  {
-    const unsigned int off = layerParamOffset[ell];
-    for(unsigned int i = 0; i < gLayer[ell].getCols(); i++)
-      g.setVal(gLayer[ell].getVal(i), off + i);
-  }
+    g.copyRowSegmentFrom(gLayer[ell], layerParamOffset[ell]);
   return L;
 }
 

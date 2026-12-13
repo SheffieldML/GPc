@@ -1,0 +1,45 @@
+# CIP-0060: soft-gated release_validation idioms + capability matrix check.
+name: Release validation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'python/**'
+      - 'docs/gpy-116-capability-matrix.md'
+      - '.github/workflows/release-validation.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'python/**'
+      - 'docs/gpy-116-capability-matrix.md'
+      - '.github/workflows/release-validation.yml'
+  workflow_dispatch:
+
+jobs:
+  release_validation:
+    name: Release validation (ubuntu)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install OpenBLAS + gfortran
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libopenblas-dev gfortran cmake ninja-build
+      - name: Editable install + test extras
+        run: |
+          python -m pip install -U pip
+          pip install -e "python/[test]"
+        env:
+          CMAKE_BUILD_TYPE: Release
+          OPENBLAS_NUM_THREADS: "1"
+      - name: Capability matrix check
+        run: python python/scripts/check_capability_matrix.py
+      - name: Release idioms
+        run: pytest python/release_validation -m release -q
+        env:
+          OPENBLAS_NUM_THREADS: "1"

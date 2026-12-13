@@ -41,11 +41,13 @@ Minibatch Adam (`CAdam`) maximises `CStochasticOptimisable` objectives. `CSvgp` 
 
 `CHmc` samples posteriors over any `COptimisable` free parameters (priors and transforms included). It reuses objective / gradient; tie groups ([CIP-0050](../cip/cip0050.md)) contribute one sampled coordinate each. Requirement: [REQ-001C](../requirements/req001C_posterior-samples-of-gp-hyperparameters.md).
 
-## Elliptical slice sampling ([CIP-0053](../cip/cip0053.md))
+## Elliptical slice sampling ([CIP-0053](../cip/cip0053.md) / [CIP-005A](../cip/cip005A.md))
 
 `CEss` samples the training latents `f` of a dense FTC model at **fixed** hyperparameters. The target is `p(f | y, theta)`, with prior covariance equal to the kernel Gram (a mean function is passed separately; likelihood variance is not added to that Gram). Surfaces: `gp ess`, Python `gpc.inference.elliptical_slice`. Tutorial: [tutorials/ess_probit.md](./tutorials/ess_probit.md).
 
 This is the conditional reference beside Laplace and EP. It is not [HMC](#hmc-cip-003b) over `theta`, and it is not a joint draw of `(f, theta)`. Sparse approximations, SVGP, and DeepGP are refused. Requirement: [REQ-0020](../requirements/req0020_posterior-samples-of-latent-functions.md).
+
+**Multi-class ([CIP-005A](../cip/cip005A.md)).** Block likelihoods (softmax / robust-max) use the \(I_K\otimes K\) prior layout already shared with EP/Laplace multi-class. Python returns samples shaped `(S, N, C)`; gates live in `testEss` and `python/tests/test_ess.py`.
 
 **ESS vs Laplace/EP harness ([CIP-0058](../cip/cip0058.md) / [REQ-0022](../requirements/req0022_ess-vs-approx-verification.md)).** `testEss` §7 loops CapPointDerivs families (probit, Poisson, Student-t, skew-Gaussian) over easy \(\theta\) rows and a hard-regime block (separable probit with large kernel variance, low-count Poisson, Student-t outliers, skew). Easy rows gate on absolute MAE. Hard rows gate latent mean on \(|\Delta\mu|/\mathrm{sd}_{\mathrm{ESS}}\) and variance on \(|\Delta v|/v_{\mathrm{ESS}}\) so scale cannot hide a large relative gap; predictive summaries stay absolute. Bands are Monte Carlo plus documented approximation slack — not `MATCHTOL`. A long-chain maintainer study found Laplace mean errors up to ~0.9 SD on separable probit and systematic under-variance; EP repairs means there but still under-vars. EP columns run when `CapCavityMoments` is set (probit, Poisson, Student-t after [CIP-0059](../cip/cip0059.md)); skew prints `SKIP EP`. Extend the `ApproxRow` table in `testEss.cpp` to add designs or \(\theta\) settings.
 

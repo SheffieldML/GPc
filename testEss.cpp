@@ -25,6 +25,16 @@ using namespace std;
 
 namespace {
 
+/** Test double: Gaussian likelihood with a forged blockSize for CIP-005A guards. */
+class ForgedBlockGaussianNoise : public CGaussianNoise {
+ public:
+  ForgedBlockGaussianNoise(CMatrix* pyin, unsigned int forgedBs)
+    : CGaussianNoise(pyin), forgedBlockSize(forgedBs) {}
+  unsigned int blockSize() const { return forgedBlockSize; }
+ private:
+  unsigned int forgedBlockSize;
+};
+
 double effectiveSampleSize(const vector<double>& x)
 {
   const size_t n = x.size();
@@ -674,6 +684,7 @@ int main()
     else
       cout << "PASS refuse unsupported noise type ncnm" << endl;
 
+    // CIP-005A: softmax CapPointDerivs block is supported (shared N×N U).
     CMatrix yMc(2, 2);
     yMc.zeros();
     yMc.setVal(1.0, 0, 0);
@@ -681,17 +692,114 @@ int main()
     CSoftmaxNoise sm(&yMc, 2);
     CMatrix U2(2, 2);
     U2.eye();
-    threw = false;
-    msg.clear();
-    try { CEss ess(U2, yMc, sm, 0, 1); }
-    catch(const ndlexceptions::Error& e) { threw = true; msg = e.getMessage(); }
-    if(!threw || msg.find("softmax") == string::npos)
+    CMatrix fMc(2, 2);
+    fMc.zeros();
+    fMc.setVal(0.5, 0, 0);
+    fMc.setVal(-0.2, 0, 1);
+    fMc.setVal(-0.3, 1, 0);
+    fMc.setVal(0.4, 1, 1);
+    const double llSm = essLogLikelihood(sm, yMc, fMc, scratch, hess);
+    double expectSm = 0.0;
+    for(unsigned int i = 0; i < 2; i++)
     {
-      cout << "FAIL expected typed softmax refusal, got '" << msg << "'" << endl;
+      double yb[2], fb[2], gb[2], lp = 0.0;
+      CMatrix W(2, 2);
+      for(unsigned int a = 0; a < 2; a++)
+      {
+        yb[a] = yMc.getVal(i, a);
+        fb[a] = fMc.getVal(i, a);
+      }
+      sm.pointDerivsBlock(yb, fb, 0, &lp, gb, W, 0);
+      expectSm += lp;
+    }
+    if(!std::isfinite(llSm) || fabs(llSm - expectSm) > 1e-12)
+    {
+      cout << "FAIL softmax essLogLikelihood " << llSm << " vs " << expectSm << endl;
       fail++;
     }
     else
-      cout << "PASS refuse softmax block likelihood" << endl;
+      cout << "PASS softmax block essLogLikelihood" << endl;
+
+    // CIP-005A: block CapPointDerivs site gradients (essLogLikelihoodGrad).
+    CMatrix gF;
+    const double llSmG = essLogLikelihoodGrad(sm, yMc, fMc, gF, scratch, hess);
+    bool gradOk = std::isfinite(llSmG) && fabs(llSmG - expectSm) < 1e-12
+                  && gF.getRows() == 2 && gF.getCols() == 2;
+    for(unsigned int i = 0; gradOk && i < 2; i++)
+    {
+      double yb[2], fb[2], gb[2], lp = 0.0;
+      CMatrix W(2, 2);
+      for(unsigned int a = 0; a < 2; a++)
+      {
+        yb[a] = yMc.getVal(i, a);
+        fb[a] = fMc.getVal(i, a);
+      }
+      sm.pointDerivsBlock(yb, fb, 0, &lp, gb, W, 0);
+      for(unsigned int a = 0; a < 2; a++)
+        if(fabs(gF.getVal(i, a) - gb[a]) > 1e-12)
+          gradOk = false;
+    }
+    if(!gradOk)
+    {
+      cout << "FAIL softmax essLogLikelihoodGrad" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS softmax block essLogLikelihoodGrad" << endl;
+
+    // Column count must be a multiple of blockSize.
+    CMatrix yBad(2, 3), fBadCols(2, 3);
+    yBad.zeros();
+    fBadCols.zeros();
+    threw = false;
+    msg.clear();
+    try { essLogLikelihood(sm, yBad, fBadCols, scratch, hess); }
+    catch(const ndlexceptions::Error& e) { threw = true; msg = e.getMessage(); }
+    if(!threw || msg.find("blockSize") == string::npos)
+    {
+      cout << "FAIL expected softmax column/blockSize mismatch, got '" << msg << "'" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS refuse softmax column/blockSize mismatch" << endl;
+
+    CMatrix fMcNan(fMc);
+    fMcNan.setVal(std::numeric_limits<double>::quiet_NaN(), 0, 0);
+    const double llSmNan = essLogLikelihood(sm, yMc, fMcNan, scratch, hess);
+    const double llSmGNan = essLogLikelihoodGrad(sm, yMc, fMcNan, gF, scratch, hess);
+    if(std::isfinite(llSmNan) || std::isfinite(llSmGNan))
+    {
+      cout << "FAIL expected non-finite softmax block site sums" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS non-finite softmax block essLogLikelihood / Grad" << endl;
+
+    CEss essSm(U2, yMc, sm, 0, 3);
+    essSm.setState(fMc);
+    CMatrix smSamp, smLl;
+    essSm.sample(4, smSamp, smLl);
+    if(smSamp.getRows() != 4 || smSamp.getCols() != 4 || smLl.getRows() != 4)
+    {
+      cout << "FAIL softmax CEss sample shapes" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS softmax CEss sample shapes (n x N*K)" << endl;
+
+    // Robust-max has no CapPointDerivs → typed refusal.
+    CRobustMaxNoise rm(&yMc, 2);
+    threw = false;
+    msg.clear();
+    try { CEss essRm(U2, yMc, rm, 0, 1); }
+    catch(const ndlexceptions::Error& e) { threw = true; msg = e.getMessage(); }
+    if(!threw || msg.find("robustmax") == string::npos)
+    {
+      cout << "FAIL expected typed robustmax refusal, got '" << msg << "'" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS refuse robustmax (no CapPointDerivs)" << endl;
   }
 
   // 6. CGp kernel-only prior helper.
@@ -918,6 +1026,7 @@ int main()
     gp.prepareEssPrior(U, mean, f0);
     cout << "PASS prepareEssPrior with warm Laplace cache" << endl;
 
+    // CIP-005A: multi-output Gaussian (blockSize=1) and softmax blocks succeed.
     CMatrix Y2(n, 2);
     for(unsigned int i = 0; i < n; i++)
     {
@@ -928,17 +1037,16 @@ int main()
     g2.setVariance(0.1);
     CRbfKern kern2(X);
     CGp multi(&kern2, &g2, &X, CGp::FTC, 0, 0);
-    threw = false;
-    msg.clear();
-    try { multi.prepareEssPrior(U, mean, f0); }
-    catch(const ndlexceptions::Error& e) { threw = true; msg = e.getMessage(); }
-    if(!threw || msg.find("single-output") == string::npos)
+    multi.prepareEssPrior(U, mean, f0);
+    if(U.getRows() != n || U.getCols() != n
+       || mean.getRows() != n || mean.getCols() != 2
+       || f0.getRows() != n || f0.getCols() != 2)
     {
-      cout << "FAIL expected multi-output refusal, got '" << msg << "'" << endl;
+      cout << "FAIL multi-output prepareEssPrior shapes" << endl;
       fail++;
     }
     else
-      cout << "PASS refuse prepareEssPrior multi-output" << endl;
+      cout << "PASS prepareEssPrior multi-output Gaussian" << endl;
 
     CMatrix yMc(n, 2);
     for(unsigned int i = 0; i < n; i++)
@@ -949,20 +1057,76 @@ int main()
     CSoftmaxNoise sm(&yMc, 2);
     CRbfKern kernSm(X);
     CGp blockGp(&kernSm, &sm, &X, CGp::FTC, 0, 0);
-    threw = false;
-    msg.clear();
-    try { blockGp.prepareEssPrior(U, mean, f0); }
-    catch(const ndlexceptions::Error& e) { threw = true; msg = e.getMessage(); }
-    if(!threw || msg.find("block") == string::npos)
+    blockGp.setLaplaceInference(true);
+    blockGp.prepareEssPrior(U, mean, f0);
+    if(U.getRows() != n || mean.getCols() != 2 || f0.getCols() != 2)
     {
-      cout << "FAIL expected block prepareEssPrior refusal, got '" << msg << "'" << endl;
+      cout << "FAIL softmax prepareEssPrior shapes" << endl;
       fail++;
     }
     else
-      cout << "PASS refuse prepareEssPrior block likelihood" << endl;
+      cout << "PASS prepareEssPrior softmax block" << endl;
+
+    CMatrix smSamples, smLogLik;
+    blockGp.ellipticalSlice(5, 3, 1, 19, smSamples, smLogLik);
+    if(smSamples.getRows() != 5 || smSamples.getCols() != n * 2
+       || smLogLik.getRows() != 5 || !std::isfinite(smLogLik.getVal(0)))
+    {
+      cout << "FAIL softmax ellipticalSlice shapes / finiteness" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS ellipticalSlice softmax multi-class" << endl;
+
+    CRobustMaxNoise rm(&yMc, 2);
+    CRbfKern kernRm(X);
+    CGp rmGp(&kernRm, &rm, &X, CGp::FTC, 0, 0);
+    threw = false;
+    msg.clear();
+    try { rmGp.prepareEssPrior(U, mean, f0); }
+    catch(const ndlexceptions::Error& e) { threw = true; msg = e.getMessage(); }
+    if(!threw || msg.find("CapPointDerivs") == string::npos)
+    {
+      cout << "FAIL expected robustmax CapPointDerivs refusal, got '" << msg << "'" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS refuse prepareEssPrior robustmax" << endl;
+
+    // CIP-005A: outputDim must be a positive multiple of blockSize (forged bs).
+    ForgedBlockGaussianNoise forged(&Y2, 3);
+    forged.setVariance(0.1);
+    CRbfKern kernForge(X);
+    CGp forgeGp(&kernForge, &forged, &X, CGp::FTC, 0, 0);
+    threw = false;
+    msg.clear();
+    try { forgeGp.prepareEssPrior(U, mean, f0); }
+    catch(const ndlexceptions::Error& e) { threw = true; msg = e.getMessage(); }
+    if(!threw || msg.find("blockSize") == string::npos)
+    {
+      cout << "FAIL expected prepareEssPrior D%blockSize refusal, got '" << msg << "'" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS refuse prepareEssPrior when D % blockSize != 0" << endl;
+
+    CMatrix scratch, hess(1, 1);
+    ForgedBlockGaussianNoise forgedZero(&Y2, 0);
+    forgedZero.setVariance(0.1);
+    threw = false;
+    msg.clear();
+    try { essLogLikelihood(forgedZero, Y2, Y2, scratch, hess); }
+    catch(const ndlexceptions::Error& e) { threw = true; msg = e.getMessage(); }
+    if(!threw || msg.find("blockSize") == string::npos)
+    {
+      cout << "FAIL expected essLogLikelihood blockSize=0 refusal, got '" << msg << "'" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS refuse essLogLikelihood when blockSize=0" << endl;
 
     // Multi-column Gaussian leaves biasPtr null (first delivery is N×1 state).
-    CMatrix yWide(2, 2), fWide(2, 2), scratch, hess(1, 1);
+    CMatrix yWide(2, 2), fWide(2, 2);
     yWide.zeros();
     fWide.zeros();
     CGaussianNoise gnWide(&yWide);

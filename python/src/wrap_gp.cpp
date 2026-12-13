@@ -1598,6 +1598,30 @@ std::unique_ptr<CNoise> makeRegressionNoise(CMatrix& Y,
       n->setVariance(dictGet(params, "variance", 1.0));
     return n;
   }
+  if(type == "softmax")
+  {
+    unsigned int K = dictGetUInt(params, "num_classes", 0);
+    if(K == 0)
+      K = Y.getCols();
+    if(K < 2)
+      throw ndlexceptions::Error("softmax requires num_classes >= 2");
+    Y = ndlnoise::oneHotLabels(Y, K);
+    const unsigned int samples = dictGetUInt(params, "num_samples",
+                                             dictGetUInt(params, "samples", 256));
+    const unsigned int seed = dictGetUInt(params, "seed", 12345);
+    return std::make_unique<CSoftmaxNoise>(&Y, K, samples, seed);
+  }
+  if(type == "robustmax")
+  {
+    unsigned int K = dictGetUInt(params, "num_classes", 0);
+    if(K == 0)
+      K = Y.getCols();
+    if(K < 2)
+      throw ndlexceptions::Error("robustmax requires num_classes >= 2");
+    Y = ndlnoise::oneHotLabels(Y, K);
+    const double eps = dictGet(params, "eps", 1e-3);
+    return std::make_unique<CRobustMaxNoise>(&Y, K, eps);
+  }
   if(Y.getCols() != 1)
     throw ndlexceptions::Error(
         "non-Gaussian likelihoods currently require a single output");
@@ -1944,20 +1968,50 @@ py::dict hmcSampleGp(CGp& gp,
   return out;
 }
 
-// CIP-0053: elliptical slice sampling of training latents at the current θ.
+// CIP-0053 / CIP-005A: elliptical slice sampling of training latents at θ.
 py::dict essSampleGp(CGp& gp, unsigned int num_samples, unsigned int burn_in,
                      unsigned int thin, unsigned long seed)
 {
   CMatrix samples, logLik;
   gp.ellipticalSlice(num_samples, burn_in, thin, seed, samples, logLik);
+  const unsigned int N = gp.getNumData();
+  const unsigned int D = gp.getOutputDim();
   std::vector<std::string> names;
-  names.reserve(samples.getCols());
-  for(unsigned int j = 0; j < samples.getCols(); j++)
-    names.push_back("f[" + ndlstrutil::itoa(j) + "]");
+  if(D <= 1)
+  {
+    names.reserve(samples.getCols());
+    for(unsigned int j = 0; j < samples.getCols(); j++)
+      names.push_back("f[" + ndlstrutil::itoa(j) + "]");
+  }
+  else
+  {
+    names.reserve(N * D);
+    for(unsigned int c = 0; c < D; c++)
+      for(unsigned int i = 0; i < N; i++)
+        names.push_back("f[" + ndlstrutil::itoa(i) + "," + ndlstrutil::itoa(c) + "]");
+  }
   py::dict out;
   out["names"] = names;
-  out["samples"] = matrixToNumpy(samples);
   out["log_likelihood"] = matrixToNumpy(logLik);
+  // Flat storage is n × (N*D) with column-major flatten: col = i + N*c.
+  // When D>1 reshape to (S, N, D) for the Python façade.
+  if(D <= 1)
+  {
+    out["samples"] = matrixToNumpy(samples);
+  }
+  else
+  {
+    const unsigned int S = samples.getRows();
+    py::array_t<double> shaped({static_cast<py::ssize_t>(S),
+                                static_cast<py::ssize_t>(N),
+                                static_cast<py::ssize_t>(D)});
+    auto buf = shaped.mutable_unchecked<3>();
+    for(unsigned int s = 0; s < S; s++)
+      for(unsigned int c = 0; c < D; c++)
+        for(unsigned int i = 0; i < N; i++)
+          buf(s, i, c) = samples.getVal(s, i + N * c);
+    out["samples"] = shaped;
+  }
   return out;
 }
 
@@ -2264,11 +2318,12 @@ void defineSampling(py::class_<PyModel>& cls)
            py::arg("burn_in") = 200,
            py::arg("thin") = 1,
            py::arg("seed") = 1,
-           "Elliptical slice sampling of training latents f at fixed hyperparameters (CIP-0053).\n\n"
-           "Requires a dense FTC model with a single output and an elementwise likelihood.\n"
-           "Returns names (f[0]..), samples (n x N) and log_likelihood (site log p(y|f)).\n"
-           "Sparse approximations, SVGP and block likelihoods are refused. This is not\n"
-           "joint MCMC over (f, theta).")
+           "Elliptical slice sampling of training latents f at fixed hyperparameters\n"
+           "(CIP-0053 / CIP-005A).\n\n"
+           "Requires a dense FTC model. Elementwise likelihoods return samples (n x N);\n"
+           "multi-class CapPointDerivs blocks (softmax) return (n x N x C). Prior is\n"
+           "I_C ⊗ K with a shared N×N Cholesky. Robust-max (no CapPointDerivs) and sparse\n"
+           "/ SVGP paths are refused. This is not joint MCMC over (f, theta).")
       .def("whitened_joint_hmc",
            [](PyModel& self, unsigned int num_samples, unsigned int burn_in,
               double step_size, unsigned int num_leapfrog, unsigned long seed,

@@ -1,5 +1,6 @@
 # CIP-005B Phase 5: warn-only E1 element-access scaling harness (CIP-002E soft tier).
-# Does not fail the merge; logs per-step outside-CMatrix counts for DTCVAR/FITC RBF.
+# Does not fail the merge. PRs run the slim Phase 1 gate (cases-ci.txt);
+# workflow_dispatch runs the full cases.txt baseline.
 name: Elemcount (warn)
 
 on:
@@ -13,6 +14,7 @@ on:
       - 'CKern.*'
       - 'CSvgp.*'
       - 'CDeepGp.*'
+      - 'bench/benchGPc.cpp'
       - 'cip/cip005B/**'
       - 'makefile'
       - '.github/workflows/elemcount.yml'
@@ -27,8 +29,15 @@ jobs:
         run: |
           chmod +x scripts/ci_apt_install.sh
           ./scripts/ci_apt_install.sh g++ gfortran libopenblas-dev valgrind
-      - name: Run make elemcount
+      - name: Run elemcount (slim on PR, full on dispatch)
         run: |
-          make elemcount ELEMCOUNT_OUT=$RUNNER_TEMP/cip005B
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            make elemcount-ci ELEMCOUNT_OUT=$RUNNER_TEMP/cip005B
+          else
+            make elemcount ELEMCOUNT_OUT=$RUNNER_TEMP/cip005B
+          fi
         env:
           LAPACKLIBS: -lopenblas
+          # Callgrind simulates one thread; multi-threaded BLAS stretches wall time.
+          OPENBLAS_NUM_THREADS: "1"
+          OMP_NUM_THREADS: "1"

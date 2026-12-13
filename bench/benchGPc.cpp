@@ -176,6 +176,8 @@ int main(int argc, char** argv)
       M = (unsigned)atoi(argv[++i]);
     else if(!strcmp(argv[i], "--reps") && i + 1 < argc)
       reps = (unsigned)atoi(argv[++i]);
+    else if(!strcmp(argv[i], "--warm") && i + 1 < argc)
+      warm = (unsigned)atoi(argv[++i]);
     else if(!strcmp(argv[i], "--data-dir") && i + 1 < argc)
       dataDir = argv[++i];
     else if(!strcmp(argv[i], "--inducing-fixed"))
@@ -200,7 +202,7 @@ int main(int argc, char** argv)
     {
       cout << "Usage: benchGPc [--kind ftc|dtcvar|fitc|svgp|deepgp|convgp] [--kern rbf|mlp|relu]\n"
            << "                [--sparse-linalg lq|stable|legacy]\n"
-           << "                [--N N] [--q q] [--M M] [--reps R]\n"
+           << "                [--N N] [--q q] [--M M] [--reps R] [--warm W]\n"
            << "                [--data-dir DIR] [--inducing-fixed]\n"
            << "  deepgp: [--layers L] [--hidden H] [--batch B] [--out D]\n"
            << "          [--inducing points|weightspace]  (kernel via --kern rbf|mlp|relu)\n"

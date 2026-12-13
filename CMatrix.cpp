@@ -303,6 +303,44 @@ void CMatrix::setDiagFromCol(const CMatrix& d)
     vals[i + i * nrows] = d.vals[i];
 }
 
+void CMatrix::copyDiagToCol(CMatrix& out) const
+{
+  MATRIXPROPERTIES(isSquare());
+  out.resize(nrows, 1);
+  for(unsigned int i = 0; i < nrows; i++)
+    out.vals[i] = vals[i + i * nrows];
+}
+
+void CMatrix::scaleDiagFromCol(const CMatrix& d)
+{
+  MATRIXPROPERTIES(isSquare());
+  DIMENSIONMATCH(d.nrows == nrows && d.ncols == 1);
+  for(unsigned int i = 0; i < nrows; i++)
+    vals[i + i * nrows] *= d.vals[i];
+}
+
+void CMatrix::addScatteredCols(const CMatrix& src, const std::vector<unsigned int>& idx)
+{
+  DIMENSIONMATCH(src.nrows == nrows);
+  DIMENSIONMATCH(src.ncols == (unsigned int)idx.size());
+  for(unsigned int j = 0; j < src.ncols; j++)
+  {
+    BOUNDCHECK(idx[j] < ncols);
+    daxpy_(nrows, 1.0, src.vals + j * src.nrows, 1, vals + idx[j] * nrows, 1);
+  }
+}
+
+void CMatrix::addScatteredCol0(const CMatrix& src, const std::vector<unsigned int>& idx, double alpha)
+{
+  DIMENSIONMATCH(src.ncols == 1);
+  DIMENSIONMATCH(src.nrows == (unsigned int)idx.size());
+  for(unsigned int i = 0; i < src.nrows; i++)
+  {
+    BOUNDCHECK(idx[i] < nrows);
+    vals[idx[i]] += alpha * src.vals[i];
+  }
+}
+
 void CMatrix::copy(const CMatrix& x)
 {
   // Level 1 Blas operation y <- x

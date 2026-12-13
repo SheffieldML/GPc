@@ -13,7 +13,7 @@ using namespace std;
 // that dgemm amortises, or when the block is large (sparse K_uf at q=2).
 // Small n,q keep the scalar path (CIP-0025 knee: n≈100, q<8).
 static const unsigned int kGemmDistMinQ = 8;
-static const unsigned int kGemmDistMinNM = 1024;
+static const unsigned int kGemmDistMinNM = 256;
 
 static bool useGemmDistance(unsigned int q, unsigned int inputDim,
                             bool defaultActive, unsigned int nRows,
@@ -822,9 +822,7 @@ void CKern::getDiagGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGra
   if(isStationary())
   {
     g.zeros();
-    double s = 0.0;
-    for(unsigned int i=0; i<cvGrad.getRows(); i++)
-      s += cvGrad.getVal(i);
+    const double s = cvGrad.sum();
     for(unsigned int p=0; p<getNumParams(); p++)
     {
       if(getParamName(p)=="variance")
@@ -2436,15 +2434,13 @@ void CRbfKern::inducingGradX(CMatrix& gX, const CMatrix& Z, const CMatrix& X,
   W.dotMultiply(gKuf);
   CMatrix T(N, d);
   T.gemm(W, Z, inverseWidth, 0.0, "t", "n");
-  for(unsigned int b=0; b<N; b++)
-  {
-    double cs = 0.0;
-    for(unsigned int m=0; m<M; m++)
-      cs += W.getVal(m, b);
-    cs *= inverseWidth;
-    for(unsigned int j=0; j<d; j++)
-      T.setVal(T.getVal(b, j) - cs * X.getVal(b, j), b, j);
-  }
+  CMatrix onesM(M, 1);
+  onesM.ones();
+  CMatrix cs(N, 1);
+  cs.gemv(W, onesM, inverseWidth, 0.0, "t");
+  CMatrix Xs(X);
+  Xs.scaleRowsFrom(cs);
+  T.axpy(Xs, -1.0);
   gX.axpy(T, 1.0);
 }
 double CRbfKern::getWhite() const

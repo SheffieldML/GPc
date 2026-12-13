@@ -68,48 +68,23 @@ void phiTrilHalfDiag(CMatrix& out, const CMatrix& A)
 void cholSymbolicRevLower(CMatrix& dK, const CMatrix& L, const CMatrix& Lbar)
 {
   // Murray symbolic: Φ(L^T Lbar) then two triangular solves.
-  const unsigned int n = L.getRows();
-  CMatrix LtLbar(n, n);
+  CMatrix LtLbar(L.getRows(), L.getRows());
   LtLbar.gemm(L, Lbar, 1.0, 0.0, "t", "n");
   CMatrix P;
   phiTrilHalfDiag(P, LtLbar);
-  // S = P + P^T
-  CMatrix S(n, n);
-  for(unsigned int i = 0; i < n; i++)
-  {
-    S.setVal(2.0 * P.getVal(i, i), i, i); // P_ii already halved → full diag before Φ again
-    for(unsigned int j = 0; j < i; j++)
-    {
-      const double v = P.getVal(i, j);
-      S.setVal(v, i, j);
-      S.setVal(v, j, i);
-    }
-  }
-  // Actually Φ(P) has half diag; P+P^T should use tril(P)+tril(P)^T with diag = P_ii (already half of original).
-  // GPy: P = phi(L.T @ Lbar); return phi(solve(L, solve(L, P+P.T, trans=True).T, trans=True))
-  for(unsigned int i = 0; i < n; i++)
-  {
-    S.setVal(P.getVal(i, i), i, i); // P_ii is already 0.5 * (L^T Lbar)_ii; P+P^T diag = 2*P_ii
-    S.setVal(2.0 * P.getVal(i, i), i, i);
-    for(unsigned int j = 0; j < i; j++)
-    {
-      const double v = P.getVal(i, j);
-      S.setVal(v, i, j);
-      S.setVal(v, j, i);
-    }
-  }
+  // S = P + P^T with diag 2 P_ii (P_ii already halved).
+  CMatrix S(P);
+  S.copySymmetric("l");
+  CMatrix diagP;
+  P.copyDiagToCol(diagP);
+  diagP.scale(2.0);
+  S.setDiagFromCol(diagP);
   CMatrix Y(S);
-  // solve L^T Y = S  => Y.trsm(L, 1, "l", "l", "t", "n")
   CMatrix Ltri(L);
   Ltri.setTriangular(true);
   Y.trsm(Ltri, 1.0, "l", "l", "t", "n");
-  // solve L Z = Y^T ... GPy: solve_tril(L, solve_tril(L, P+P.T, trans=True).T, trans=True)
-  // First: X = solve(L, S, trans=True) i.e. L^T X = S
-  // Then: Z = solve(L, X.T, trans=True) i.e. L^T Z = X.T
-  CMatrix XT(n, n);
-  for(unsigned int i = 0; i < n; i++)
-    for(unsigned int j = 0; j < n; j++)
-      XT.setVal(Y.getVal(j, i), i, j);
+  CMatrix XT(Y);
+  XT.trans();
   XT.trsm(Ltri, 1.0, "l", "l", "t", "n");
   phiTrilHalfDiag(dK, XT);
 }
@@ -289,8 +264,6 @@ void trsmAdjointUT(CMatrix& KufBar, CMatrix& Ubar,
 
   Ubar.resize(m, m);
   Ubar.gemm(B, KufBar, -1.0, 0.0, "n", "t"); // -B KufBar^T
-  for(unsigned int i = 0; i < m; i++)
-    for(unsigned int j = 0; j < i; j++)
-      Ubar.setVal(0.0, i, j);
+  Ubar.scaleStrictLower(0.0);
   Ubar.setTriangular(true);
 }

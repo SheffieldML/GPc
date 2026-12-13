@@ -89,6 +89,8 @@ void chol2(CMatrix& U, double a, double b, double c)
 }
 
 // CIP-0058: table-driven ESS vs Laplace (/ EP) harness.
+// CIP-0062 Phase 4: optional control-variable MCMC column (easy rows only;
+// hard-regime rows stay ESS-only to keep CI bounded).
 // Hard-regime rows (follow-on backlog): SD-scaled mean gaps and relative
 // variance gaps so large-kernel / sparse-count designs are not masked by
 // absolute MAE bands sized for the easy regime.
@@ -122,6 +124,7 @@ struct ApproxRow
   unsigned int burnIn;
   unsigned int numSamples;
   bool useSdGate;       // mean: |Δμ|/sd_ess; var: |Δv|/v_ess
+  bool withControlVar;  // CIP-0062: also gate control-variable MH
   ApproxBands laplace;
   ApproxBands ep;       // used only when CapCavityMoments
 };
@@ -381,6 +384,132 @@ int runApproxRow(const ApproxRow& row)
                         varEgap, row.ep.varBand, row.ep.varBug, varUnit);
     fail += judgeApprox(tag + " EP predictive",
                         predE, row.ep.predBand, row.ep.predBug, "abs");
+  }
+
+  // CIP-0062: second MCMC column (explicit Xc; no placement/adapt in the
+  // harness — keeps CI time bounded while still exercising CGp wiring).
+  if(row.withControlVar)
+  {
+    unsigned int M = row.n / 3;
+    if(M < 2)
+      M = 2;
+    if(M > row.n)
+      M = row.n;
+    CMatrix Xc(M, 1);
+    for(unsigned int m = 0; m < M; m++)
+    {
+      const unsigned int idx = (m * (row.n - 1)) / (M - 1);
+      Xc.setVal(X.getVal(idx), m);
+    }
+    CControlPlacementOptions opts;
+    opts.adaptAccept = false;
+    CMatrix cvSamples, cvLogLik, XcOut;
+    double acceptRate = 0.0, residualFrac = 0.0;
+    lap.controlVariableSample(row.numSamples, row.burnIn, 1, 11, opts, &Xc,
+                              cvSamples, cvLogLik, XcOut, acceptRate,
+                              residualFrac);
+
+    vector<double> cvMean(row.n, 0.0), cvVar(row.n, 0.0), cvPred(row.n, 0.0);
+    const double nCv = (double)cvSamples.getRows();
+    for(unsigned int s = 0; s < cvSamples.getRows(); s++)
+      for(unsigned int i = 0; i < row.n; i++)
+      {
+        const double f = cvSamples.getVal(s, i);
+        cvMean[i] += f;
+        if(row.lik == ApproxProbit)
+          cvPred[i] += ndlutil::cumGaussian(f);
+        else if(row.lik == ApproxPoisson)
+          cvPred[i] += exp(f);
+      }
+    for(unsigned int i = 0; i < row.n; i++)
+    {
+      cvMean[i] /= nCv;
+      double m2 = 0.0;
+      for(unsigned int s = 0; s < cvSamples.getRows(); s++)
+      {
+        const double f = cvSamples.getVal(s, i);
+        const double d = f - cvMean[i];
+        m2 += d * d;
+      }
+      cvVar[i] = m2 / nCv;
+      if(row.lik == ApproxStudentT || row.lik == ApproxSkewGaussian)
+        cvPred[i] = approxPredictiveFromMoments(row.lik, cvMean[i],
+                                                cvVar[i], *noiseLap);
+      else
+        cvPred[i] /= nCv;
+    }
+
+    double meanCvL = 0.0, varCvL = 0.0, predCvL = 0.0;
+    double meanCvE = 0.0, varCvE = 0.0, predCvE = 0.0;
+    double meanCvEss = 0.0, varCvEss = 0.0;
+    for(unsigned int i = 0; i < row.n; i++)
+    {
+      const double sd = sqrt(max(essVar[i], 1e-12));
+      const double vScale = max(essVar[i], 1e-12);
+      const double vL = varL.getVal(i);
+      const double mL = muL.getVal(i);
+      if(row.useSdGate)
+      {
+        meanCvL += fabs(cvMean[i] - mL) / sd;
+        varCvL += fabs(cvVar[i] - vL) / vScale;
+        meanCvEss += fabs(cvMean[i] - essMean[i]) / sd;
+        varCvEss += fabs(cvVar[i] - essVar[i]) / vScale;
+      }
+      else
+      {
+        meanCvL += fabs(cvMean[i] - mL);
+        varCvL += fabs(cvVar[i] - vL);
+        meanCvEss += fabs(cvMean[i] - essMean[i]);
+        varCvEss += fabs(cvVar[i] - essVar[i]);
+      }
+      const double pL = approxPredictiveFromMoments(row.lik, mL, vL, *noiseLap);
+      predCvL += fabs(cvPred[i] - pL);
+      if(wantEp)
+      {
+        const double vE = varE.getVal(i);
+        const double mE = muE.getVal(i);
+        if(row.useSdGate)
+        {
+          meanCvE += fabs(cvMean[i] - mE) / sd;
+          varCvE += fabs(cvVar[i] - vE) / vScale;
+        }
+        else
+        {
+          meanCvE += fabs(cvMean[i] - mE);
+          varCvE += fabs(cvVar[i] - vE);
+        }
+        const double pE = approxPredictiveFromMoments(row.lik, mE, vE, *noiseLap);
+        predCvE += fabs(cvPred[i] - pE);
+      }
+    }
+    meanCvL *= invN; varCvL *= invN; predCvL *= invN;
+    meanCvE *= invN; varCvE *= invN; predCvE *= invN;
+    meanCvEss *= invN; varCvEss *= invN;
+
+    // Same approximation bands as ESS vs Laplace/EP; CV↔ESS uses a slightly
+    // looser MC band (two short chains).
+    const ApproxBands cvEss = row.useSdGate
+      ? ApproxBands{0.55, 2.00, 0.55, 1.80, 0.0, 0.0}
+      : ApproxBands{0.55, 1.60, 0.70, 2.00, 0.0, 0.0};
+    fail += judgeApprox(tag + " CV Laplace latent mean",
+                        meanCvL, row.laplace.meanBand, row.laplace.meanBug, meanUnit);
+    fail += judgeApprox(tag + " CV Laplace latent var",
+                        varCvL, row.laplace.varBand, row.laplace.varBug, varUnit);
+    fail += judgeApprox(tag + " CV Laplace predictive",
+                        predCvL, row.laplace.predBand, row.laplace.predBug, "abs");
+    if(wantEp)
+    {
+      fail += judgeApprox(tag + " CV EP latent mean",
+                          meanCvE, row.ep.meanBand, row.ep.meanBug, meanUnit);
+      fail += judgeApprox(tag + " CV EP latent var",
+                          varCvE, row.ep.varBand, row.ep.varBug, varUnit);
+      fail += judgeApprox(tag + " CV EP predictive",
+                          predCvE, row.ep.predBand, row.ep.predBug, "abs");
+    }
+    fail += judgeApprox(tag + " CV vs ESS latent mean",
+                        meanCvEss, cvEss.meanBand, cvEss.meanBug, meanUnit);
+    fail += judgeApprox(tag + " CV vs ESS latent var",
+                        varCvEss, cvEss.varBand, cvEss.varBug, varUnit);
   }
   return fail;
 }
@@ -929,29 +1058,31 @@ int main()
 
     const ApproxRow rows[] = {
       {"probit iw=2.0", ApproxProbit, DesignDefault, 1.0, 2.0, 10, 300, 1500,
-       false, easyL, easyL},
+       false, true, easyL, easyL},
       {"probit iw=0.5", ApproxProbit, DesignDefault, 1.0, 0.5, 10, 300, 1500,
-       false, easyLiw05, easyLiw05},
+       false, true, easyLiw05, easyLiw05},
       {"poisson iw=1.5", ApproxPoisson, DesignDefault, 1.0, 1.5, 8, 250, 1200,
-       false, easyPois, easyPois},
+       false, true, easyPois, easyPois},
       {"poisson iw=0.6", ApproxPoisson, DesignDefault, 1.0, 0.6, 8, 250, 1200,
-       false, easyPois06, easyPois06},
+       false, true, easyPois06, easyPois06},
       {"student-t iw=1.5", ApproxStudentT, DesignDefault, 1.0, 1.5, 8, 250, 1200,
-       false, easySt, easySt},
+       false, true, easySt, easySt},
       {"student-t iw=0.6", ApproxStudentT, DesignDefault, 1.0, 0.6, 8, 250, 1200,
-       false, easySt06, easySt06},
+       false, true, easySt06, easySt06},
       // Hard regime (SD / relative gates; fewer draws keep CI bounded).
+      // Control-variable column stays off here (CIP-0062 Phase 4).
       {"hard separable probit", ApproxProbit, DesignSeparable, 25.0, 1.0, 12, 200, 900,
-       true, hardSepL, hardSepE},
+       true, false, hardSepL, hardSepE},
       {"hard low-count poisson", ApproxPoisson, DesignLowCount, 1.0, 1.0, 10, 200, 900,
-       true, hardLowL, hardLowE},
+       true, false, hardLowL, hardLowE},
       {"hard student-t outliers", ApproxStudentT, DesignOutliers, 1.0, 1.0, 10, 200, 900,
-       true, hardOutL, hardOutE},
+       true, false, hardOutL, hardOutE},
       {"hard skew-gaussian", ApproxSkewGaussian, DesignSkew, 1.0, 1.0, 10, 200, 900,
-       true, hardSkewL, hardSkewE},
+       true, false, hardSkewL, hardSkewE},
     };
     const unsigned int nRows = sizeof(rows) / sizeof(rows[0]);
-    cout << "CIP-0058 approx harness: " << nRows << " rows (incl. hard regime)"
+    cout << "CIP-0058 approx harness: " << nRows
+         << " rows (incl. hard regime; CV column on easy rows)"
          << endl;
     for(unsigned int r = 0; r < nRows; r++)
       fail += runApproxRow(rows[r]);

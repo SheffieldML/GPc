@@ -9,6 +9,7 @@
 #include "CControlVar.h"
 #include "CControlPlacement.h"
 #include "CEss.h"
+#include "CGp.h"
 #include "CLatentLogLik.h"
 #include "CKern.h"
 #include "CNoise.h"
@@ -683,6 +684,78 @@ int main()
     else
       cout << "PASS G6 frozen Xc/M/factors across sample() (M=" << m0
            << " G/tr=" << g0 << ")" << endl;
+  }
+
+  // --- Phase 4: CGp::controlVariableSample wiring. ---
+  {
+    const unsigned int n = 6;
+    CMatrix X(n, 1), Y(n, 1);
+    for(unsigned int i = 0; i < n; i++)
+    {
+      X.setVal(0.3 * i, i);
+      Y.setVal(i < n / 2 ? 0.0 : 1.0, i);
+    }
+    CRbfKern kern(X);
+    kern.setVariance(1.0);
+    kern.setInverseWidth(1.5);
+    CProbitNoise noise(&Y);
+    noise.setGpyMode(true);
+    CGp gp(&kern, &noise, &X, CGp::FTC, 0, 0);
+
+    CMatrix Xc(2, 1);
+    Xc.setVal(X.getVal(0), 0);
+    Xc.setVal(X.getVal(n - 1), 1);
+    CControlPlacementOptions opts;
+    opts.adaptAccept = false;
+    CMatrix samples, logLik, XcOut;
+    double acceptRate = 0.0, residualFrac = 0.0;
+    gp.controlVariableSample(30, 20, 2, 9, opts, &Xc, samples, logLik, XcOut,
+                             acceptRate, residualFrac);
+    if(samples.getRows() != 30 || samples.getCols() != n || logLik.getRows() != 30
+       || XcOut.getRows() != 2 || !(residualFrac >= 0.0) || !(acceptRate >= 0.0)
+       || !(acceptRate <= 1.0))
+    {
+      cout << "FAIL CGp::controlVariableSample shapes / diagnostics" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS CGp::controlVariableSample shapes (accept=" << acceptRate
+           << " G/tr=" << residualFrac << ")" << endl;
+
+    CMatrix sA, llA, xcA, sB, llB, xcB;
+    double arA = 0.0, rfA = 0.0, arB = 0.0, rfB = 0.0;
+    gp.controlVariableSample(12, 8, 1, 5, opts, &Xc, sA, llA, xcA, arA, rfA);
+    gp.controlVariableSample(12, 8, 1, 5, opts, &Xc, sB, llB, xcB, arB, rfB);
+    if(sA.maxAbsDiff(sB) != 0.0 || llA.maxAbsDiff(llB) != 0.0)
+    {
+      cout << "FAIL CGp::controlVariableSample seed reproducibility" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS CGp::controlVariableSample seed reproducibility" << endl;
+
+    try
+    {
+      gp.controlVariableSample(0, 0, 1, 1, opts, &Xc, samples, logLik, XcOut,
+                               acceptRate, residualFrac);
+      cout << "FAIL expected refuse controlVariableSample numSamples=0" << endl;
+      fail++;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "PASS refuse controlVariableSample numSamples=0" << endl;
+    }
+    try
+    {
+      gp.controlVariableSample(1, 0, 0, 1, opts, &Xc, samples, logLik, XcOut,
+                               acceptRate, residualFrac);
+      cout << "FAIL expected refuse controlVariableSample thin=0" << endl;
+      fail++;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "PASS refuse controlVariableSample thin=0" << endl;
+    }
   }
 
   if(fail == 0)

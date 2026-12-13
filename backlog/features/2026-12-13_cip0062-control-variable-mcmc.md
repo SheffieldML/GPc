@@ -28,7 +28,7 @@ Implement [CIP-0062](../../cip/cip0062.md): control-variable Metropolis–Hastin
 - [x] Phase 1: `CLatentLogLik` / `CNoiseLatentLogLik` bitwise-equal to `essLogLikelihood`
 - [x] Phase 2: `CControlVar` with explicit \(\mathbf X_c\); gates G1–G4
 - [x] Phase 3: placement + adaptive \(M\) (burn-in only); gates G5–G6
-- [ ] Phase 4: `CGp` / Python / CSV / CIP-0058 harness column
+- [x] Phase 4: `CGp` / Python / CSV / CIP-0058 harness column
 - [ ] Docs; CIP Close
 
 ## Progress Updates
@@ -47,3 +47,6 @@ Task created (Ready) after CIP-0062 Accept. Branch: `cip0062-control-variable-mc
 
 ### 2026-12-13 (Phase 3)
 `CControlPlacement` / `placeControlInputs` / `adaptControlInputs`; G5–G6 in `testControlVar`.
+
+### 2026-12-13 (Phase 4)
+`CGp::controlVariableSample`; Python façade + CSV; CIP-0058 easy-row CV column; `test_control_var.py`.

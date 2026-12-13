@@ -27,7 +27,7 @@ Deferred from 001D close: richer CIP-001E optimiser/model display landed with [C
 
 ## Gaps vs GPy (`0.1.0a14`)
 
-`gpc` aims at **GPy recipes**, not API identity ([REQ-000E](../requirements/req000E_gpy-facing-python-facade.md)). Against GPy `v1.16.0rc2`-shaped surfaces the façade is broad (regression, sparse DTCVAR, dense EP/Laplace classification, likelihood zoo, GPLVM/MRD/DeepGP, warped/TP, state-space, HMC/ESS/joint HMC). The remaining product gaps that still bite when porting are:
+`gpc` aims at **GPy recipes**, not API identity ([REQ-000E](../requirements/req000E_gpy-facing-python-facade.md)). Against GPy `v1.16.0`-shaped surfaces the façade is broad (regression, sparse DTCVAR, dense and sparse EP/Laplace classification, IVM, likelihood zoo, GPLVM/MRD/DeepGP/SVI BGPLVM, warped/TP, state-space, HMC/ESS/joint HMC, Windows wheels). Closed Wave 1–2 / packaging rows below; the open product gap is ParameterTree.
 
 | Gap | GPy expectation | `gpc` today | Track |
 |---|---|---|---|
@@ -40,7 +40,7 @@ Deferred from 001D close: richer CIP-001E optimiser/model display landed with [C
 | Windows `pip install` | Wheel on Win | Hard-gated `windows-2022` wheels + delvewheel | [CIP-0055](../cip/cip0055.md) ✅ |
 | `paramz` / ParameterTree | Attribute/`__setattr__` / regex indexing | Path get/set + optional `m['…']` sugar | [CIP-005F](../cip/cip005F.md) Proposed (gated) |
 
-Porting map for the common cookbook: [`python/docs/gpy_side_by_side.md`](../python/docs/gpy_side_by_side.md). Tutorial ↔ façade matrix: [`python/docs/subset_checklist.md`](../python/docs/subset_checklist.md).
+Porting map: [`python/docs/gpy_side_by_side.md`](../python/docs/gpy_side_by_side.md). Tutorial ↔ façade checklist (refreshed 2026-12-13): [`python/docs/subset_checklist.md`](../python/docs/subset_checklist.md).
 
 ## Models and naming
 

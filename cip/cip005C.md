@@ -2,7 +2,7 @@
 author: "Neil Lawrence"
 created: "2026-12-12"
 id: "005C"
-last_updated: "2026-12-12"
+last_updated: "2026-12-13"
 status: "Accepted"
 compressed: false
 related_requirements: ["0024", "000E", "0008", "0019"]
@@ -98,9 +98,22 @@ Living matrix: [docs/gpy-116-capability-matrix.md](../docs/gpy-116-capability-ma
 - [x] Wave 4: CIP-0055 Accepted + Windows soft-gate scaffold + teaching examples
 - [x] CIP-0055 Closed (hard-gated Windows wheels + publish path; 2026-12-12)
 - [x] CIP-005A Closed (multi-class ESS; 2026-12-12)
+- [x] Backlog breakdown for remaining close-out (2026-12-13)
 - [ ] Matrix fully green (CIP-005F after `0.1.0` / CIP-005B Part 4) → REQ-0024 Validated; Close this CIP
 
 ## Progress Updates
+
+### 2026-12-13 (backlog breakdown)
+
+Waves 1–4 child CIPs are Closed except Wave 3 ([CIP-005F](./cip005F.md) still Proposed / gated). Spawned Ready backlog:
+
+| Task | Purpose |
+|---|---|
+| [2026-12-13_cip005C-refresh-tutorial-checklist](../backlog/documentation/2026-12-13_cip005C-refresh-tutorial-checklist.md) | Wave 4: checklist + matrix teaching row — **Completed** |
+| [2026-12-13_cip005C-fill-thin-notebook-cells](../backlog/documentation/2026-12-13_cip005C-fill-thin-notebook-cells.md) | Wave 4: thin Notebook cells for Wave 1–2 surfaces |
+| [2026-12-13_cip005C-close-after-parametertree](../backlog/features/2026-12-13_cip005C-close-after-parametertree.md) | Gate: Accept/Close 005F → REQ-0024 Validated → Close 005C |
+
+No CIP-005F implementation tasks yet (CIP still Proposed). Public-name audit already Completed.
 
 ### 2026-12-12 (CIP-005A / CIP-0060)
 CIP-005A and CIP-0060 **Closed** on the release-validation branch. REQ-0024 / this CIP still wait on [CIP-005F](./cip005F.md) (ParameterTree).

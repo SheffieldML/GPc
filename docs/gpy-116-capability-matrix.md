@@ -6,7 +6,7 @@ Pin: **GPy 1.16.0**. Status legend: `ok` | `thin` | `missing` | `nongoal`.
 
 The gaps table in [python-facade.md](./python-facade.md) is a short view of `missing`/`thin` rows here.
 
-Last audit refresh: **2026-12-12**.
+Last audit refresh: **2026-12-13** (tutorial ↔ façade checklist refreshed; ParameterTree still `missing`).
 
 ## Models / inference
 
@@ -55,8 +55,8 @@ Last audit refresh: **2026-12-12**.
 | Surface | Status | Track |
 |---|---|---|
 | Linux/macOS wheels | ok | CIP-002C |
-| Windows wheels | ok (soft-gate soak; CIP-0055 Closed) | CIP-0055 |
-| Tutorial ↔ façade checklist | thin | `python/docs/subset_checklist.md` |
+| Windows wheels | ok (CIP-0055 Closed; hard-gated) | CIP-0055 |
+| Tutorial ↔ façade checklist | ok (Wave 1–2 / 005A / 0055 Done; ParameterTree + thin notebooks remain) | `python/docs/subset_checklist.md` |
 | Release idioms / matrix CI | ok | CIP-0060 |
 | Emukit / BO downstream | nongoal until CIP-0061 | REQ-0026 |
 

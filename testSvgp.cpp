@@ -52,10 +52,10 @@ static double maxAbsDiff(const CMatrix& A, const CMatrix& B)
 
 static void makeKern(CCmpndKern& kern, const CMatrix& X, bool withWhite)
 {
-  kern.addKern(new CRbfKern(X));
-  kern.addKern(new CBiasKern(X));
+  kern.addKern(std::unique_ptr<CKern>(new CRbfKern(X)));
+  kern.addKern(std::unique_ptr<CKern>(new CBiasKern(X)));
   if(withWhite)
-    kern.addKern(new CWhiteKern(X));
+    kern.addKern(std::unique_ptr<CKern>(new CWhiteKern(X)));
   CMatrix p(1, kern.getNumParams());
   p.setVal(1.0 / (0.8 * 0.8), 0);  // rbf inverse width
   p.setVal(1.5, 1);                // rbf variance
@@ -575,8 +575,8 @@ int main()
           }
         auto build = [&](CCmpndKern& k)
           {
-            k.addKern(new CRbfKern(X));
-            k.addKern(new CBiasKern(X));
+            k.addKern(std::unique_ptr<CKern>(new CRbfKern(X)));
+            k.addKern(std::unique_ptr<CKern>(new CBiasKern(X)));
             CMatrix p(1, 3);
             p.setVal(1.0 / (ell * ell), 0);
             p.setVal(1.5, 1);

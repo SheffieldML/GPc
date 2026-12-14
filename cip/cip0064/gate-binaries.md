@@ -1,8 +1,8 @@
-# CIP-0064 Phase-1 gate binaries
+# CIP-0064 ASan / LSan gate binaries
 
-Curated set for the first ASan (+ LSan on Linux) soft gate. Prefer fast, high-coverage unit binaries before the full matio suite.
+Curated sets for the soft ASan (+ LSan on Linux) jobs. Prefer fast, high-coverage unit binaries before the full matio suite.
 
-## Tier A — always in soft gate
+## Tier A — soft job `asan-tier-a`
 
 | Binary | Why |
 |--------|-----|
@@ -12,22 +12,16 @@ Curated set for the first ASan (+ LSan on Linux) soft gate. Prefer fast, high-co
 | `testNdlutil` | RNG / util (prior “leak” was state, not heap) |
 | `testTransform` | Parameter transforms |
 
-Build example (matio fixtures required for these binaries):
-
 ```bash
 make clean
 make USE_MATIO=1 SANITIZE=address testMatrix testKern testNoise testNdlutil testTransform
-# Linux (LSan source of truth):
 ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
 LSAN_OPTIONS=suppressions=tools/lsan.supp:exitcode=1 \
   ./testMatrix && ./testKern && ./testNoise && ./testNdlutil && ./testTransform
-# macOS Homebrew GCC: ASan works; LSan at exit can hang — use detect_leaks=0 locally:
-ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 ./testNdlutil
+# macOS Homebrew GCC: use detect_leaks=0 (LSan at exit can hang).
 ```
 
-**Phase 0 smoke (2026-12-14, macOS arm64 Homebrew g++-16):** `make USE_MATIO=1 SANITIZE=address testNdlutil` → 0 failures under ASan with `detect_leaks=0`.
-
-## Tier B — expand once Tier A is green
+## Tier B — soft job `asan-tier-b` (2026-12-14)
 
 | Binary | Why |
 |--------|-----|
@@ -37,11 +31,22 @@ ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 ./testNdlutil
 | `testInterchange` | Stream round-trips (alloc churn) |
 | `testOptimisable` | L-BFGS / SCG scratch (prior leak class) |
 
+Harness note: Tier B tests use `addKern(std::unique_ptr<CKern>(…))` so the cloning overload does not orphan temporaries.
+
+```bash
+make USE_MATIO=1 SANITIZE=address \
+  testCGp testGp testSvgp testInterchange testOptimisable
+ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+LSAN_OPTIONS=suppressions=tools/lsan.supp:exitcode=1 \
+  ./testOptimisable && ./testGp && ./testCGp && ./testSvgp && ./testInterchange
+```
+
 ## Tier C — later / memcheck subset
 
 Full `make USE_MATIO=1 CHECKS=full run-matio-tests` under ASan is desirable but expensive; promote pieces as soft-gate runtime allows. Memcheck nightly can take a smaller subset (`testMatrix`, `testKern`, `testCGp`).
 
-## Non-goals for first gate
+## Non-goals for the current soft bar
 
 - Building the Python `gpc` extension under ASan
 - macOS as a required LSan host
+- Hard-failing merge on Tier B until Phase 2

@@ -4,7 +4,7 @@ title: "Users can verify Laplace and EP latent approximations against ESS across
 status: "Validated"
 priority: "Medium"
 created: "2026-12-07"
-last_updated: "2026-12-07"
+last_updated: "2026-12-14"
 related_tenets: ["assert-and-verify", "compose-through-interfaces", "ecosystem-interoperability"]
 stakeholders: ["modellers", "teachers", "maintainers"]
 tags: ["mcmc", "ess", "laplace", "ep", "verification", "likelihoods"]
@@ -41,6 +41,9 @@ HOW is [CIP-0058](../cip/cip0058.md). Builds on [REQ-0020](./req0020_posterior-s
 - **External Links**: Rasmussen & Williams; GPy classification / non-conjugate docs
 
 ## Progress Updates
+
+### 2026-12-14
+[CIP-0062](../cip/cip0062.md) Closed: easy-row harness gains an independent control-variable MCMC column (CV vs Laplace/EP and CV vs ESS).
 
 ### 2026-12-07
 CIP-0058 Closed. Status → Validated (`testEss` §7 table-driven harness).

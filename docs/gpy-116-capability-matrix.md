@@ -34,6 +34,7 @@ Last audit refresh: **2026-12-13** (CIP-005F Closed: `gpc.core.ParameterTree` ok
 | HMC hypers | `CHmc` | `inference.hmc` | CIP-003B | thin | ok | CIP-003B |
 | ESS latents (elementwise) | `CEss` | `elliptical_slice` | CIP-0053 | `ess_probit` | ok | CIP-0053 |
 | ESS multi-class | `CEss` \(I_K\otimes K\) | `elliptical_slice` `(S,N,C)` | CIP-005A | softmax smoke | ok | CIP-005A |
+| Control-variable MH latents | `CControlVar` | `control_variables` | CIP-0062 | `control_variables_regression` | ok | CIP-0062 (\(D=1\)) |
 | Whitened joint HMC | CIP-0057 | façade | CIP-0057 | tutorial | ok | CIP-0057 |
 | INLA hypers | CIP-0044 | `inference.inla` | CIP-0044 | thin | ok | CIP-0044 |
 | EP/Laplace knobs (`eta`/`delta`) | `CEpInference` | `GPClassification.ep_eta/delta` | `test_gp_classification` | — | ok | CIP-005C Wave 2 |

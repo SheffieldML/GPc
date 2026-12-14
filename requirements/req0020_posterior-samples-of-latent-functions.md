@@ -4,7 +4,7 @@ title: "Users can obtain verified posterior samples of latent function values un
 status: "Validated"
 priority: "Medium"
 created: "2026-12-04"
-last_updated: "2026-12-07"
+last_updated: "2026-12-14"
 related_tenets: ["assert-and-verify", "compose-through-interfaces", "flexibility-with-performance", "ecosystem-interoperability", "lapack-owns-linear-algebra"]
 stakeholders: ["modellers", "teachers", "GPy users", "maintainers"]
 tags: ["mcmc", "elliptical-slice", "latent-functions", "non-gaussian", "sampling"]
@@ -35,7 +35,7 @@ A primary use of these samples is **verification**: at a fixed \(\theta\), compa
 
 ## Notes (Optional)
 
-HOW is [CIP-0053](../cip/cip0053.md) (**Closed**). Complements [REQ-001C](./req001C_posterior-samples-of-gp-hyperparameters.md) (hyperparameters via HMC) and [REQ-0019](./req0019_nonconjugate-inference-ep-laplace.md) (EP/Laplace approximations). Builds on the likelihood surface in [REQ-0014](./req0014_observation-noise-in-likelihood.md) / [REQ-001B](./req001B_gpy-aligned-likelihood-zoo.md). Joint follow-on: [REQ-0021](./req0021_joint-whitened-posterior-samples.md).
+HOW is [CIP-0053](../cip/cip0053.md) (**Closed**, ESS) and [CIP-0062](../cip/cip0062.md) (**Closed**, control-variable MH, \(D=1\)). Complements [REQ-001C](./req001C_posterior-samples-of-gp-hyperparameters.md) (hyperparameters via HMC) and [REQ-0019](./req0019_nonconjugate-inference-ep-laplace.md) (EP/Laplace approximations). Builds on the likelihood surface in [REQ-0014](./req0014_observation-noise-in-likelihood.md) / [REQ-001B](./req001B_gpy-aligned-likelihood-zoo.md). Joint follow-on: [REQ-0021](./req0021_joint-whitened-posterior-samples.md).
 
 ## References
 
@@ -43,6 +43,9 @@ HOW is [CIP-0053](../cip/cip0053.md) (**Closed**). Complements [REQ-001C](./req0
 - **External Links**: Murray, Adams and MacKay (2010), "Elliptical slice sampling", AISTATS; Murray and Adams (2010), NIPS (hyperparameter / whitening / surrogate data); Stan Users Guide Gaussian Processes (whitened joint NUTS, not ESS)
 
 ## Progress Updates
+
+### 2026-12-14
+[CIP-0062](../cip/cip0062.md) Closed: second fixed-\(\theta\) sampler (`CControlVar` / `gpc.inference.control_variables`, \(D=1\)) with CIP-0058 harness column. Multi-output Phase 5 deferred.
 
 ### 2026-12-07 (Validated)
 CIP-0053 Closed for elementwise first delivery (`CEss` / `testEss`, `gpc.inference.elliptical_slice`, `gp ess`). Multi-class deferred to [CIP-005A](../cip/cip005A.md). Joint whitened HMC: [REQ-0021](./req0021_joint-whitened-posterior-samples.md) / [CIP-0057](../cip/cip0057.md). ESS vs approx study: [REQ-0022](./req0022_ess-vs-approx-verification.md) / [CIP-0058](../cip/cip0058.md).

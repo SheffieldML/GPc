@@ -1,10 +1,10 @@
 ---
 id: "2026-12-13_cip0062-control-variable-mcmc"
 title: "CIP-0062: Control-variable MCMC for dense GP latents"
-status: "In Progress"
+status: "Completed"
 priority: "High"
 created: "2026-12-13"
-last_updated: "2026-12-13"
+last_updated: "2026-12-14"
 category: "features"
 related_cips: ["0062"]
 owner: "Neil Lawrence"
@@ -29,7 +29,7 @@ Implement [CIP-0062](../../cip/cip0062.md): control-variable Metropolis–Hastin
 - [x] Phase 2: `CControlVar` with explicit \(\mathbf X_c\); gates G1–G4
 - [x] Phase 3: placement + adaptive \(M\) (burn-in only); gates G5–G6
 - [x] Phase 4: `CGp` / Python / CSV / CIP-0058 harness column
-- [ ] Docs; CIP Close
+- [x] Docs; CIP Close
 
 ## Progress Updates
 
@@ -50,3 +50,6 @@ Task created (Ready) after CIP-0062 Accept. Branch: `cip0062-control-variable-mc
 
 ### 2026-12-13 (Phase 4)
 `CGp::controlVariableSample`; Python façade + CSV; CIP-0058 easy-row CV column; `test_control_var.py`.
+
+### 2026-12-14 (Close)
+Docs / tutorial landed; CIP-0062 Closed. Optional Phase 5 (\(D>1\)) and CLI deferred.

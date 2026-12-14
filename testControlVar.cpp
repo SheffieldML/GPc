@@ -9,8 +9,10 @@
 #include "CControlVar.h"
 #include "CControlPlacement.h"
 #include "CEss.h"
+#include "CGp.h"
 #include "CLatentLogLik.h"
 #include "CKern.h"
+#include "CMean.h"
 #include "CNoise.h"
 #include "CMatrix.h"
 #include "ndlutil.h"
@@ -683,6 +685,205 @@ int main()
     else
       cout << "PASS G6 frozen Xc/M/factors across sample() (M=" << m0
            << " G/tr=" << g0 << ")" << endl;
+  }
+
+  // --- Phase 4: CGp::controlVariableSample wiring. ---
+  {
+    const unsigned int n = 6;
+    CMatrix X(n, 1), Y(n, 1);
+    for(unsigned int i = 0; i < n; i++)
+    {
+      X.setVal(0.3 * i, i);
+      Y.setVal(i < n / 2 ? 0.0 : 1.0, i);
+    }
+    CRbfKern kern(X);
+    kern.setVariance(1.0);
+    kern.setInverseWidth(1.5);
+    CProbitNoise noise(&Y);
+    noise.setGpyMode(true);
+    CGp gp(&kern, &noise, &X, CGp::FTC, 0, 0);
+
+    CMatrix Xc(2, 1);
+    Xc.setVal(X.getVal(0), 0);
+    Xc.setVal(X.getVal(n - 1), 1);
+    CControlPlacementOptions opts;
+    opts.adaptAccept = false;
+    CMatrix samples, logLik, XcOut;
+    double acceptRate = 0.0, residualFrac = 0.0;
+    gp.controlVariableSample(30, 20, 2, 9, opts, &Xc, samples, logLik, XcOut,
+                             acceptRate, residualFrac);
+    if(samples.getRows() != 30 || samples.getCols() != n || logLik.getRows() != 30
+       || XcOut.getRows() != 2 || !(residualFrac >= 0.0) || !(acceptRate >= 0.0)
+       || !(acceptRate <= 1.0))
+    {
+      cout << "FAIL CGp::controlVariableSample shapes / diagnostics" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS CGp::controlVariableSample shapes (accept=" << acceptRate
+           << " G/tr=" << residualFrac << ")" << endl;
+
+    CMatrix sA, llA, xcA, sB, llB, xcB;
+    double arA = 0.0, rfA = 0.0, arB = 0.0, rfB = 0.0;
+    gp.controlVariableSample(12, 8, 1, 5, opts, &Xc, sA, llA, xcA, arA, rfA);
+    gp.controlVariableSample(12, 8, 1, 5, opts, &Xc, sB, llB, xcB, arB, rfB);
+    if(sA.maxAbsDiff(sB) != 0.0 || llA.maxAbsDiff(llB) != 0.0)
+    {
+      cout << "FAIL CGp::controlVariableSample seed reproducibility" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS CGp::controlVariableSample seed reproducibility" << endl;
+
+    try
+    {
+      gp.controlVariableSample(0, 0, 1, 1, opts, &Xc, samples, logLik, XcOut,
+                               acceptRate, residualFrac);
+      cout << "FAIL expected refuse controlVariableSample numSamples=0" << endl;
+      fail++;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "PASS refuse controlVariableSample numSamples=0" << endl;
+    }
+    try
+    {
+      gp.controlVariableSample(1, 0, 0, 1, opts, &Xc, samples, logLik, XcOut,
+                               acceptRate, residualFrac);
+      cout << "FAIL expected refuse controlVariableSample thin=0" << endl;
+      fail++;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "PASS refuse controlVariableSample thin=0" << endl;
+    }
+
+    // Patch-coverage arms for controlVariableSample refusal / null-Xc / mean.
+    CMatrix Xu(2, 1);
+    Xu.setVal(X.getVal(0), 0);
+    Xu.setVal(X.getVal(n - 1), 1);
+    CGp sparse(&kern, &noise, &X, CGp::DTC, 2, 0);
+    sparse.setInducingVals(Xu);
+    try
+    {
+      sparse.controlVariableSample(2, 0, 1, 1, opts, &Xc, samples, logLik, XcOut,
+                                   acceptRate, residualFrac);
+      cout << "FAIL expected refuse controlVariableSample sparse" << endl;
+      fail++;
+    }
+    catch(ndlexceptions::Error& e)
+    {
+      if(string(e.getMessage()).find("FTC") == string::npos)
+      {
+        cout << "FAIL sparse refusal message '" << e.getMessage() << "'" << endl;
+        fail++;
+      }
+      else
+        cout << "PASS refuse controlVariableSample sparse" << endl;
+    }
+
+    CGp optX(&kern, &noise, &X, CGp::FTC, 0, 0);
+    optX.setOptimiseX(true);
+    try
+    {
+      optX.controlVariableSample(2, 0, 1, 1, opts, &Xc, samples, logLik, XcOut,
+                                 acceptRate, residualFrac);
+      cout << "FAIL expected refuse controlVariableSample optimise-X" << endl;
+      fail++;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "PASS refuse controlVariableSample optimise-X" << endl;
+    }
+
+    CGp scales(&kern, &noise, &X, CGp::FTC, 0, 0);
+    scales.setOutputScaleLearnt(true);
+    try
+    {
+      scales.controlVariableSample(2, 0, 1, 1, opts, &Xc, samples, logLik, XcOut,
+                                   acceptRate, residualFrac);
+      cout << "FAIL expected refuse controlVariableSample learnt scales" << endl;
+      fail++;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "PASS refuse controlVariableSample learnt scales" << endl;
+    }
+
+    CMatrix Y2(n, 2);
+    for(unsigned int i = 0; i < n; i++)
+    {
+      Y2.setVal(Y.getVal(i), i, 0);
+      Y2.setVal(1.0 - Y.getVal(i), i, 1);
+    }
+    CGaussianNoise gnoise(&Y2);
+    gnoise.setVariance(0.1);
+    gnoise.setBiasVal(0.0, 0);
+    gnoise.setBiasVal(0.0, 1);
+    CGp multi(&kern, &gnoise, &X, CGp::FTC, 0, 0);
+    try
+    {
+      multi.controlVariableSample(2, 0, 1, 1, opts, &Xc, samples, logLik, XcOut,
+                                  acceptRate, residualFrac);
+      cout << "FAIL expected refuse controlVariableSample D>1" << endl;
+      fail++;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "PASS refuse controlVariableSample D>1" << endl;
+    }
+
+    CMatrix XcEmpty;
+    XcEmpty.resize(0, 1);
+    try
+    {
+      gp.controlVariableSample(2, 0, 1, 1, opts, &XcEmpty, samples, logLik, XcOut,
+                               acceptRate, residualFrac);
+      cout << "FAIL expected refuse controlVariableSample empty Xc" << endl;
+      fail++;
+    }
+    catch(ndlexceptions::Error&)
+    {
+      cout << "PASS refuse controlVariableSample empty Xc" << endl;
+    }
+
+    CControlPlacementOptions placeOpts;
+    placeOpts.adaptAccept = false;
+    placeOpts.traceThreshold = 0.25;
+    placeOpts.m0 = 1;
+    placeOpts.maxControl = 2;
+    placeOpts.optimIters = 15;
+    gp.controlVariableSample(8, 5, 1, 13, placeOpts, 0, samples, logLik, XcOut,
+                             acceptRate, residualFrac);
+    if(samples.getRows() != 8 || samples.getCols() != n || XcOut.getRows() < 1
+       || !std::isfinite(samples.getVal(0)) || !std::isfinite(logLik.getVal(0)))
+    {
+      cout << "FAIL controlVariableSample null-Xc placement path" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS controlVariableSample null-Xc placement (M="
+           << XcOut.getRows() << ")" << endl;
+
+    CMatrix Yg(n, 1);
+    for(unsigned int i = 0; i < n; i++)
+      Yg.setVal(0.2 * i - 0.4, i);
+    CGaussianNoise gMeanNoise(&Yg);
+    gMeanNoise.setVariance(0.05);
+    gMeanNoise.setBiasVal(0.0, 0);
+    CConstantMean cmean(1, 1, 0.25);
+    CGp withMean(&kern, &gMeanNoise, &X, CGp::FTC, 0, 0);
+    withMean.setMean(cmean);
+    withMean.controlVariableSample(10, 6, 1, 17, opts, &Xc, samples, logLik,
+                                   XcOut, acceptRate, residualFrac);
+    if(samples.getRows() != 10 || samples.getCols() != n
+       || !std::isfinite(samples.getVal(0)) || !std::isfinite(logLik.getVal(0)))
+    {
+      cout << "FAIL controlVariableSample with mean function" << endl;
+      fail++;
+    }
+    else
+      cout << "PASS controlVariableSample with mean function" << endl;
   }
 
   if(fail == 0)

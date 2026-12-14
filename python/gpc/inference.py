@@ -1,8 +1,9 @@
 """Posterior sampling and INLA-style hyperparameter integration
-(CIP-003B / CIP-0044 / CIP-0053 / CIP-0057).
+(CIP-003B / CIP-0044 / CIP-0053 / CIP-0057 / CIP-0062).
 
 Thin façade over the C++ ``CHmc`` sampler, ``CEss`` elliptical slice sampler,
-whitened joint HMC (``CWhitenedJointTarget``), and ``CInlaHyperparameters``.
+control-variable MH (``CControlVar``), whitened joint HMC
+(``CWhitenedJointTarget``), and ``CInlaHyperparameters``.
 Sampling and INLA run in C++; NumPy arrays cross the boundary once::
 
     import gpc
@@ -20,6 +21,9 @@ Sampling and INLA run in C++; NumPy arrays cross the boundary once::
 
     ess = gpc.inference.elliptical_slice(clf, num_samples=500, burn_in=100, seed=1)
     ess.to_csv("latent_samples.csv")
+
+    cvar = gpc.inference.control_variables(clf, num_samples=500, burn_in=100, seed=1)
+    cvar.to_csv("control_var_samples.csv")
 
     joint = gpc.inference.whitened_joint_hmc(clf, num_samples=400, burn_in=100, seed=1)
     joint.to_csv("joint_samples.csv")
@@ -206,6 +210,38 @@ class WhitenedJointResult:
         np.savetxt(path, rows, delimiter=",", header=header, comments="", fmt="%.17g")
 
 
+@dataclass
+class ControlVarResult:
+    """Output of :func:`control_variables` (CIP-0062).
+
+    ``samples`` is ``(S, N)`` for the D=1 first delivery. ``control_inputs`` is
+    the frozen ``M × d`` matrix used for the retained draws.
+    """
+
+    names: list[str]
+    samples: np.ndarray
+    log_likelihood: np.ndarray
+    control_inputs: np.ndarray
+    accept_rate: float
+    residual_trace_fraction: float
+
+    def to_csv(self, path: str) -> None:
+        """Write ``iteration,log_likelihood,<names>`` (same layout as :class:`EssResult`)."""
+        header = ",".join(["iteration", "log_likelihood", *self.names])
+        rows = np.column_stack(
+            [
+                np.arange(self.samples.shape[0]),
+                self.log_likelihood.reshape(-1),
+                self.samples,
+            ]
+        )
+        np.savetxt(path, rows, delimiter=",", header=header, comments="", fmt="%.17g")
+
+    def mean(self) -> dict[str, float]:
+        """Mean of each named latent across retained draws."""
+        return {n: float(self.samples[:, j].mean()) for j, n in enumerate(self.names)}
+
+
 def elliptical_slice(
     model: Any,
     num_samples: int = 1000,
@@ -247,6 +283,58 @@ def elliptical_slice(
         names=list(raw["names"]),
         samples=np.asarray(raw["samples"]),
         log_likelihood=np.asarray(raw["log_likelihood"]).reshape(-1),
+    )
+
+
+def control_variables(
+    model: Any,
+    num_samples: int = 1000,
+    burn_in: int = 200,
+    thin: int = 1,
+    seed: int = 1,
+    control_inputs: np.ndarray | None = None,
+    num_control: int | None = None,
+    trace_threshold: float = 0.05,
+    target_accept: float = 0.25,
+    max_control: int | None = None,
+) -> ControlVarResult:
+    """Sample training latents ``f`` with control-variable MH at fixed ``theta``.
+
+    Titsias, Lawrence and Rattray (NIPS 2008). Dense FTC models with
+    ``outputDim=1`` only. When ``control_inputs`` is ``None``, control sites are
+    placed to meet ``trace_threshold`` and optionally grown during burn-in until
+    the acceptance rate reaches ``target_accept``. Refusal messages match
+    :func:`elliptical_slice` for sparse / non-FTC models.
+    """
+    if thin < 1:
+        raise ValueError("thin must be at least 1")
+    if num_samples < 1:
+        raise ValueError("num_samples must be positive")
+    if not hasattr(model, "control_variables"):
+        raise TypeError(
+            f"{type(model).__name__} does not support control-variable sampling. "
+            "Use a dense FTC model (GPRegression or GPClassification) with a "
+            "scalar output. Sparse approximations, SVGP and DeepGP have no exact "
+            "N x N prior on the training latents."
+        )
+    raw = model.control_variables(
+        num_samples=num_samples,
+        burn_in=burn_in,
+        thin=thin,
+        seed=seed,
+        control_inputs=control_inputs,
+        num_control=num_control,
+        trace_threshold=trace_threshold,
+        target_accept=target_accept,
+        max_control=max_control,
+    )
+    return ControlVarResult(
+        names=list(raw["names"]),
+        samples=np.asarray(raw["samples"]),
+        log_likelihood=np.asarray(raw["log_likelihood"]).reshape(-1),
+        control_inputs=np.asarray(raw["control_inputs"]),
+        accept_rate=float(raw["accept_rate"]),
+        residual_trace_fraction=float(raw["residual_trace_fraction"]),
     )
 
 

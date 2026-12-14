@@ -7,6 +7,7 @@
 #include "CLaplaceInference.h"
 #include "CModelDescription.h"
 #include "CMean.h"
+#include "CControlPlacement.h"
 #include <memory>
 #include <vector>
 
@@ -193,6 +194,16 @@ public:
   // samples is numSamples x N; logLik is numSamples x 1 (site log-likelihood, not the marginal).
   void ellipticalSlice(unsigned int numSamples, unsigned int burnIn, unsigned int thin,
                        unsigned long seed, CMatrix& samples, CMatrix& logLik) const;
+  // CIP-0062: control-variable MH of training latents at fixed θ (dense FTC, D=1).
+  // XcOrNull null → place/adapt via opts; non-null → use that Xc (no placement).
+  // XcOut receives the frozen control inputs. samples is numSamples × N.
+  void controlVariableSample(unsigned int numSamples, unsigned int burnIn,
+                             unsigned int thin, unsigned long seed,
+                             const CControlPlacementOptions& opts,
+                             const CMatrix* XcOrNull,
+                             CMatrix& samples, CMatrix& logLik, CMatrix& XcOut,
+                             double& acceptRateOut,
+                             double& residualTraceFractionOut) const;
   // CIP-0033 Phase D / CIP-0036: latent predictive at Xin (EP or Laplace).
   void epLatentMeanVar(CMatrix& mu, CMatrix& varDiag, const CMatrix& Xin) const;
   void laplaceLatentMeanVar(CMatrix& mu, CMatrix& varDiag, const CMatrix& Xin) const;

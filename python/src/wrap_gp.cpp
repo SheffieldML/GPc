@@ -2137,6 +2137,49 @@ py::dict hmcSampleGp(CGp& gp,
   return out;
 }
 
+// CIP-0062: control-variable MH of training latents at θ (D=1).
+py::dict controlVarSampleGp(CGp& gp, unsigned int num_samples, unsigned int burn_in,
+                            unsigned int thin, unsigned long seed,
+                            py::object control_inputs, py::object num_control,
+                            double trace_threshold, double target_accept,
+                            py::object max_control)
+{
+  CControlPlacementOptions opts;
+  opts.traceThreshold = trace_threshold;
+  opts.targetAccept = target_accept;
+  if(!max_control.is_none())
+    opts.maxControl = py::cast<unsigned int>(max_control);
+  if(!num_control.is_none())
+    opts.m0 = py::cast<unsigned int>(num_control);
+
+  CMatrix XcExplicit;
+  const CMatrix* XcPtr = 0;
+  if(!control_inputs.is_none())
+  {
+    XcExplicit = matrixFromNumpy(
+        py::array_t<double, py::array::c_style | py::array::forcecast>(control_inputs));
+    XcPtr = &XcExplicit;
+  }
+
+  CMatrix samples, logLik, XcOut;
+  double acceptRate = 0.0;
+  double residualFrac = 0.0;
+  gp.controlVariableSample(num_samples, burn_in, thin, seed, opts, XcPtr,
+                           samples, logLik, XcOut, acceptRate, residualFrac);
+  std::vector<std::string> names;
+  names.reserve(samples.getCols());
+  for(unsigned int j = 0; j < samples.getCols(); j++)
+    names.push_back("f[" + ndlstrutil::itoa(j) + "]");
+  py::dict out;
+  out["names"] = names;
+  out["samples"] = matrixToNumpy(samples);
+  out["log_likelihood"] = matrixToNumpy(logLik);
+  out["control_inputs"] = matrixToNumpy(XcOut);
+  out["accept_rate"] = acceptRate;
+  out["residual_trace_fraction"] = residualFrac;
+  return out;
+}
+
 // CIP-0053 / CIP-005A: elliptical slice sampling of training latents at θ.
 py::dict essSampleGp(CGp& gp, unsigned int num_samples, unsigned int burn_in,
                      unsigned int thin, unsigned long seed)
@@ -2493,6 +2536,28 @@ void defineSampling(py::class_<PyModel>& cls)
            "multi-class CapPointDerivs blocks (softmax) return (n x N x C). Prior is\n"
            "I_C ⊗ K with a shared N×N Cholesky. Robust-max (no CapPointDerivs) and sparse\n"
            "/ SVGP paths are refused. This is not joint MCMC over (f, theta).")
+      .def("control_variables",
+           [](PyModel& self, unsigned int num_samples, unsigned int burn_in,
+              unsigned int thin, unsigned long seed, py::object control_inputs,
+              py::object num_control, double trace_threshold, double target_accept,
+              py::object max_control) {
+             return controlVarSampleGp(self.gp(), num_samples, burn_in, thin, seed,
+                                       control_inputs, num_control, trace_threshold,
+                                       target_accept, max_control);
+           },
+           py::arg("num_samples") = 1000,
+           py::arg("burn_in") = 200,
+           py::arg("thin") = 1,
+           py::arg("seed") = 1,
+           py::arg("control_inputs") = py::none(),
+           py::arg("num_control") = py::none(),
+           py::arg("trace_threshold") = 0.05,
+           py::arg("target_accept") = 0.25,
+           py::arg("max_control") = py::none(),
+           "Control-variable MH sampling of training latents f at fixed θ (CIP-0062).\n\n"
+           "Dense FTC, outputDim=1 only. control_inputs=None places/adapts Xc; otherwise\n"
+           "uses the given M×d array. Returns samples, log_likelihood, control_inputs,\n"
+           "accept_rate and residual_trace_fraction.")
       .def("whitened_joint_hmc",
            [](PyModel& self, unsigned int num_samples, unsigned int burn_in,
               double step_size, unsigned int num_leapfrog, unsigned long seed,

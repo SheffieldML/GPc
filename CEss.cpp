@@ -3,6 +3,8 @@
 #include <vector>
 #include "CEss.h"
 #include "CGp.h"
+#include "CControlVar.h"
+#include "CLatentLogLik.h"
 #include "ndlutil.h"
 #include "ndlstrutil.h"
 #include "ndlexceptions.h"
@@ -339,6 +341,76 @@ void CGp::ellipticalSlice(unsigned int numSamples, unsigned int burnIn, unsigned
       samples.setVal(all.getVal(src, j), s, j);
     logLik.setVal(allLl.getVal(src), s);
   }
+}
+
+void CGp::controlVariableSample(unsigned int numSamples, unsigned int burnIn,
+                                unsigned int thin, unsigned long seed,
+                                const CControlPlacementOptions& opts,
+                                const CMatrix* XcOrNull,
+                                CMatrix& samples, CMatrix& logLik,
+                                CMatrix& XcOut, double& acceptRateOut,
+                                double& residualTraceFractionOut) const
+{
+  if(numSamples == 0)
+    throw ndlexceptions::Error(
+        "CGp::controlVariableSample: numSamples must be positive.");
+  if(thin == 0)
+    throw ndlexceptions::Error(
+        "CGp::controlVariableSample: thin must be at least 1.");
+  if(isSparseApproximation() || getApproximationType() != FTC)
+    throw ndlexceptions::Error(
+        "CGp::controlVariableSample: requires a dense FTC prior (got "
+        + getApproximationStr() + ").");
+  if(isOptimiseX())
+    throw ndlexceptions::Error(
+        "CGp::controlVariableSample: refuses optimise-X models.");
+  if(isOutputScaleLearnt())
+    throw ndlexceptions::Error(
+        "CGp::controlVariableSample: refuses learnt output scales.");
+  if(getOutputDim() != 1)
+    throw ndlexceptions::Error(
+        "CGp::controlVariableSample: first delivery requires outputDim=1.");
+
+  CMatrix Ujunk, meanJunk, f0;
+  prepareEssPrior(Ujunk, meanJunk, f0);
+
+  CNoiseLatentLogLik lik(*pnoise, *py);
+  CMatrix meanX(getNumData(), 1);
+  if(pmean)
+    pmean->compute(meanX, *pX);
+  else
+    meanX.zeros();
+
+  CMatrix Xc;
+  if(XcOrNull != 0)
+  {
+    DIMENSIONMATCH(XcOrNull->getCols() == pX->getCols());
+    if(XcOrNull->getRows() == 0)
+      throw ndlexceptions::Error(
+          "CGp::controlVariableSample: explicit Xc must be non-empty.");
+    Xc.deepCopy(*XcOrNull);
+  }
+  else
+  {
+    Xc.resize(1, pX->getCols());
+    Xc.resize(0, pX->getCols());
+    adaptControlInputs(*pkern, *pX, Xc, lik, &meanX, 0, seed, opts);
+  }
+
+  CMatrix meanXc(Xc.getRows(), 1);
+  if(pmean)
+    pmean->compute(meanXc, Xc);
+  else
+    meanXc.zeros();
+
+  CControlVar cv(*pkern, *pX, Xc, lik, &meanX, &meanXc, seed);
+  cv.initialiseFromLatent(f0);
+  for(unsigned int i = 0; i < burnIn; i++)
+    cv.sweep();
+  cv.sample(numSamples, thin, samples, logLik);
+  XcOut.deepCopy(Xc);
+  acceptRateOut = cv.acceptRate();
+  residualTraceFractionOut = cv.residualTraceFraction();
 }
 
 void CEss::sample(unsigned int n, CMatrix& samples, CMatrix& logLik)

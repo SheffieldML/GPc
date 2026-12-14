@@ -1,5 +1,6 @@
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <vector>
 #include "CEss.h"
 #include "CGp.h"
@@ -202,20 +203,19 @@ double essLogLikelihoodGrad(const CNoise& noise, const CMatrix& y, const CMatrix
   return total;
 }
 
-CEss::CEss(const CMatrix& Uchol, const CMatrix& yin, const CNoise& n,
-           const CMatrix* meanOrNull, unsigned long seed)
-  : noise(n), N(yin.getRows()), D(yin.getCols()), U(Uchol), y(yin),
-    mean(yin.getRows(), yin.getCols()), state(yin.getRows(), yin.getCols()),
-    nu(yin.getRows(), yin.getCols()), nuPrime(yin.getRows(), yin.getCols()),
-    proposal(yin.getRows(), yin.getCols()), zScratch(yin.getRows(), yin.getCols()),
-    logDensScratch(yin.getRows(), yin.getCols()),
-    hessScratch(n.blockSize(), n.blockSize()),
-    currentLogLik(0.0), nLikEvals(0), haveState(false)
+void CEss::initCommon(const CMatrix& Uchol, const CMatrix* meanOrNull,
+                      unsigned long seed)
 {
-  requireEssNoise(noise, D);
   DIMENSIONMATCH(D >= 1);
   DIMENSIONMATCH(Uchol.getRows() == N);
   DIMENSIONMATCH(Uchol.getCols() == N);
+  U.deepCopy(Uchol);
+  mean.resize(N, D);
+  state.resize(N, D);
+  nu.resize(N, D);
+  nuPrime.resize(N, D);
+  proposal.resize(N, D);
+  zScratch.resize(N, D);
   if(meanOrNull != 0)
   {
     DIMENSIONMATCH(meanOrNull->getRows() == N);
@@ -226,7 +226,29 @@ CEss::CEss(const CMatrix& Uchol, const CMatrix& yin, const CNoise& n,
     mean.zeros();
   state.zeros();
   nu.zeros();
+  currentLogLik = 0.0;
+  nLikEvals = 0;
+  haveState = false;
   ndlutil::init_genrand(seed);
+}
+
+CEss::CEss(const CMatrix& Uchol, const CLatentLogLik& likIn,
+           const CMatrix* meanOrNull, unsigned long seed)
+  : yOwned(), ownedLik(), lik(likIn), N(likIn.latentRows()), D(likIn.latentCols())
+{
+  initCommon(Uchol, meanOrNull, seed);
+}
+
+CEss::CEss(const CMatrix& Uchol, const CMatrix& yin, const CNoise& n,
+           const CMatrix* meanOrNull, unsigned long seed)
+  : yOwned(new CMatrix(yin)),
+    ownedLik(new CNoiseLatentLogLik(n, *yOwned)),
+    lik(*ownedLik),
+    N(yin.getRows()),
+    D(yin.getCols())
+{
+  requireEssNoise(n, D);
+  initCommon(Uchol, meanOrNull, seed);
 }
 
 void CEss::setState(const CMatrix& f)
@@ -256,7 +278,7 @@ void CEss::stateFromCentred()
 double CEss::evalLogLik(const CMatrix& f)
 {
   nLikEvals++;
-  return essLogLikelihood(noise, y, f, logDensScratch, hessScratch);
+  return lik.logLik(f);
 }
 
 void CEss::drawPriorEllipse()

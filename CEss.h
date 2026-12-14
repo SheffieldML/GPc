@@ -7,14 +7,20 @@
    Cholesky U is shared across output columns (CIP-005A). State is N×D with
    D = outputDim (one-hot / Laplace fhat layout).
 
+   CIP-0063: also accepts CLatentLogLik directly (ODE / non-site likelihoods).
+   The CNoise constructor is a thin wrapper via CNoiseLatentLogLik.
+
    Complements CHmc (hyperparameters via COptimisable). Current f lives here,
    not on CNoise. No allocations in the accept / bracket-shrink loop beyond
    workspace reserved at construction. */
 #ifndef CESS_H
 #define CESS_H
 
+#include <memory>
+
 #include "CMatrix.h"
 #include "CNoise.h"
+#include "CLatentLogLik.h"
 
 // Sum of site log p(y | f). Elementwise (blockSize=1): per entry. Block
 // (blockSize=K>1, CapPointDerivs): per row, pointDerivsBlock on K-vectors.
@@ -40,6 +46,10 @@ class CEss
   CEss(const CMatrix& Uchol, const CMatrix& y, const CNoise& noise,
        const CMatrix* meanOrNull, unsigned long seed);
 
+  // CIP-0063: target L(y|f) through the CIP-0062 seam (e.g. CTranscriptionModel).
+  CEss(const CMatrix& Uchol, const CLatentLogLik& lik,
+       const CMatrix* meanOrNull, unsigned long seed);
+
   void setState(const CMatrix& f);
   const CMatrix& getState() const { return state; }
 
@@ -55,24 +65,27 @@ class CEss
   unsigned int outputDim() const { return D; }
 
  private:
+  void initCommon(const CMatrix& Uchol, const CMatrix* meanOrNull,
+                  unsigned long seed);
+
   double evalLogLik(const CMatrix& f);
   void centredFromState();
   void stateFromCentred();
   void drawPriorEllipse();
 
-  const CNoise& noise;
+  // Noise ctor owns a y copy + adapter; seam ctor leaves both null.
+  std::unique_ptr<CMatrix> yOwned;
+  std::unique_ptr<CNoiseLatentLogLik> ownedLik;
+  const CLatentLogLik& lik;
   unsigned int N;
   unsigned int D;
   CMatrix U;          // N x N upper Cholesky (shared across outputs)
-  CMatrix y;          // N x D observations
   CMatrix mean;       // N x D
   CMatrix state;      // N x D current f = ν + μ
   CMatrix nu;         // N x D centred state
   CMatrix nuPrime;    // N x D prior ellipse draw
   CMatrix proposal;   // N x D proposed f
   CMatrix zScratch;   // N x D standard normals
-  CMatrix logDensScratch; // N x D (Gaussian path)
-  CMatrix hessScratch;    // 1 x 1 or K x K for pointDerivsBlock
   double currentLogLik;
   unsigned int nLikEvals;
   bool haveState;

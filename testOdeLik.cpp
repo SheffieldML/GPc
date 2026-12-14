@@ -1,15 +1,23 @@
-/* CIP-0063 Phase 0–1: ndlode solver (O1–O2) and CTranscriptionModel (O6 + ψ FD / O3 precursor). */
+/* CIP-0063 Phase 0–2: ndlode (O1–O2), CTranscriptionModel (O6), CV+ESS+RW (O3–O5). */
 #include <cmath>
 #include <iostream>
 #include <memory>
 #include <string>
 #include <vector>
+#include <algorithm>
 
 #include "COde.h"
 #include "CTranscriptionModel.h"
+#include "CTranscriptionMcmc.h"
+#include "CControlVar.h"
+#include "CEss.h"
+#include "CKern.h"
+#include "CNoise.h"
+#include "CLatentLogLik.h"
 #include "CMatrix.h"
 #include "CDist.h"
 #include "ndlutil.h"
+#include "ndlstrutil.h"
 #include "ndlexceptions.h"
 
 using namespace std;
@@ -957,6 +965,347 @@ void testCoverageExpand()
   }
 }
 
+double essMean(const CMatrix& S, unsigned int col)
+{
+  double m = 0.0;
+  for(unsigned int s = 0; s < S.getRows(); s++)
+    m += S.getVal(s, col);
+  return m / (double)S.getRows();
+}
+
+double essVar(const CMatrix& S, unsigned int col, double mean)
+{
+  double v = 0.0;
+  for(unsigned int s = 0; s < S.getRows(); s++)
+  {
+    const double d = S.getVal(s, col) - mean;
+    v += d * d;
+  }
+  return v / (double)S.getRows();
+}
+
+void exactLinObsPosterior(const CMatrix& K, const CMatrix& H, const CMatrix& y,
+                          double sigma2, CMatrix& mu, CMatrix& Sigma)
+{
+  // Prior f ~ N(0,K); y | f ~ N(H f, σ² I).
+  const unsigned int P = K.getRows();
+  const unsigned int nObs = H.getRows();
+  CMatrix Kinv(P, P);
+  {
+    CMatrix U(P, P);
+    CMatrix Kwork(K);
+    jitChol(U, Kwork, 20);
+    Kinv.setSymmetric(true);
+    Kinv.pdinv(U);
+  }
+  CMatrix HtH(P, P);
+  HtH.gemm(H, H, 1.0, 0.0, "t", "n");
+  CMatrix Prec(Kinv);
+  Prec.axpy(HtH, 1.0 / sigma2);
+  Prec.setSymmetric(true);
+  CMatrix Uprec(P, P);
+  jitChol(Uprec, Prec, 20);
+  Sigma.resize(P, P);
+  Sigma.setSymmetric(true);
+  Sigma.pdinv(Uprec);
+
+  CMatrix Hty(P, 1);
+  Hty.gemv(H, y, 1.0, 0.0, "t");
+  mu.resize(P, 1);
+  mu.gemv(Sigma, Hty, 1.0 / sigma2, 0.0, "n");
+  (void)nObs;
+}
+
+void buildLinearObsMap(CTranscriptionModel& m, CMatrix& H, CMatrix& x0)
+{
+  // x(f) = x(0) + H f for identity/linear (affine from B,A).
+  const unsigned int P = m.latentRows();
+  const unsigned int nObs = m.numObs();
+  CMatrix f(P, 1);
+  f.zeros();
+  m.solveObs(f, x0, 0);
+  H.resize(nObs, P);
+  CMatrix x;
+  for(unsigned int j = 0; j < P; j++)
+  {
+    f.setVal(1.0, j);
+    m.solveObs(f, x, 0);
+    for(unsigned int n = 0; n < nObs; n++)
+      H.setVal(x.getVal(n, 0) - x0.getVal(n, 0), n, j);
+    f.setVal(0.0, j);
+  }
+}
+
+void testEssLatentSeam()
+{
+  cout << "=== CEss(CLatentLogLik) seam ===" << endl;
+  const unsigned int n = 5;
+  CMatrix X(n, 1), y(n, 1);
+  for(unsigned int i = 0; i < n; i++)
+  {
+    X.setVal(0.4 * (double)i, i);
+    y.setVal(0.2 * (double)i - 0.1, i);
+  }
+  CRbfKern kern(X);
+  kern.setVariance(1.0);
+  kern.setInverseWidth(1.5);
+  CMatrix K(n, n);
+  kern.compute(K, X);
+  CMatrix U(n, n);
+  jitChol(U, K, 20);
+  CGaussianNoise noise(&y);
+  noise.setVariance(0.2);
+  noise.setBiasVal(0.0, 0);
+  CNoiseLatentLogLik adapter(noise, y);
+
+  CMatrix f0(n, 1);
+  f0.zeros();
+  CMatrix logDens(n, 1), hess(1, 1);
+  const double ll0 = essLogLikelihood(noise, y, f0, logDens, hess);
+  // Shared global RNG: run each path from the same seed separately.
+  CMatrix Snoise, Slik, llN, llL;
+  {
+    CEss essNoise(U, y, noise, 0, 99);
+    essNoise.setState(f0);
+    expect(fabs(essNoise.lastLogLik() - ll0) < 1e-12,
+           "CEss seam: noise-ctor logLik matches oracle");
+    for(unsigned int i = 0; i < 40; i++)
+      essNoise.step();
+    essNoise.sample(8, Snoise, llN);
+  }
+  {
+    CEss essLik(U, adapter, 0, 99);
+    essLik.setState(f0);
+    expect(fabs(essLik.lastLogLik() - ll0) < 1e-12,
+           "CEss seam: lik-ctor logLik matches oracle");
+    for(unsigned int i = 0; i < 40; i++)
+      essLik.step();
+    essLik.sample(8, Slik, llL);
+  }
+  double maxDiff = 0.0;
+  for(unsigned int s = 0; s < Snoise.getRows(); s++)
+  {
+    maxDiff = max(maxDiff, fabs(llN.getVal(s) - llL.getVal(s)));
+    for(unsigned int j = 0; j < Snoise.getCols(); j++)
+      maxDiff = max(maxDiff, fabs(Snoise.getVal(s, j) - Slik.getVal(s, j)));
+  }
+  expect(maxDiff < 1e-12, "CEss seam: same seed → identical samples vs noise ctor");
+}
+
+void testO3LinearGaussian()
+{
+  cout << "=== O3 linear-Gaussian CV vs exact posterior ===" << endl;
+  const unsigned int P = 21;
+  const double T = 2.0;
+  CMatrix grid = makeUniformGrid(P, T);
+  vector<unsigned int> obs = allEven(P);
+  const unsigned int nObs = (unsigned int)obs.size();
+  CMatrix Y(nObs, 1);
+  for(unsigned int n = 0; n < nObs; n++)
+    Y.setVal(0.15 * sin(2.0 * M_PI * (double)n / (double)nObs), n, 0);
+
+  vector<TranscriptionResponse> resp(1, TranscriptionResponse::Linear);
+  CTranscriptionModel m(grid, obs, Y, 0, resp, TranscriptionLink::Identity, 0);
+  m.setB(0, 1e-8); // ~0 for O3 (positive constraint)
+  m.setS(0, 1.0);
+  m.setD(0, 0.8);
+  m.setA(0, 0.0);
+  m.setSigma(0, 0.25);
+  m.fixSigma(0, true);
+
+  CMatrix H, x0;
+  buildLinearObsMap(m, H, x0);
+  CMatrix yLin(nObs, 1);
+  for(unsigned int n = 0; n < nObs; n++)
+    yLin.setVal(Y.getVal(n) - x0.getVal(n), n);
+
+  CRbfKern kern(grid);
+  kern.setVariance(1.0);
+  kern.setInverseWidth(2.0);
+  CMatrix K(P, P);
+  kern.compute(K, grid);
+  CMatrix mu, Sigma;
+  exactLinObsPosterior(K, H, yLin, 0.25 * 0.25, mu, Sigma);
+
+  CMatrix Xc(3, 1);
+  Xc.setVal(grid.getVal(4), 0);
+  Xc.setVal(grid.getVal(10), 1);
+  Xc.setVal(grid.getVal(16), 2);
+  CControlVar cv(kern, grid, Xc, m, 0, 0, 17);
+  CMatrix f0(P, 1);
+  f0.zeros();
+  cv.initialiseFromLatent(f0);
+  for(unsigned int i = 0; i < 500; i++)
+    cv.sweep();
+  CMatrix S, ll;
+  cv.sample(4000, 2, S, ll);
+
+  // Check a few grid sites (mean within MC band; var relative).
+  const unsigned int checkIdx[] = {0, 5, 10, 15, 20};
+  for(unsigned int c = 0; c < 5; c++)
+  {
+    const unsigned int j = checkIdx[c];
+    const double mHat = essMean(S, j);
+    const double vHat = essVar(S, j, mHat);
+    const double mTrue = mu.getVal(j);
+    const double vTrue = Sigma.getVal(j, j);
+    const double se = sqrt(max(vHat, 1e-12) / (double)S.getRows()) * 3.0; // crude; ESS ≪ n
+    // Inflate for autocorrelation.
+    const double band = max(0.15, 8.0 * se + 0.05 * fabs(mTrue));
+    expect(fabs(mHat - mTrue) < band,
+           "O3: CV mean near exact at grid " + ndlstrutil::itoa((int)j));
+    const double vBand = max(0.2 * max(vTrue, 0.05), 0.05);
+    expect(fabs(vHat - vTrue) < vBand,
+           "O3: CV var near exact at grid " + ndlstrutil::itoa((int)j));
+    cout << "  info: O3 j=" << j << " mean " << mHat << " vs " << mTrue
+         << " var " << vHat << " vs " << vTrue << endl;
+  }
+}
+
+void testO4CvVsEss()
+{
+  cout << "=== O4 CV vs ESS (exp / activation, fixed ψ) ===" << endl;
+  const unsigned int P = 21;
+  const double T = 2.0;
+  CMatrix grid = makeUniformGrid(P, T);
+  vector<unsigned int> obs = allEven(P);
+  const unsigned int nObs = (unsigned int)obs.size();
+  CMatrix Y(nObs, 1);
+  for(unsigned int n = 0; n < nObs; n++)
+    Y.setVal(0.3 + 0.2 * cos(2.0 * M_PI * (double)n / (double)nObs), n, 0);
+
+  vector<TranscriptionResponse> resp(1, TranscriptionResponse::Activation);
+  unique_ptr<CGammaDist> pg(new CGammaDist());
+  CTranscriptionModel m(grid, obs, Y, 0, resp, TranscriptionLink::Exp, 0);
+  m.setB(0, 0.05); m.setS(0, 1.0); m.setD(0, 1.0); m.setA(0, 0.0);
+  m.setGamma(0, 0.8); m.setSigma(0, 0.2);
+  m.fixGamma(0, true);
+  m.fixSigma(0, true);
+  m.addKineticPrior(0, "gamma", pg.get()); // proper even if fixed
+
+  CRbfKern kern(grid);
+  kern.setVariance(0.8);
+  kern.setInverseWidth(1.5);
+  CMatrix K(P, P);
+  kern.compute(K, grid);
+  CMatrix U(P, P);
+  jitChol(U, K, 20);
+
+  CMatrix f0(P, 1);
+  f0.zeros();
+  CEss ess(U, m, 0, 31);
+  ess.setState(f0);
+  for(unsigned int i = 0; i < 400; i++)
+    ess.step();
+  CMatrix SEss, llEss;
+  ess.sample(3000, SEss, llEss);
+
+  CMatrix Xc(3, 1);
+  Xc.setVal(grid.getVal(2), 0);
+  Xc.setVal(grid.getVal(10), 1);
+  Xc.setVal(grid.getVal(18), 2);
+  CControlVar cv(kern, grid, Xc, m, 0, 0, 31);
+  cv.initialiseFromLatent(f0);
+  for(unsigned int i = 0; i < 400; i++)
+    cv.sweep();
+  CMatrix SCv, llCv;
+  cv.sample(3000, 2, SCv, llCv);
+
+  const unsigned int checkIdx[] = {0, 10, 20};
+  for(unsigned int c = 0; c < 3; c++)
+  {
+    const unsigned int j = checkIdx[c];
+    const double mE = essMean(SEss, j);
+    const double mC = essMean(SCv, j);
+    const double vE = essVar(SEss, j, mE);
+    const double vC = essVar(SCv, j, mC);
+    const double meanBand = max(0.25, 0.35 * max(fabs(mE), fabs(mC)));
+    const double varBand = max(0.15, 0.5 * max(vE, vC));
+    expect(fabs(mE - mC) < meanBand,
+           "O4: CV/ESS mean agree at grid " + ndlstrutil::itoa((int)j));
+    expect(fabs(vE - vC) < varBand,
+           "O4: CV/ESS var agree at grid " + ndlstrutil::itoa((int)j));
+    cout << "  info: O4 j=" << j << " mean ESS=" << mE << " CV=" << mC
+         << " var ESS=" << vE << " CV=" << vC << endl;
+  }
+}
+
+void testO5SyntheticRecovery()
+{
+  cout << "=== O5 synthetic recovery (alternating sampler smoke) ===" << endl;
+  const unsigned int P = 21;
+  const double T = 2.0;
+  CMatrix grid = makeUniformGrid(P, T);
+  vector<unsigned int> obs = allEven(P);
+  const unsigned int nObs = (unsigned int)obs.size();
+
+  // Plant f and ψ, simulate Y.
+  CMatrix fTrue(P, 1);
+  for(unsigned int i = 0; i < P; i++)
+    fTrue.setVal(0.4 * sin(2.0 * M_PI * grid.getVal(i) / T), i);
+  CMatrix Y(nObs, 1);
+  Y.zeros();
+  vector<TranscriptionResponse> resp(1, TranscriptionResponse::Linear);
+  {
+    CTranscriptionModel plant(grid, obs, Y, 0, resp, TranscriptionLink::Identity, 0);
+    plant.setB(0, 0.12); plant.setS(0, 1.0); plant.setD(0, 0.9); plant.setA(0, 0.05);
+    plant.setSigma(0, 0.15);
+    CMatrix x;
+    plant.solveObs(fTrue, x, 0);
+    ndlutil::init_genrand(7);
+    for(unsigned int n = 0; n < nObs; n++)
+      Y.setVal(x.getVal(n) + 0.15 * ndlutil::randn(), n, 0);
+  }
+
+  unique_ptr<CGammaDist> pB(new CGammaDist());
+  unique_ptr<CGammaDist> pD(new CGammaDist());
+  unique_ptr<CGaussianDist> pA(new CGaussianDist());
+  CTranscriptionModel m(grid, obs, Y, 0, resp, TranscriptionLink::Identity, 0);
+  m.setB(0, 0.2); m.setS(0, 1.0); m.setD(0, 1.2); m.setA(0, 0.0);
+  m.setSigma(0, 0.15);
+  m.fixSigma(0, true);
+  m.addKineticPrior(0, "basal", pB.get());
+  m.addKineticPrior(0, "decay", pD.get());
+  m.addKineticPrior(0, "init", pA.get());
+
+  CRbfKern kern(grid);
+  kern.setVariance(1.0);
+  kern.setInverseWidth(2.0);
+  CMatrix Xc(3, 1);
+  Xc.setVal(grid.getVal(4), 0);
+  Xc.setVal(grid.getVal(10), 1);
+  Xc.setVal(grid.getVal(16), 2);
+
+  CTranscriptionMcmc mcmc(m, kern, grid, Xc, 0, 0, 41, 0);
+  mcmc.setLatent(fTrue);
+  for(unsigned int i = 0; i < 200; i++)
+    mcmc.step(true); // burn-in with step adaptation
+  CMatrix fS, psiS, ll;
+  mcmc.sample(800, 2, fS, psiS, ll);
+
+  // True B in constrained space; compare to posterior mean of basal via getOptParams order:
+  // free: B, D, A (S pinned, sigma fixed).
+  vector<double> Bdraws;
+  CMatrix params(1, m.getOptNumParams());
+  for(unsigned int s = 0; s < psiS.getRows(); s++)
+  {
+    for(unsigned int j = 0; j < params.getCols(); j++)
+      params.setVal(psiS.getVal(s, j), j);
+    m.setOptParams(params);
+    Bdraws.push_back(m.getB(0));
+  }
+  sort(Bdraws.begin(), Bdraws.end());
+  const double Blo = Bdraws[(size_t)(0.05 * (double)Bdraws.size())];
+  const double Bhi = Bdraws[(size_t)(0.95 * (double)Bdraws.size())];
+  expect(Blo <= 0.12 && 0.12 <= Bhi,
+         "O5: planted B=0.12 inside 90% posterior interval");
+  cout << "  info: O5 B 90% CI [" << Blo << ", " << Bhi << "] "
+       << "kinAccept=" << mcmc.kineticAcceptRate()
+       << " latAccept=" << mcmc.latentAcceptRate() << endl;
+  expect(mcmc.kineticAcceptRate() > 0.05 && mcmc.kineticAcceptRate() < 0.8,
+         "O5: kinetic accept rate in a sane band after adaptation");
+}
+
 } // namespace
 
 int main()
@@ -969,6 +1318,10 @@ int main()
     testO6Identifiability();
     testPhase1LogLikAndGrad();
     testCoverageExpand();
+    testEssLatentSeam();
+    testO3LinearGaussian();
+    testO4CvVsEss();
+    testO5SyntheticRecovery();
   }
   catch(const exception& e)
   {

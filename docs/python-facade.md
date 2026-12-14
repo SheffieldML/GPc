@@ -2,7 +2,7 @@
 
 Maintainer decisions for the NumPy-facing wrapper. Install and API recipes live in [`python/README.md`](../python/README.md); this page records why the surface looks the way it does.
 
-**Design**: [CIP-001D](../cip/cip001D.md) · [CIP-002F](../cip/cip002F.md) · [CIP-0020](../cip/cip0020.md) · [CIP-002C](../cip/cip002C.md) · [CIP-0055](../cip/cip0055.md) · [CIP-0033](../cip/cip0033.md) · [CIP-0034](../cip/cip0034.md) · [CIP-0036](../cip/cip0036.md) · [CIP-0038](../cip/cip0038.md) · [CIP-003A](../cip/cip003A.md) · [CIP-002A](../cip/cip002A.md) · [CIP-004B](../cip/cip004B.md) · [CIP-004C](../cip/cip004C.md)–[CIP-0052](../cip/cip0052.md) · [CIP-005D](../cip/cip005D.md) · [CIP-005E](../cip/cip005E.md) · [CIP-0053](../cip/cip0053.md) · [CIP-005A](../cip/cip005A.md) · [CIP-0057](../cip/cip0057.md) · [CIP-0060](../cip/cip0060.md)  
+**Design**: [CIP-001D](../cip/cip001D.md) · [CIP-002F](../cip/cip002F.md) · [CIP-0020](../cip/cip0020.md) · [CIP-002C](../cip/cip002C.md) · [CIP-0055](../cip/cip0055.md) · [CIP-0033](../cip/cip0033.md) · [CIP-0034](../cip/cip0034.md) · [CIP-0036](../cip/cip0036.md) · [CIP-0038](../cip/cip0038.md) · [CIP-003A](../cip/cip003A.md) · [CIP-002A](../cip/cip002A.md) · [CIP-004B](../cip/cip004B.md) · [CIP-004C](../cip/cip004C.md)–[CIP-0052](../cip/cip0052.md) · [CIP-005D](../cip/cip005D.md) · [CIP-005E](../cip/cip005E.md) · [CIP-0053](../cip/cip0053.md) · [CIP-005A](../cip/cip005A.md) · [CIP-0057](../cip/cip0057.md) · [CIP-0060](../cip/cip0060.md) · [CIP-0062](../cip/cip0062.md)  
 **Requirements**: [REQ-000E](../requirements/req000E_gpy-facing-python-facade.md) · [REQ-0017](../requirements/req0017_python-facade-help-docstrings.md) · [REQ-0019](../requirements/req0019_nonconjugate-inference-ep-laplace.md) · [REQ-001B](../requirements/req001B_gpy-aligned-likelihood-zoo.md) · [REQ-0024](../requirements/req0024_gpy-116-full-equivalence.md) · [REQ-0025](../requirements/req0025_release-validation-suite.md)  
 **Compression**: [compression-checklist-000A-0052.md](./compression-checklist-000A-0052.md)
 
@@ -37,6 +37,7 @@ Deferred from 001D close: richer CIP-001E optimiser/model display landed with [C
 | SVI Bayesian GPLVM | Minibatch BGPLVM in Python | `gpc.SviBayesianGPLVM` via `CSviBayesGplvm` | CIP-005C Wave 2 ✅ |
 | EP/Laplace knobs | `eta` / `delta` / iteration controls on the model | `GPClassification.ep_eta/delta`, `laplace_tol/jitter/max_iters` | CIP-005C Wave 2 ✅ |
 | Multi-class latent ESS | Block softmax / robust-max slice | `elliptical_slice` → `(S,N,C)` | [CIP-005A](../cip/cip005A.md) ✅ |
+| Control-variable MH latents | Independent fixed-\(\theta\) MCMC column | `control_variables` (\(D=1\)) | [CIP-0062](../cip/cip0062.md) ✅ |
 | Windows `pip install` | Wheel on Win | Hard-gated `windows-2022` wheels + delvewheel | [CIP-0055](../cip/cip0055.md) ✅ |
 | `paramz` attribute graph / regex index | `Parameterized` / `IndexOperations` | Non-goal (use paths) | [REQ-0024](../requirements/req0024_gpy-116-full-equivalence.md) |
 | `ParameterTree` / pytree | GPy post-paramz leaf API | `gpc.core.ParameterTree` (optional JAX) | [CIP-005F](../cip/cip005F.md) Closed |

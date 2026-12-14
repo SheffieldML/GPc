@@ -49,6 +49,8 @@ int main(int argc, char* argv[])
 	  command.sample();
 	else if(argument=="ess") // ESS samples of training latents at fixed θ (CIP-0053).
 	  command.ess();
+	else if(argument=="cvar") // Control-variable MH of training latents at fixed θ (CIP-0062).
+	  command.cvar();
 	else if(argument=="inla") // INLA-style hyperparameter integration (CIP-0044).
 	  command.inla();
 	//else if(argument=="test") // test with a model.
@@ -1102,6 +1104,141 @@ void CClgp::ess()
   exitNormal();
 }
 
+// CIP-0062: control-variable MH samples of training latents at fixed θ.
+// Same CSV layout as ess / gpc.inference.control_variables.to_csv.
+void CClgp::cvar()
+{
+  incrementArgument();
+  setMode("cvar");
+  int numSamples=1000;
+  int burnIn=200;
+  int thin=1;
+  CControlPlacementOptions opts;
+  bool haveNumControl=false;
+  bool haveMaxControl=false;
+  string modelFileName="gp_model";
+  string samplesFileName="gp_cvar.csv";
+
+  while(isFlags()) {
+    if(isCurrentArgumentFlag()) {
+      if(isCurrentArg("-?", "--?") || isCurrentArg("-h", "--help")) {
+	helpInfo();
+	exitNormal();
+      }
+      else if(isCurrentArg("-n", "--num-samples")) {
+	incrementArgument();
+	numSamples=getIntFromCurrentArgument();
+      }
+      else if(isCurrentArg("-b", "--burn-in")) {
+	incrementArgument();
+	burnIn=getIntFromCurrentArgument();
+      }
+      else if(isCurrentArg("-t", "--thin")) {
+	incrementArgument();
+	thin=getIntFromCurrentArgument();
+      }
+      else if(isCurrentArg("-r", "--trace-threshold")) {
+	incrementArgument();
+	opts.traceThreshold=getDoubleFromCurrentArgument();
+      }
+      else if(isCurrentArg("-a", "--target-accept")) {
+	incrementArgument();
+	opts.targetAccept=getDoubleFromCurrentArgument();
+      }
+      else if(isCurrentArg("-m", "--num-control")) {
+	incrementArgument();
+	opts.m0=(unsigned int)getIntFromCurrentArgument();
+	haveNumControl=true;
+      }
+      else if(isCurrentArg("-M", "--max-control")) {
+	incrementArgument();
+	opts.maxControl=(unsigned int)getIntFromCurrentArgument();
+	haveMaxControl=true;
+      }
+      else {
+	unrecognisedFlag();
+      }
+      incrementArgument();
+    }
+    else {
+      setFlags(false);
+    }
+  }
+  if(getCurrentArgumentNo()>=argc)
+    exitError("There are not enough input parameters.");
+  if(numSamples<1 || burnIn<0 || thin<1)
+    exitError("cvar: need num-samples>=1, burn-in>=0 and thin>=1.");
+  if(opts.traceThreshold<=0.0 || opts.traceThreshold>1.0)
+    exitError("cvar: trace-threshold must be in (0, 1].");
+  if(opts.targetAccept<=0.0 || opts.targetAccept>1.0)
+    exitError("cvar: target-accept must be in (0, 1].");
+  if(haveNumControl && opts.m0<1)
+    exitError("cvar: num-control must be at least 1.");
+  if(haveMaxControl && opts.maxControl<1)
+    exitError("cvar: max-control must be at least 1.");
+
+  string trainDataFileName=getCurrentArgument();
+  if((getCurrentArgumentNo()+1)<argc)
+    modelFileName=argv[getCurrentArgumentNo()+1];
+  if((getCurrentArgumentNo()+2)<argc)
+    samplesFileName=argv[getCurrentArgumentNo()+2];
+
+  CMatrix X;
+  CMatrix y;
+  readData(X, y, trainDataFileName);
+  CGp* pmodel=readGpFromFile(modelFileName, getVerbosity());
+  pmodel->setTargetVals(y);
+  pmodel->updateM();
+  pmodel->pX = &X;
+  if(pmodel->getInputDim()!=X.getCols())
+    throw ndlexceptions::Error(trainDataFileName + ": input data is not of correct dimension");
+  if(pmodel->getNumData()!=X.getRows())
+    throw ndlexceptions::Error(trainDataFileName + ": number of data points does not match the model");
+
+  CMatrix samples, logLik, XcOut;
+  double acceptRate=0.0, residualFrac=0.0;
+  pmodel->controlVariableSample((unsigned int)numSamples, (unsigned int)burnIn,
+				(unsigned int)thin, (unsigned long)getSeed(),
+				opts, 0, samples, logLik, XcOut,
+				acceptRate, residualFrac);
+
+  const bool toStdout=(samplesFileName=="-");
+  ostream& info=toStdout ? cerr : cout;
+  if(getVerbosity()>0)
+    info << "Control-variable MH: " << numSamples << " samples after burn-in "
+	 << burnIn << ", thin " << thin << " (seed " << getSeed()
+	 << ", M=" << XcOut.getRows() << ", accept=" << acceptRate
+	 << ", G/tr=" << residualFrac
+	 << "); site log-likelihood column is log p(y|f), not the marginal."
+	 << endl;
+
+  ostream* pout = &cout;
+  ofstream out;
+  if(!toStdout)
+  {
+    out.open(samplesFileName.c_str());
+    if(!out)
+      throw ndlexceptions::FileWriteError(samplesFileName);
+    pout = &out;
+  }
+  *pout << "iteration,log_likelihood";
+  for(unsigned int j=0; j<samples.getCols(); j++)
+    *pout << ",f[" << j << "]";
+  *pout << endl;
+  pout->setf(ios::scientific);
+  pout->precision(17);
+  for(unsigned int s=0; s<samples.getRows(); s++)
+  {
+    *pout << s << "," << logLik.getVal(s);
+    for(unsigned int j=0; j<samples.getCols(); j++)
+      *pout << "," << samples.getVal(s, j);
+    *pout << endl;
+  }
+  if(!toStdout && getVerbosity()>0)
+    info << "Latent samples written to " << samplesFileName << endl;
+  exitNormal();
+}
+
 // CIP-0044: INLA-style hyperparameter integration for a Laplace CGp.
 void CClgp::inla()
 {
@@ -1655,6 +1792,7 @@ void CClgp::helpInfo()
     helpArgument("learn", "For learning the GP model.");
     helpArgument("sample", "For drawing HMC samples of the hyperparameter posterior of a learned GP (exact or sparse with inducing points held fixed; CIP-003B).");
     helpArgument("ess", "For drawing elliptical slice samples of the training latents of a dense FTC GP at fixed hyperparameters (CIP-0053).");
+    helpArgument("cvar", "For drawing control-variable MH samples of the training latents of a dense FTC GP at fixed hyperparameters (CIP-0062; D=1).");
     helpArgument("inla", "For INLA-style integration over hyperparameters of a Laplace GP and writing latent predictive moments (CIP-0044).");
     helpArgument("display", "For displaying the parameters of a learned GP model.");
     helpArgument("gnuplot", "For plotting the results in gnuplot.");
@@ -1741,6 +1879,24 @@ void CClgp::helpInfo()
     helpArgument("-n, --num-samples int", "Number of retained samples after burn-in and thinning. Default 1000.");
     helpArgument("-b, --burn-in int", "Transitions discarded before retention. Default 200.");
     helpArgument("-t, --thin int", "Keep every thin-th state after burn-in. Default 1.");
+  }
+  else if(command=="cvar") {
+    helpHeader();
+    helpUsage("gp [options] cvar example_file [model_file] [samples_file]");
+    helpDescriptor("Control-variable Metropolis–Hastings of the training latents f at the model's current hyperparameters (CIP-0062). Same target as ess: p(f | y, theta) for a dense FTC GP with a scalar output; theta stays fixed. Control inputs are placed (and optionally grown during burn-in) unless you use the Python façade for an explicit Xc. Sparse / SVGP / DeepGP and D>1 are refused. CSV columns match gpc.inference.control_variables: iteration, log_likelihood (site log p(y|f)), then f[0]..f[N-1].");
+    cout << "Arguments:" << endl;
+    helpArgument("example_file", "Training data (dense CSV/TSV or SVM-light), as for learn. Must match the model's training design.");
+    helpArgument("model_file", "Learned dense FTC model. Default gp_model.");
+    helpArgument("samples_file", "Output CSV, or - for standard output. Default gp_cvar.csv.");
+    cout << "Command Options:" << endl;
+    helpArgument("-?, -h, --help", "This help.");
+    helpArgument("-n, --num-samples int", "Number of retained samples after burn-in and thinning. Default 1000.");
+    helpArgument("-b, --burn-in int", "Transitions discarded before retention. Default 200.");
+    helpArgument("-t, --thin int", "Keep every thin-th state after burn-in. Default 1.");
+    helpArgument("-r, --trace-threshold float", "Prior-stage stop when G/tr(Kff) is at most this (default 0.05).");
+    helpArgument("-a, --target-accept float", "Acceptance-stage growth target per sweep (default 0.25).");
+    helpArgument("-m, --num-control int", "Starting number of control inputs when placing (default 1).");
+    helpArgument("-M, --max-control int", "Cap on control inputs (default min(N, 100)).");
   }
   else if(command=="inla") {
     helpHeader();

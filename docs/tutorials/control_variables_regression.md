@@ -1,7 +1,7 @@
 # Control-variable MCMC at fixed hyperparameters (1-D regression)
 
 **GPy counterpart:** no built-in control-variable sampler.  
-**GPc path:** dense FTC regression (or classification), then control-variable Metropolis–Hastings of the training latents \(\mathbf f\) at the current \(\theta\) ([CIP-0062](../../cip/cip0062.md), [REQ-0020](../../requirements/req0020_posterior-samples-of-latent-functions.md)). Python: `gpc.inference.control_variables`. Optional CLI is deferred.
+**GPc path:** dense FTC regression (or classification), then control-variable Metropolis–Hastings of the training latents \(\mathbf f\) at the current \(\theta\) ([CIP-0062](../../cip/cip0062.md), [REQ-0020](../../requirements/req0020_posterior-samples-of-latent-functions.md)). Python: `gpc.inference.control_variables`. CLI: `gp cvar` on a learned dense FTC `.model` (same CSV layout as the Python helper / `gp ess`).
 
 This sampler targets the same conditional as [elliptical slice sampling](./ess_probit.md): \(p(\mathbf f\mid\mathbf y,\theta)\). The move is different. Auxiliary values \(\mathbf f_c\) live at \(M\ll N\) control inputs \(\mathbf X_c\). Each sweep proposes one control site from its prior conditional, redraws \(\mathbf f\) from the conditional GP prior, and accepts with the likelihood ratio alone. Placement of \(\mathbf X_c\) affects mixing, never the stationary distribution.
 
@@ -35,6 +35,12 @@ print(np.max(np.abs(cvar.samples.mean(0) - ess.samples.mean(0))))
 ```
 
 `control_inputs=None` runs prior-stage placement (and optional acceptance-stage growth during burn-in) via `trace_threshold`, `target_accept`, `num_control`, and `max_control`. After burn-in the factors stay frozen across `sample()` calls.
+
+From a saved dense FTC model:
+
+```bash
+gp -s 1 cvar -n 400 -b 100 train.csv gp_model gp_cvar.csv
+```
 
 Sparse / SVGP / DeepGP models and multi-output (\(D>1\)) are refused in the first delivery. The joint \(p(\mathbf f,\theta\mid\mathbf y)\) path remains [whitened joint HMC](./whitened_joint_hmc.md).
 

@@ -52,4 +52,7 @@ Task created (Ready) after CIP-0062 Accept. Branch: `cip0062-control-variable-mc
 `CGp::controlVariableSample`; Python façade + CSV; CIP-0058 easy-row CV column; `test_control_var.py`.
 
 ### 2026-12-14 (Close)
-Docs / tutorial landed; CIP-0062 Closed. Optional Phase 5 (\(D>1\)) and CLI deferred.
+Docs / tutorial landed; CIP-0062 Closed. Optional Phase 5 (\(D>1\)) deferred.
+
+### 2026-12-14 (CLI follow-up)
+`gp cvar` shipped (mirrors `gp ess`).

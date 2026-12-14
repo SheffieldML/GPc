@@ -149,6 +149,8 @@ void CGp::_init()
   setApproximationType(FTC);
   pepAlpha = 0.5;
   betaTransform = 0;
+  ownKernel = false;
+  ownNoise = false;
   numActive = 0;
   pInducing = 0;
   epInference = false;
@@ -534,6 +536,18 @@ void CGp::prepareEssPrior(CMatrix& Uchol, CMatrix& mean, CMatrix& f0) const
 
 CGp::~CGp()
 {
+  delete betaTransform;
+  betaTransform = 0;
+  if(ownKernel)
+  {
+    delete pkern;
+    pkern = 0;
+  }
+  if(ownNoise)
+  {
+    delete pnoise;
+    pnoise = 0;
+  }
   delete pInducing;
   pInducing = 0;
 }
@@ -4355,6 +4369,7 @@ void CGp::fromMxArray(const mxArray* matlabArray)
     }
     beta.fromMxArray(mxArrayExtractMxArrayField(matlabArray, "beta"));
     string betaTransformType = mxArrayExtractStringField(matlabArray, "betaTransform");
+    delete betaTransform;
     if(betaTransformType == "exp")
       betaTransform = new CExpTransform();
     else if(betaTransformType == "negLogLogit")
@@ -4662,6 +4677,7 @@ void CGp::readParamsFromStream(istream& in)
   // optimised (FTC owns likelihood.variance since CIP-0027), so set it for every
   // approximation. Previously it was left unset for FTC models read from a
   // stream, and getOptParams crashed (e.g. gp relearn with a free variance).
+  delete betaTransform;
   betaTransform = CTransform::defaultPositive();
   if(isSparseApproximation()) 
   {
@@ -4676,11 +4692,16 @@ void CGp::readParamsFromStream(istream& in)
   scale.fromStream(in);
   bias.fromStream(in);
 
-  // load kernel
+  // load kernel / noise (take ownership of stream allocations; CIP-0064).
+  if(ownKernel)
+    delete pkern;
   pkern = readKernFromStream(in);
+  ownKernel = true;
   initKernStoreage();
-  // load noise
+  if(ownNoise)
+    delete pnoise;
   pnoise = readNoiseFromStream(in);
+  ownNoise = true;
 
 
   if(isSparseApproximation()) 

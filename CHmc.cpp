@@ -8,7 +8,8 @@
 #include "ndlutil.h"
 #include "ndlexceptions.h"
 
-CHmc::CHmc(COptimisable& m, const CPosteriorTarget& t, unsigned long seed)
+CHmc::CHmc(COptimisable& m, const CPosteriorTarget& t, unsigned long seed,
+           bool seedRng)
   : model(m), target(t), P(m.getOptNumParams()), stepSize(0.1), numLeapfrog(10),
     mass(1, m.getOptNumParams()), state(1, m.getOptNumParams()),
     gradient(1, m.getOptNumParams()), currentE(0.0), haveState(false),
@@ -19,7 +20,19 @@ CHmc::CHmc(COptimisable& m, const CPosteriorTarget& t, unsigned long seed)
   target.assertProper();
   for(unsigned int i=0; i<P; i++)
     mass.setVal(1.0, i);
-  ndlutil::init_genrand(seed);
+  if(seedRng)
+    ndlutil::init_genrand(seed);
+}
+
+void CHmc::invalidate()
+{
+  haveState = false;
+}
+
+void CHmc::resetAcceptStats()
+{
+  nSteps = 0;
+  nAccepted = 0;
 }
 
 void CHmc::setStepSize(double eps)
@@ -161,8 +174,7 @@ void CHmc::adaptStepSize(unsigned int burnin, double targetAccept)
   }
   if(burnin>0)
     stepSize = exp(logEpsBar);
-  nSteps = 0;
-  nAccepted = 0;
+  resetAcceptStats();
 }
 
 void CHmc::sample(unsigned int n, CMatrix& samples, CMatrix& logPost)

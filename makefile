@@ -614,7 +614,7 @@ testControlVar: testControlVar.o CControlVar.o CControlPlacement.o CLatentLogLik
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 # CIP-0063 Phase 0–2: ODE solver, CTranscriptionModel, CV+RW sampler, CEss seam (O1–O6).
-testOdeLik: testOdeLik.o COde.o CTranscriptionModel.o CTranscriptionMcmc.o CControlVar.o CControlPlacement.o CLatentLogLik.o CEss.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CNoise.o CEpInference.o CLaplaceInference.o CTransform.o CDist.o COptimisable.o CMatrix.o ndlfortran.o ndlutil.o ndlstrutil.o ndlassert.o CClctrl.o CMltools.o $(KERN_OBJS)
+testOdeLik: testOdeLik.o COde.o CTranscriptionModel.o CTranscriptionMcmc.o CHmc.o CControlVar.o CControlPlacement.o CLatentLogLik.o CEss.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CNoise.o CEpInference.o CLaplaceInference.o CTransform.o CDist.o COptimisable.o CMatrix.o ndlfortran.o ndlutil.o ndlstrutil.o ndlassert.o CClctrl.o CMltools.o $(KERN_OBJS)
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 # CIP-0057: whitened joint HMC target (FD grads, refusals, seed, reject restore).

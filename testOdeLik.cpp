@@ -256,6 +256,83 @@ void testGuards()
     threw = true;
   }
   expect(threw, "guard: D <= 0 refused");
+
+  // 1×P gGrid path + empty obsIdx (walk full grid).
+  {
+    CMatrix gRow(1, 5);
+    for(unsigned int i = 0; i < 5; i++)
+      gRow.setVal(1.0, 0, i);
+    vector<unsigned int> empty;
+    CMatrix xEmpty;
+    ndlode::firstOrderResponse(gRow, 0.1, 0.0, 1.0, 1.0, 0.0, empty, xEmpty, 0);
+    expect(xEmpty.getRows() == 0, "guard: empty obsIdx yields empty x");
+
+    vector<unsigned int> mid;
+    mid.push_back(2);
+    CMatrix xMid, xCol;
+    ndlode::firstOrderResponse(gRow, 0.1, 0.2, 1.0, 0.8, -0.1, mid, xMid, 0);
+    CMatrix gCol(5, 1);
+    fillConstant(gCol, 1.0);
+    ndlode::firstOrderResponse(gCol, 0.1, 0.2, 1.0, 0.8, -0.1, mid, xCol, 0);
+    expect(fabs(xMid.getVal(0) - xCol.getVal(0)) < 1e-14,
+           "guard: 1×P gGrid matches P×1");
+  }
+
+  threw = false;
+  try
+  {
+    ndlode::firstOrderResponse(g, -0.1, 0.0, 1.0, 1.0, 0.0, evenObs(5, 2), xOut, 0);
+  }
+  catch(const ndlexceptions::Error&) { threw = true; }
+  expect(threw, "guard: non-positive h refused");
+
+  threw = false;
+  try
+  {
+    ndlode::firstOrderResponse(g, 0.1, nan(""), 1.0, 1.0, 0.0, evenObs(5, 2), xOut, 0);
+  }
+  catch(const ndlexceptions::Error&) { threw = true; }
+  expect(threw, "guard: non-finite B refused");
+
+  threw = false;
+  try
+  {
+    vector<unsigned int> bad;
+    bad.push_back(99);
+    ndlode::firstOrderResponse(g, 0.1, 0.0, 1.0, 1.0, 0.0, bad, xOut, 0);
+  }
+  catch(const ndlexceptions::Error&) { threw = true; }
+  expect(threw, "guard: obsIdx out of range refused");
+
+  threw = false;
+  try
+  {
+    CMatrix bad(2, 2);
+    ndlode::firstOrderResponse(bad, 0.1, 0.0, 1.0, 1.0, 0.0, evenObs(2, 2), xOut, 0);
+  }
+  catch(const ndlexceptions::Error&) { threw = true; }
+  expect(threw, "guard: non-vector gGrid refused");
+
+  threw = false;
+  try
+  {
+    CMatrix evenP(4, 1);
+    fillConstant(evenP, 1.0);
+    ndlode::firstOrderResponse(evenP, 0.1, 0.0, 1.0, 1.0, 0.0, evenObs(4, 2), xOut, 0);
+  }
+  catch(const ndlexceptions::Error&) { threw = true; }
+  expect(threw, "guard: even grid length refused");
+
+  threw = false;
+  try
+  {
+    CMatrix gNan(5, 1);
+    fillConstant(gNan, 1.0);
+    gNan.setVal(nan(""), 0);
+    ndlode::firstOrderResponse(gNan, 0.1, 0.0, 1.0, 1.0, 0.0, evenObs(5, 2), xOut, 0);
+  }
+  catch(const ndlexceptions::Error&) { threw = true; }
+  expect(threw, "guard: non-finite force yields non-finite x refused");
 }
 
 CMatrix makeUniformGrid(unsigned int P, double T)
@@ -441,6 +518,445 @@ void testPhase1LogLikAndGrad()
   expect(maxRel < 5e-5, "Phase 1: analytic ψ gradient matches central FD");
 }
 
+void checkPsiGradients(CTranscriptionModel& m, const string& label, double tol = 5e-5)
+{
+  CMatrix gAn;
+  m.computeObjectiveGradParams(gAn);
+  CMatrix params(1, m.getOptNumParams());
+  m.getOptParams(params);
+  const double eps = ndlutil::GRADCHANGE;
+  double maxRel = 0.0;
+  for(unsigned int j = 0; j < params.getCols(); j++)
+  {
+    CMatrix pp(params), pm(params);
+    pp.setVal(params.getVal(j) + eps, j);
+    pm.setVal(params.getVal(j) - eps, j);
+    m.setOptParams(pp);
+    const double fp = m.computeObjectiveVal();
+    m.setOptParams(pm);
+    const double fm = m.computeObjectiveVal();
+    m.setOptParams(params);
+    const double fd = 0.5 * (fp - fm) / eps;
+    const double an = gAn.getVal(j);
+    const double scale = max(1.0, max(fabs(fd), fabs(an)));
+    maxRel = max(maxRel, fabs(fd - an) / scale);
+  }
+  cout << "  info: " << label << " ψ FD max relative diff = " << maxRel << endl;
+  expect(maxRel < tol, label + ": analytic ψ gradient matches central FD");
+}
+
+void testCoverageExpand()
+{
+  cout << "=== coverage: links / responses / Yvar / sigma / priors / sampled ===" << endl;
+  const unsigned int P = 41;
+  const double T = 2.0;
+  CMatrix grid = makeUniformGrid(P, T);
+  vector<unsigned int> obs = allEven(P);
+  const unsigned int nObs = (unsigned int)obs.size();
+
+  CMatrix f(P, 1);
+  for(unsigned int i = 0; i < P; i++)
+    f.setVal(0.15 * cos(2.0 * M_PI * grid.getVal(i) / T), i);
+
+  // Exp + Activation + Repression: solve, logLik, free γ with prior, free σ.
+  {
+    CMatrix Y(nObs, 2);
+    Y.zeros();
+    vector<TranscriptionResponse> resp;
+    resp.push_back(TranscriptionResponse::Activation);
+    resp.push_back(TranscriptionResponse::Repression);
+    unique_ptr<CGammaDist> priorG0(new CGammaDist());
+    unique_ptr<CGammaDist> priorG1(new CGammaDist());
+    unique_ptr<CGammaDist> priorB(new CGammaDist());
+    unique_ptr<CGammaDist> priorD(new CGammaDist());
+    unique_ptr<CGammaDist> priorA(new CGammaDist());
+    unique_ptr<CGammaDist> priorSig(new CGammaDist());
+
+    CTranscriptionModel m(grid, obs, Y, 0, resp, TranscriptionLink::Exp, 0);
+    m.setB(0, 0.08); m.setS(0, 1.0); m.setD(0, 0.9); m.setA(0, 0.02);
+    m.setGamma(0, 0.7); m.setSigma(0, 0.25);
+    m.setB(1, 0.06); m.setS(1, 0.8); m.setD(1, 1.1); m.setA(1, -0.03);
+    m.setGamma(1, 1.2); m.setSigma(1, 0.3);
+    m.fixGamma(0, false);
+    m.fixGamma(1, false);
+    m.fixSigma(0, false);
+    m.fixSigma(1, false);
+    m.addKineticPrior(0, "gamma", priorG0.get());
+    m.addKineticPrior(1, "gamma", priorG1.get());
+    m.addKineticPrior(0, "basal", priorB.get());
+    m.addKineticPrior(0, "decay", priorD.get());
+    m.addKineticPrior(1, "init", priorA.get());
+    m.addKineticPrior(1, "sigma", priorSig.get());
+
+    CMatrix xPlant;
+    m.solveObs(f, xPlant, 0);
+    for(unsigned int n = 0; n < nObs; n++)
+    {
+      Y.setVal(xPlant.getVal(n, 0) + 0.12 * sin((double)n), n, 0);
+      Y.setVal(xPlant.getVal(n, 1) + 0.09 * cos((double)n), n, 1);
+    }
+    CTranscriptionModel m2(grid, obs, Y, 0, resp, TranscriptionLink::Exp, 0);
+    m2.setB(0, 0.08); m2.setS(0, 1.0); m2.setD(0, 0.9); m2.setA(0, 0.02);
+    m2.setGamma(0, 0.7); m2.setSigma(0, 0.25);
+    m2.setB(1, 0.06); m2.setS(1, 0.8); m2.setD(1, 1.1); m2.setA(1, -0.03);
+    m2.setGamma(1, 1.2); m2.setSigma(1, 0.3);
+    m2.fixGamma(0, false);
+    m2.fixGamma(1, false);
+    m2.fixSigma(0, false);
+    m2.fixSigma(1, false);
+    m2.addKineticPrior(0, "gamma", priorG0.get());
+    m2.addKineticPrior(1, "gamma", priorG1.get());
+    m2.addKineticPrior(0, "basal", priorB.get());
+    m2.addKineticPrior(0, "decay", priorD.get());
+    m2.addKineticPrior(1, "init", priorA.get());
+    m2.addKineticPrior(1, "sigma", priorSig.get());
+
+    const double ll = m2.logLik(f);
+    expect(isfinite(ll), "coverage: exp/act/rep logLik finite");
+    expect(m2.getGamma(0) == 0.7 && m2.getGamma(1) == 1.2,
+           "coverage: gamma getters");
+    expect(isnan(m2.getGamma(0)) == false, "coverage: saturating gamma not NaN");
+    expect(m2.numGenes() == 2 && m2.numObs() == nObs, "coverage: size accessors");
+    expect(fabs(m2.gridStep() - T / (double)(P - 1)) < 1e-14, "coverage: gridStep");
+    expect(m2.latentRows() == P && m2.latentCols() == 1, "coverage: latent dims");
+
+    m2.setLatent(f);
+    expect(m2.hasLatent(), "coverage: hasLatent after setLatent");
+    expect(m2.latent().getRows() == P, "coverage: latent() accessor");
+    checkPsiGradients(m2, "coverage exp/act/rep + free γ/σ + priors");
+
+    vector<SampledParam> sampled;
+    m2.sampledParams(sampled);
+    expect(sampled.size() == m2.getOptNumParams(),
+           "coverage: sampledParams count matches free ψ");
+    bool sawGamma = false, sawSigma = false, sawInit = false;
+    for(unsigned int i = 0; i < sampled.size(); i++)
+    {
+      if(sampled[i].name.find("gamma") != string::npos) sawGamma = true;
+      if(sampled[i].name.find("sigma") != string::npos) sawSigma = true;
+      if(sampled[i].name.find("init") != string::npos) sawInit = true;
+    }
+    expect(sawGamma && sawSigma && sawInit, "coverage: sampledParams names include γ/σ/A");
+    const COptimisable& opt = m2.optimisable();
+    expect(&opt == static_cast<const COptimisable*>(&m2),
+           "coverage: optimisable() returns *this");
+  }
+
+  // Identity + Activation with Yvar (σ not free); free S via prior (no pin).
+  {
+    CMatrix Y(nObs, 1);
+    CMatrix Yvar(nObs, 1);
+    for(unsigned int n = 0; n < nObs; n++)
+    {
+      Y.setVal(0.4 * sin((double)n), n, 0);
+      Yvar.setVal(0.05 + 0.01 * (double)(n % 3), n, 0);
+    }
+    vector<TranscriptionResponse> resp(1, TranscriptionResponse::Activation);
+    unique_ptr<CGammaDist> priorS(new CGammaDist());
+    unique_ptr<CGammaDist> priorG(new CGammaDist());
+    CTranscriptionModel m(grid, obs, Y, &Yvar, resp, TranscriptionLink::Identity, -1);
+    m.setB(0, 0.1); m.setS(0, 0.9); m.setD(0, 1.0); m.setA(0, 0.0);
+    m.setGamma(0, 0.5);
+    m.fixGamma(0, false);
+    m.addKineticPrior(0, "sensitivity", priorS.get());
+    m.addKineticPrior(0, "gamma", priorG.get());
+    m.assertIdentifiability();
+    m.setLatent(f);
+    expect(m.getOptNumParams() >= 5, "coverage: Yvar drops free σ from opt");
+    // With Yvar, sigma is excluded from opt params.
+    unsigned int nFree = m.getOptNumParams();
+    vector<SampledParam> sampled;
+    m.sampledParams(sampled);
+    expect(sampled.size() == nFree, "coverage: Yvar sampledParams omit σ");
+    bool sawSigma = false;
+    for(unsigned int i = 0; i < sampled.size(); i++)
+      if(sampled[i].name.find("sigma") != string::npos) sawSigma = true;
+    expect(!sawSigma, "coverage: Yvar path has no free sigma in sampledParams");
+    const double ll = m.logLik(f);
+    expect(isfinite(ll), "coverage: Yvar logLik finite");
+    checkPsiGradients(m, "coverage Yvar + activation + free γ");
+  }
+
+  // Linear gene: getGamma is NaN; fixD / free S pinned by reference.
+  {
+    CMatrix Y(nObs, 1);
+    Y.zeros();
+    vector<TranscriptionResponse> resp(1, TranscriptionResponse::Linear);
+    CTranscriptionModel m(grid, obs, Y, 0, resp, TranscriptionLink::Identity, 0);
+    expect(isnan(m.getGamma(0)), "coverage: linear getGamma is NaN");
+    expect(m.isSFixed(0), "coverage: pin sets isSFixed");
+    m.fixD(0, true);
+    expect(m.isDFixed(0), "coverage: fixD");
+    m.setA(0, 0.25);
+    expect(m.getA(0) == 0.25 && m.getB(0) > 0 && m.getS(0) > 0 && m.getD(0) > 0,
+           "coverage: kinetic getters");
+    m.setSigma(0, 0.15);
+    expect(m.getSigma(0) == 0.15, "coverage: sigma getter");
+  }
+
+  // 1×P grid constructor normalisation.
+  {
+    CMatrix gridRow(1, P);
+    for(unsigned int i = 0; i < P; i++)
+      gridRow.setVal((double)i * T / (double)(P - 1), 0, i);
+    CMatrix Y(nObs, 1);
+    Y.zeros();
+    vector<TranscriptionResponse> resp(1, TranscriptionResponse::Linear);
+    CTranscriptionModel m(gridRow, obs, Y, 0, resp, TranscriptionLink::Identity, 0);
+    expect(fabs(m.gridStep() - T / (double)(P - 1)) < 1e-14,
+           "coverage: 1×P grid normalised");
+    m.setLatent(f);
+    expect(isfinite(m.computeObjectiveVal()), "coverage: objective after 1×P grid");
+  }
+
+  // Constructor / setter / prior refusal paths.
+  {
+    CMatrix Y(nObs, 1);
+    Y.zeros();
+    vector<TranscriptionResponse> resp(1, TranscriptionResponse::Linear);
+    bool threw = false;
+    try
+    {
+      CMatrix evenP = makeUniformGrid(20, T); // even length
+      CTranscriptionModel m(evenP, obs, Y, 0, resp, TranscriptionLink::Identity, 0);
+    }
+    catch(const ndlexceptions::Error&) { threw = true; }
+    expect(threw, "coverage: even P refused");
+
+    threw = false;
+    try
+    {
+      CMatrix nonuni = makeUniformGrid(P, T);
+      nonuni.setVal(nonuni.getVal(5) + 0.05, 5);
+      CTranscriptionModel m(nonuni, obs, Y, 0, resp, TranscriptionLink::Identity, 0);
+    }
+    catch(const ndlexceptions::Error&) { threw = true; }
+    expect(threw, "coverage: non-uniform grid refused");
+
+    threw = false;
+    try
+    {
+      CMatrix badShape(2, 2);
+      CTranscriptionModel m(badShape, obs, Y, 0, resp, TranscriptionLink::Identity, 0);
+    }
+    catch(const ndlexceptions::Error&) { threw = true; }
+    expect(threw, "coverage: non-vector grid refused");
+
+    threw = false;
+    try
+    {
+      vector<unsigned int> empty;
+      CTranscriptionModel m(grid, empty, Y, 0, resp, TranscriptionLink::Identity, 0);
+    }
+    catch(const ndlexceptions::Error&) { threw = true; }
+    expect(threw, "coverage: empty obsIdx refused");
+
+    threw = false;
+    try
+    {
+      CMatrix Ybad(nObs + 1, 1);
+      CTranscriptionModel m(grid, obs, Ybad, 0, resp, TranscriptionLink::Identity, 0);
+    }
+    catch(const ndlexceptions::Error&) { threw = true; }
+    expect(threw, "coverage: Y rows mismatch refused");
+
+    threw = false;
+    try
+    {
+      vector<TranscriptionResponse> resp2(2, TranscriptionResponse::Linear);
+      CTranscriptionModel m(grid, obs, Y, 0, resp2, TranscriptionLink::Identity, 0);
+    }
+    catch(const ndlexceptions::Error&) { threw = true; }
+    expect(threw, "coverage: responses size mismatch refused");
+
+    threw = false;
+    try
+    {
+      vector<unsigned int> oddObs;
+      oddObs.push_back(1);
+      CMatrix Y1(1, 1);
+      Y1.zeros();
+      CTranscriptionModel m(grid, oddObs, Y1, 0, resp, TranscriptionLink::Identity, 0);
+    }
+    catch(const ndlexceptions::Error&) { threw = true; }
+    expect(threw, "coverage: odd obsIdx refused");
+
+    threw = false;
+    try
+    {
+      CMatrix Yv(nObs, 2);
+      CTranscriptionModel m(grid, obs, Y, &Yv, resp, TranscriptionLink::Identity, 0);
+    }
+    catch(const ndlexceptions::Error&) { threw = true; }
+    expect(threw, "coverage: Yvar shape mismatch refused");
+
+    threw = false;
+    try
+    {
+      CTranscriptionModel m(grid, obs, Y, 0, resp, TranscriptionLink::Identity, 9);
+    }
+    catch(const ndlexceptions::Error&) { threw = true; }
+    expect(threw, "coverage: pinReferenceGene out of range refused");
+
+    CTranscriptionModel mOk(grid, obs, Y, 0, resp, TranscriptionLink::Identity, 0);
+    threw = false;
+    try { mOk.setB(0, -1.0); } catch(const ndlexceptions::Error&) { threw = true; }
+    expect(threw, "coverage: non-positive B refused");
+    threw = false;
+    try { mOk.setS(0, 0.0); } catch(const ndlexceptions::Error&) { threw = true; }
+    expect(threw, "coverage: non-positive S refused");
+    threw = false;
+    try { mOk.setD(0, -0.1); } catch(const ndlexceptions::Error&) { threw = true; }
+    expect(threw, "coverage: non-positive D refused");
+    threw = false;
+    try { mOk.setSigma(0, -0.2); } catch(const ndlexceptions::Error&) { threw = true; }
+    expect(threw, "coverage: non-positive sigma refused");
+    threw = false;
+    try { mOk.setGamma(0, 1.0); } catch(const ndlexceptions::Error&) { threw = true; }
+    expect(threw, "coverage: setGamma on linear refused");
+    threw = false;
+    try { mOk.fixGamma(0, true); } catch(const ndlexceptions::Error&) { threw = true; }
+    expect(threw, "coverage: fixGamma on linear refused");
+    threw = false;
+    try { mOk.getB(3); } catch(const ndlexceptions::Error&) { threw = true; }
+    expect(threw, "coverage: gene out of range refused");
+    threw = false;
+    try { mOk.addKineticPrior(0, "gamma", 0); }
+    catch(const ndlexceptions::Error&) { threw = true; }
+    expect(threw, "coverage: null prior refused");
+    threw = false;
+    try
+    {
+      unique_ptr<CGammaDist> p(new CGammaDist());
+      mOk.addKineticPrior(0, "gamma", p.get());
+    }
+    catch(const ndlexceptions::Error&) { threw = true; }
+    expect(threw, "coverage: gamma prior on linear refused");
+    threw = false;
+    try
+    {
+      unique_ptr<CGammaDist> p(new CGammaDist());
+      mOk.addKineticPrior(0, "notAParam", p.get());
+    }
+    catch(const ndlexceptions::Error&) { threw = true; }
+    expect(threw, "coverage: unknown kinetic name refused");
+    threw = false;
+    try { (void)mOk.latent(); } catch(const ndlexceptions::Error&) { threw = true; }
+    expect(threw, "coverage: latent() without setLatent refused");
+    threw = false;
+    try { (void)mOk.computeObjectiveVal(); }
+    catch(const ndlexceptions::Error&) { threw = true; }
+    expect(threw, "coverage: objective without latent refused");
+    threw = false;
+    try
+    {
+      CMatrix g;
+      mOk.computeObjectiveGradParams(g);
+    }
+    catch(const ndlexceptions::Error&) { threw = true; }
+    expect(threw, "coverage: grad without latent refused");
+
+    // Non-positive Yvar entry.
+    {
+      CMatrix Yv(nObs, 1);
+      Yv.setVals(0.1);
+      Yv.setVal(0.0, 0, 0);
+      CTranscriptionModel mY(grid, obs, Y, &Yv, resp, TranscriptionLink::Identity, 0);
+      threw = false;
+      try { (void)mY.logLik(f); }
+      catch(const ndlexceptions::Error&) { threw = true; }
+      expect(threw, "coverage: non-positive Yvar refused in logLik");
+    }
+  }
+
+  // O6: gamma prior (not fix) clears saturating free direction under exp.
+  {
+    vector<TranscriptionResponse> act(1, TranscriptionResponse::Activation);
+    CMatrix Y1(nObs, 1);
+    Y1.zeros();
+    CTranscriptionModel m(grid, obs, Y1, 0, act, TranscriptionLink::Exp, 0);
+    unique_ptr<CGammaDist> pg(new CGammaDist());
+    m.addKineticPrior(0, "gamma", pg.get());
+    bool ok = true;
+    try { m.assertIdentifiability(); }
+    catch(...) { ok = false; }
+    expect(ok, "coverage: gamma prior clears O6 saturating direction");
+  }
+
+  // O6 message joins multiple free gamma names; P=1 refuses h; fixS; γ cache refresh.
+  {
+    vector<TranscriptionResponse> act(2, TranscriptionResponse::Activation);
+    CMatrix Y2(nObs, 2);
+    Y2.zeros();
+    CTranscriptionModel m(grid, obs, Y2, 0, act, TranscriptionLink::Exp, 0);
+    bool threw = false;
+    try { m.assertIdentifiability(); }
+    catch(const ndlexceptions::Error& e)
+    {
+      threw = true;
+      expect(e.getMessage().find(",") != string::npos,
+             "coverage: multi-gamma O6 message joins with comma");
+    }
+    expect(threw, "coverage: two free gammas under exp refused");
+
+    CMatrix one(1, 1);
+    one.setVal(0.0, 0);
+    vector<unsigned int> obs0;
+    obs0.push_back(0);
+    CMatrix Y0(1, 1);
+    Y0.zeros();
+    vector<TranscriptionResponse> lin(1, TranscriptionResponse::Linear);
+    threw = false;
+    try
+    {
+      CTranscriptionModel m1(one, obs0, Y0, 0, lin, TranscriptionLink::Identity, 0);
+    }
+    catch(const ndlexceptions::Error&) { threw = true; }
+    expect(threw, "coverage: P=1 zero step h refused");
+
+    CMatrix Yfix(nObs, 1);
+    Yfix.zeros();
+    CTranscriptionModel mFix(grid, obs, Yfix,
+                             0, vector<TranscriptionResponse>(1, TranscriptionResponse::Linear),
+                             TranscriptionLink::Identity, 0);
+    mFix.fixS(0, false);
+    expect(!mFix.isSFixed(0), "coverage: fixS(false) clears pin");
+    mFix.fixS(0, true);
+    expect(mFix.isSFixed(0), "coverage: fixS(true)");
+
+    // Invalidate g-cache via setOptParams(gamma), then computeObjectiveVal rebuilds.
+    vector<TranscriptionResponse> act1(1, TranscriptionResponse::Activation);
+    CMatrix Y1(nObs, 1);
+    for(unsigned int n = 0; n < nObs; n++)
+      Y1.setVal(0.2 * sin((double)n), n, 0);
+    unique_ptr<CGammaDist> pg(new CGammaDist());
+    CTranscriptionModel mG(grid, obs, Y1, 0, act1, TranscriptionLink::Identity, 0);
+    mG.setGamma(0, 0.8);
+    mG.fixGamma(0, false);
+    mG.addKineticPrior(0, "gamma", pg.get());
+    mG.fixSigma(0, true);
+    mG.setLatent(f);
+    CMatrix params(1, mG.getOptNumParams());
+    mG.getOptParams(params);
+    // Bump unconstrained gamma slot (last free param that is gamma — search by set/get).
+    const double g0 = mG.getGamma(0);
+    for(unsigned int j = 0; j < params.getCols(); j++)
+    {
+      CMatrix trial(params);
+      trial.setVal(params.getVal(j) + 0.05, j);
+      mG.setOptParams(trial);
+      if(fabs(mG.getGamma(0) - g0) > 1e-12)
+      {
+        expect(isfinite(mG.computeObjectiveVal()),
+               "coverage: computeObjectiveVal rebuilds g-cache after gamma setOptParams");
+        mG.setOptParams(params);
+        break;
+      }
+      mG.setOptParams(params);
+    }
+  }
+}
+
 } // namespace
 
 int main()
@@ -452,6 +968,7 @@ int main()
     testGuards();
     testO6Identifiability();
     testPhase1LogLikAndGrad();
+    testCoverageExpand();
   }
   catch(const exception& e)
   {

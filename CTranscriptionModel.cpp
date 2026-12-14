@@ -23,21 +23,7 @@ double responseG(TranscriptionResponse r, double a, double gamma)
   case TranscriptionResponse::Repression:
     return 1.0 / (gamma + a);
   }
-  return a;
-}
-
-double dResponseDa(TranscriptionResponse r, double a, double gamma)
-{
-  switch(r)
-  {
-  case TranscriptionResponse::Linear:
-    return 1.0;
-  case TranscriptionResponse::Activation:
-    return gamma / ((gamma + a) * (gamma + a));
-  case TranscriptionResponse::Repression:
-    return -1.0 / ((gamma + a) * (gamma + a));
-  }
-  return 1.0;
+  throw ndlexceptions::Error("CTranscriptionModel: unknown TranscriptionResponse");
 }
 
 double dResponseDgamma(TranscriptionResponse r, double a, double gamma)
@@ -51,7 +37,7 @@ double dResponseDgamma(TranscriptionResponse r, double a, double gamma)
   case TranscriptionResponse::Repression:
     return -1.0 / ((gamma + a) * (gamma + a));
   }
-  return 0.0;
+  throw ndlexceptions::Error("CTranscriptionModel: unknown TranscriptionResponse");
 }
 
 } // namespace
@@ -210,17 +196,6 @@ void CTranscriptionModel::fixGamma(unsigned int j, bool fix)
 void CTranscriptionModel::fixSigma(unsigned int j, bool fix) { geneBounds(j); genes[j].fixSigma = fix; }
 
 CDist*& CTranscriptionModel::priorSlot(GeneParam& g, const string& which)
-{
-  if(which == "basal" || which == "B") return g.priorB;
-  if(which == "sensitivity" || which == "S") return g.priorS;
-  if(which == "decay" || which == "D") return g.priorD;
-  if(which == "init" || which == "A") return g.priorA;
-  if(which == "gamma") return g.priorGamma;
-  if(which == "sigma") return g.priorSigma;
-  throw ndlexceptions::Error("CTranscriptionModel: unknown kinetic name '" + which + "'");
-}
-
-const CDist* CTranscriptionModel::priorSlot(const GeneParam& g, const string& which) const
 {
   if(which == "basal" || which == "B") return g.priorB;
   if(which == "sensitivity" || which == "S") return g.priorS;

@@ -132,7 +132,6 @@ class CTranscriptionModel : public CLatentLogLik,
   double logLikFromX(const CMatrix& x) const;
   double logPriorPsi() const;
   CDist*& priorSlot(GeneParam& g, const std::string& which);
-  const CDist* priorSlot(const GeneParam& g, const std::string& which) const;
   void geneBounds(unsigned int j) const;
 
   CMatrix grid;

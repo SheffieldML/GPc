@@ -33,6 +33,7 @@ build\gp.exe -h
 - Language floor is **C++17** (`-std=c++17`). Dynamic exception specifications were removed so the pin is no longer C++14 ([CIP-0002](../cip/cip0002.md)).
 - Timing harness: `make RELEASE=1 bench` then `./benchGPc --kind ftc|dtcvar|fitc …` (set `OPENBLAS_NUM_THREADS=1` for the q=2 protocol).
 - GPy compare + LL gate: `OPENBLAS_NUM_THREADS=1 python bench/run_bench.py` (writes `bench.csv`; withholds timings when likelihoods disagree).
+- **Optional AddressSanitizer** ([CIP-0064](../cip/cip0064.md), In Progress): `make USE_MATIO=1 SANITIZE=address testMatrix` (Tier A list in [`cip/cip0064/gate-binaries.md`](../cip/cip0064/gate-binaries.md)). Adds `-fsanitize=$(SANITIZE)` to compile and link; default build unchanged. Soft CI: [`.github/workflows/asan-tests.yml`](../.github/workflows/asan-tests.yml) (`continue-on-error` until Phase 2). Linux is the LSan source of truth (`LSAN_OPTIONS=suppressions=tools/lsan.supp`); macOS local smoke should use `ASAN_OPTIONS=detect_leaks=0`. Valgrind suppressions stub: `tools/valgrind.supp`.
 
 ## Optional OpenMP (CIP-0025 Track 2)
 

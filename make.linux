@@ -50,6 +50,14 @@ OPENMPFLAG  = -fopenmp -DGPC_OPENMP=1
 OPENMPLDFLAGS = -fopenmp
 endif
 
+# CIP-0064: AddressSanitizer (+ LeakSanitizer on Linux GCC/Clang).
+# Enable with: make SANITIZE=address testKern
+# Passes -fsanitize=$(SANITIZE) to compile and link. Clean (or rely on .buildflags)
+# when switching. Default build is unchanged.
+ifneq ($(strip $(SANITIZE)),)
+SANITIZEFLAGS = -fsanitize=$(SANITIZE) -fno-omit-frame-pointer
+endif
+
 # Default to the project root so -I is never empty when MATLAB is disabled.
 # When enabling MATLAB above, set MATLABINCLUDE and it will be used instead.
 ifeq ($(strip $(MATLABINCLUDE)),)
@@ -58,16 +66,16 @@ else
 INCLUDE = $(MATLABINCLUDE)
 endif
 LD=g++
-LDFLAGS = ${MATLABLIBS} ${MATIOLIBS} ${LAPACKLIBS} ${F2CLIB} -lc ${MATLABXLINKFLAG} $(COVERAGEFLAGS) $(OPENMPLDFLAGS)
+LDFLAGS = ${MATLABLIBS} ${MATIOLIBS} ${LAPACKLIBS} ${F2CLIB} -lc ${MATLABXLINKFLAG} $(COVERAGEFLAGS) $(OPENMPLDFLAGS) $(SANITIZEFLAGS)
 CC=g++
 # C++17: dynamic exception specifications removed from the sources (CIP-0002).
 # CIP-0013 / CIP-002D: RELEASE=1 is the timed path; default is optimised + cheap checks.
 ifeq ($(RELEASE),1)
-CCFLAGS = -std=c++17 -O2 -DNDEBUG -DGPC_CHECKS=0 -fPIC -I$(INCLUDE) -D$(PLAT) $(MATLABFLAG) $(MATIOFLAG) $(COVERAGEFLAGS) $(OPENMPFLAG)
+CCFLAGS = -std=c++17 -O2 -DNDEBUG -DGPC_CHECKS=0 -fPIC -I$(INCLUDE) -D$(PLAT) $(MATLABFLAG) $(MATIOFLAG) $(COVERAGEFLAGS) $(OPENMPFLAG) $(SANITIZEFLAGS)
 else ifeq ($(CHECKS),full)
-CCFLAGS = -std=c++17 -O2 -g -DDBG -DGPC_CHECKS=2 -fPIC -I$(INCLUDE) -D$(PLAT) $(MATLABFLAG) $(MATIOFLAG) $(COVERAGEFLAGS) $(OPENMPFLAG)
+CCFLAGS = -std=c++17 -O2 -g -DDBG -DGPC_CHECKS=2 -fPIC -I$(INCLUDE) -D$(PLAT) $(MATLABFLAG) $(MATIOFLAG) $(COVERAGEFLAGS) $(OPENMPFLAG) $(SANITIZEFLAGS)
 else
-CCFLAGS = -std=c++17 -O2 -g -DDBG -DGPC_CHECKS=1 -fPIC -I$(INCLUDE) -D$(PLAT) $(MATLABFLAG) $(MATIOFLAG) $(COVERAGEFLAGS) $(OPENMPFLAG)
+CCFLAGS = -std=c++17 -O2 -g -DDBG -DGPC_CHECKS=1 -fPIC -I$(INCLUDE) -D$(PLAT) $(MATLABFLAG) $(MATIOFLAG) $(COVERAGEFLAGS) $(OPENMPFLAG) $(SANITIZEFLAGS)
 endif
 FC=gfortran
 FCFLAGS = -funroll-all-loops -O3 -fPIC

@@ -12,6 +12,23 @@ int main()
   int fail=0;
   try
   {
+    // CIP-0064: cover CKern::addKern(unique_ptr) refuse path on a leaf kernel
+    // (CComponentKern overrides; base stub was uncovered on the PR patch).
+    {
+      CMatrix Xleaf(2, 1);
+      Xleaf.setVal(0.0, 0, 0);
+      Xleaf.setVal(1.0, 1, 0);
+      CRbfKern leaf(Xleaf);
+      const unsigned int n = leaf.addKern(std::unique_ptr<CKern>(new CRbfKern(Xleaf)));
+      if(n != 0)
+      {
+        cout << "FAILURE: leaf addKern(unique_ptr) should refuse (got " << n << ")" << endl;
+        fail++;
+      }
+      else
+        cout << "leaf addKern(unique_ptr) refuse path passed." << endl;
+    }
+
     fail += testType("white");
     fail += testType("bias");
 

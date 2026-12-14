@@ -22,7 +22,10 @@ class CHmc
 {
  public:
   // model and target must refer to the same object (e.g. a CGp).
-  CHmc(COptimisable& model, const CPosteriorTarget& target, unsigned long seed=1);
+  // seedRng=false leaves the shared Mersenne Twister alone (CIP-0063: sampler
+  // already seeded the RNG for the latent move).
+  CHmc(COptimisable& model, const CPosteriorTarget& target, unsigned long seed=1,
+       bool seedRng=true);
 
   void setStepSize(double eps);
   double getStepSize() const { return stepSize; }
@@ -30,6 +33,13 @@ class CHmc
   unsigned int getNumLeapfrog() const { return numLeapfrog; }
   // Diagonal mass matrix (1 x P, strictly positive). Default: identity.
   void setMassDiag(const CMatrix& mass);
+
+  // Drop cached energy/gradient so the next step() re-reads the model. Needed
+  // when an outer Gibbs move changes quantities the objective depends on
+  // (CIP-0063: latent f updated by control variables before a ψ HMC move).
+  void invalidate();
+  // Zero accept counters (e.g. after dual-averaging burn-in).
+  void resetAcceptStats();
 
   // One transition. Returns true if the proposal was accepted. On rejection
   // (or a failed numerical evaluation) the model is restored to its previous

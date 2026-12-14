@@ -1306,6 +1306,126 @@ void testO5SyntheticRecovery()
          "O5: kinetic accept rate in a sane band after adaptation");
 }
 
+void testPhase3HmcKinetic()
+{
+  cout << "=== Phase 3 HMC kinetic move ===" << endl;
+  const unsigned int P = 21;
+  const double T = 2.0;
+  CMatrix grid = makeUniformGrid(P, T);
+  vector<unsigned int> obs = allEven(P);
+  const unsigned int nObs = (unsigned int)obs.size();
+
+  CMatrix fTrue(P, 1);
+  for(unsigned int i = 0; i < P; i++)
+    fTrue.setVal(0.35 * sin(2.0 * M_PI * grid.getVal(i) / T), i);
+  CMatrix Y(nObs, 1);
+  Y.zeros();
+  vector<TranscriptionResponse> resp(1, TranscriptionResponse::Linear);
+  {
+    CTranscriptionModel plant(grid, obs, Y, 0, resp, TranscriptionLink::Identity, 0);
+    plant.setB(0, 0.15); plant.setS(0, 1.0); plant.setD(0, 1.0); plant.setA(0, 0.0);
+    plant.setSigma(0, 0.12);
+    CMatrix x;
+    plant.solveObs(fTrue, x, 0);
+    ndlutil::init_genrand(3);
+    for(unsigned int n = 0; n < nObs; n++)
+      Y.setVal(x.getVal(n) + 0.12 * ndlutil::randn(), n, 0);
+  }
+
+  unique_ptr<CGammaDist> pB(new CGammaDist());
+  unique_ptr<CGammaDist> pD(new CGammaDist());
+  unique_ptr<CGaussianDist> pA(new CGaussianDist());
+  CTranscriptionModel m(grid, obs, Y, 0, resp, TranscriptionLink::Identity, 0);
+  m.setB(0, 0.25); m.setS(0, 1.0); m.setD(0, 1.3); m.setA(0, 0.0);
+  m.setSigma(0, 0.12);
+  m.fixSigma(0, true);
+  m.addKineticPrior(0, "basal", pB.get());
+  m.addKineticPrior(0, "decay", pD.get());
+  m.addKineticPrior(0, "init", pA.get());
+
+  CRbfKern kern(grid);
+  kern.setVariance(1.0);
+  kern.setInverseWidth(2.0);
+  CMatrix Xc(3, 1);
+  Xc.setVal(grid.getVal(4), 0);
+  Xc.setVal(grid.getVal(10), 1);
+  Xc.setVal(grid.getVal(16), 2);
+
+  // Fixed-f HMC: invalidate after setLatent; samples move ψ.
+  {
+    CTranscriptionMcmc mcmc(m, kern, grid, Xc, 0, 0, 53, 0);
+    mcmc.setLatent(fTrue);
+    mcmc.setKinetic(TranscriptionKinetic::Hmc);
+    mcmc.setHmcStepSize(0.08);
+    mcmc.setHmcNumLeapfrog(6);
+    expect(mcmc.kinetic() == TranscriptionKinetic::Hmc, "Phase 3: kinetic mode Hmc");
+    CMatrix params0(1, m.getOptNumParams());
+    m.getOptParams(params0);
+    for(unsigned int i = 0; i < 50; i++)
+    {
+      // Hold f fixed: only kinetic HMC (skip CV by calling hmc path after setLatent).
+      m.setLatent(fTrue);
+      mcmc.hmc().invalidate();
+      mcmc.hmc().step();
+    }
+    CMatrix params1(1, m.getOptNumParams());
+    m.getOptParams(params1);
+    double moved = 0.0;
+    for(unsigned int j = 0; j < params0.getCols(); j++)
+      moved += fabs(params1.getVal(j) - params0.getVal(j));
+    expect(moved > 1e-4, "Phase 3: fixed-f HMC moves ψ");
+    expect(mcmc.hmc().acceptRate() > 0.1, "Phase 3: fixed-f HMC accept rate > 0.1");
+    cout << "  info: fixed-f HMC accept=" << mcmc.hmc().acceptRate()
+         << " step=" << mcmc.hmcStepSize() << endl;
+  }
+
+  // Alternating CV + HMC with dual-averaging burn-in; planted B in 90% CI.
+  {
+    m.setB(0, 0.25); m.setD(0, 1.3); m.setA(0, 0.0);
+    CTranscriptionMcmc mcmc(m, kern, grid, Xc, 0, 0, 59, 0);
+    mcmc.setLatent(fTrue);
+    mcmc.setKinetic(TranscriptionKinetic::Hmc);
+    mcmc.setHmcStepSize(0.05);
+    mcmc.setHmcNumLeapfrog(8);
+    mcmc.adaptKinetic(150, 0.8);
+    expect(mcmc.hmcStepSize() > 0.0, "Phase 3: adaptKinetic left positive step size");
+    CMatrix fS, psiS, ll;
+    mcmc.sample(600, 2, fS, psiS, ll);
+    vector<double> Bdraws;
+    CMatrix params(1, m.getOptNumParams());
+    for(unsigned int s = 0; s < psiS.getRows(); s++)
+    {
+      for(unsigned int j = 0; j < params.getCols(); j++)
+        params.setVal(psiS.getVal(s, j), j);
+      m.setOptParams(params);
+      Bdraws.push_back(m.getB(0));
+    }
+    sort(Bdraws.begin(), Bdraws.end());
+    const double Blo = Bdraws[(size_t)(0.05 * (double)Bdraws.size())];
+    const double Bhi = Bdraws[(size_t)(0.95 * (double)Bdraws.size())];
+    expect(Blo <= 0.15 && 0.15 <= Bhi,
+           "Phase 3: planted B=0.15 inside 90% HMC posterior interval");
+    cout << "  info: Phase 3 HMC B 90% CI [" << Blo << ", " << Bhi << "] "
+         << "kinAccept=" << mcmc.kineticAcceptRate()
+         << " step=" << mcmc.hmcStepSize() << endl;
+    expect(mcmc.kineticAcceptRate() > 0.15 && mcmc.kineticAcceptRate() < 0.95,
+           "Phase 3: HMC accept rate in a sane band after adaptation");
+  }
+
+  // Switching back to RW still works.
+  {
+    CTranscriptionMcmc mcmc(m, kern, grid, Xc, 0, 0, 61, 0);
+    mcmc.setLatent(fTrue);
+    mcmc.setKinetic(TranscriptionKinetic::Hmc);
+    mcmc.step(false);
+    mcmc.setKinetic(TranscriptionKinetic::RandomWalk);
+    expect(mcmc.kinetic() == TranscriptionKinetic::RandomWalk,
+           "Phase 3: can switch back to RandomWalk");
+    mcmc.step(true);
+    expect(true, "Phase 3: RW step after HMC switch");
+  }
+}
+
 } // namespace
 
 int main()
@@ -1322,6 +1442,7 @@ int main()
     testO3LinearGaussian();
     testO4CvVsEss();
     testO5SyntheticRecovery();
+    testPhase3HmcKinetic();
   }
   catch(const exception& e)
   {

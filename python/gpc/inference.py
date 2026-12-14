@@ -1,9 +1,9 @@
 """Posterior sampling and INLA-style hyperparameter integration
-(CIP-003B / CIP-0044 / CIP-0053 / CIP-0057 / CIP-0062).
+(CIP-003B / CIP-0044 / CIP-0053 / CIP-0057 / CIP-0062 / CIP-0063).
 
 Thin façade over the C++ ``CHmc`` sampler, ``CEss`` elliptical slice sampler,
 control-variable MH (``CControlVar``), whitened joint HMC
-(``CWhitenedJointTarget``), and ``CInlaHyperparameters``.
+(``CWhitenedJointTarget``), transcription ODE MCMC, and ``CInlaHyperparameters``.
 Sampling and INLA run in C++; NumPy arrays cross the boundary once::
 
     import gpc
@@ -269,9 +269,9 @@ def elliptical_slice(
     if not hasattr(model, "elliptical_slice"):
         raise TypeError(
             f"{type(model).__name__} does not support elliptical slice sampling. "
-            "Use a dense FTC model (GPRegression or GPClassification). Sparse "
-            "approximations, SVGP, CSvgp and DeepGP have no exact N x N prior "
-            "on the training latents."
+            "Use a dense FTC model (GPRegression or GPClassification) or "
+            "TranscriptionRegulation (CIP-0063). Sparse approximations, SVGP, "
+            "CSvgp and DeepGP have no exact N x N prior on the training latents."
         )
     raw = model.elliptical_slice(
         num_samples=num_samples,
@@ -314,8 +314,20 @@ def control_variables(
         raise TypeError(
             f"{type(model).__name__} does not support control-variable sampling. "
             "Use a dense FTC model (GPRegression or GPClassification) with a "
-            "scalar output. Sparse approximations, SVGP and DeepGP have no exact "
-            "N x N prior on the training latents."
+            "scalar output, or TranscriptionRegulation (CIP-0063). Sparse "
+            "approximations, SVGP and DeepGP have no exact N x N prior on the "
+            "training latents."
+        )
+    # CIP-0063: TranscriptionRegulation.control_variables runs the alternating sampler.
+    if type(model).__name__ == "TranscriptionRegulation":
+        return transcription_mcmc(
+            model,
+            num_samples=num_samples,
+            burn_in=burn_in,
+            thin=thin,
+            seed=seed,
+            kinetic="rw",
+            control_inputs=control_inputs,
         )
     raw = model.control_variables(
         num_samples=num_samples,
@@ -335,6 +347,86 @@ def control_variables(
         control_inputs=np.asarray(raw["control_inputs"]),
         accept_rate=float(raw["accept_rate"]),
         residual_trace_fraction=float(raw["residual_trace_fraction"]),
+    )
+
+
+@dataclass
+class TranscriptionMcmcResult:
+    """Output of :func:`transcription_mcmc` / TranscriptionRegulation sampling (CIP-0063)."""
+
+    f_names: list[str]
+    f: np.ndarray
+    a: np.ndarray
+    kinetic_names: list[str]
+    kinetics: np.ndarray
+    log_likelihood: np.ndarray
+    control_inputs: np.ndarray
+    latent_accept_rate: float
+    kinetic_accept_rate: float
+    kinetic: str
+
+    def to_csv(self, path: str) -> None:
+        """Write ``iteration,log_likelihood,f[...],kinetics...``."""
+        header = ",".join(
+            ["iteration", "log_likelihood", *self.f_names, *self.kinetic_names]
+        )
+        rows = np.column_stack(
+            [
+                np.arange(self.f.shape[0]),
+                self.log_likelihood.reshape(-1),
+                self.f,
+                self.kinetics,
+            ]
+        )
+        np.savetxt(path, rows, delimiter=",", header=header, comments="", fmt="%.17g")
+
+
+def transcription_mcmc(
+    model: Any,
+    num_samples: int = 1000,
+    burn_in: int = 200,
+    thin: int = 1,
+    seed: int = 1,
+    kinetic: str = "rw",
+    control_inputs: np.ndarray | None = None,
+    num_leapfrog: int = 8,
+    hmc_step_size: float = 0.05,
+) -> TranscriptionMcmcResult:
+    """Alternating control-variable + kinetic MCMC for :class:`TranscriptionRegulation`.
+
+    Samples ``p(f, ψ | Y, θ)`` at fixed kernel hyperparameters (CIP-0063).
+    ``kinetic`` is ``'rw'`` (Phase A) or ``'hmc'`` (Phase B).
+    """
+    if thin < 1:
+        raise ValueError("thin must be at least 1")
+    if num_samples < 1:
+        raise ValueError("num_samples must be positive")
+    if not hasattr(model, "sample"):
+        raise TypeError(
+            f"{type(model).__name__} does not support transcription MCMC. "
+            "Construct gpc.models.TranscriptionRegulation first."
+        )
+    raw = model.sample(
+        num_samples=num_samples,
+        burn_in=burn_in,
+        thin=thin,
+        seed=seed,
+        kinetic=kinetic,
+        control_inputs=control_inputs,
+        num_leapfrog=num_leapfrog,
+        hmc_step_size=hmc_step_size,
+    )
+    return TranscriptionMcmcResult(
+        f_names=list(raw["f_names"]),
+        f=np.asarray(raw["f"]),
+        a=np.asarray(raw["a"]),
+        kinetic_names=list(raw["kinetic_names"]),
+        kinetics=np.asarray(raw["kinetics"]),
+        log_likelihood=np.asarray(raw["log_likelihood"]).reshape(-1),
+        control_inputs=np.asarray(raw["control_inputs"]),
+        latent_accept_rate=float(raw["latent_accept_rate"]),
+        kinetic_accept_rate=float(raw["kinetic_accept_rate"]),
+        kinetic=str(raw["kinetic"]),
     )
 
 

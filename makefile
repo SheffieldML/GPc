@@ -174,12 +174,19 @@ elemcount-ci:
 
 
 # CIP-0015 API demos (docs/tutorials/) — Stage 1 + Phase B
-demos: demo_regression_1d demo_sparse_dtcvar demo_compound_paths demo_coregionalization_toy demo_bayes_gplvm demo_mrd
+demos: demo_regression_1d demo_sparse_dtcvar demo_compound_paths demo_coregionalization_toy demo_bayes_gplvm demo_mrd demo_p53
 
 demo_regression_1d: demo_regression_1d.o CClctrl.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 demo_regression_1d.o: examples/demo_regression_1d.cpp $(BUILDFLAGS)
+	$(CC) -c $< -o $@ $(CCFLAGS)
+
+# CIP-0063 Phase 4: synthetic transcriptional-regulation demo.
+demo_p53: demo_p53.o CTranscriptionMcmc.o CTranscriptionModel.o COde.o CControlVar.o CHmc.o CTransform.o CDist.o COptimisable.o CMatrix.o ndlfortran.o ndlutil.o ndlstrutil.o ndlassert.o $(KERN_OBJS)
+	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
+
+demo_p53.o: examples/demo_p53.cpp $(BUILDFLAGS)
 	$(CC) -c $< -o $@ $(CCFLAGS)
 
 demo_sparse_dtcvar: demo_sparse_dtcvar.o CClctrl.o CGp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o ndlassert.o

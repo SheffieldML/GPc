@@ -175,7 +175,8 @@ void addOptionalWhite(CCmpndKern& kern, const CMatrix& X)
 }
 
 // CIP-0027 Phase B: string-kernel default is signal only (no auto Bias/White).
-// Observation noise is likelihood.variance (FTC) or β (sparse).
+// Observation noise is likelihood.variance (alias Gaussian_noise.variance) for
+// FTC and sparse; sparse algebra still stores β = 1/σ² internally (advanced path).
 // MLP defaults match GPy.kern.MLP: variance=1, weight_variance=1, bias_variance=1
 // (no data-dependent scaling — callers / notebooks set scale for large |X|).
 void addFtcStyleCompound(CCmpndKern& kern,
@@ -3828,6 +3829,8 @@ void bind_gp(py::module_& m)
            py::arg("alpha") = 0.5,
            py::arg("mean_function") = py::none(),
            "Construct sparse Gaussian GP with inducing inputs Z.\n\n"
+           "Observation noise: prefer likelihood.variance (Gaussian_noise.variance);\n"
+           "sparse algebra stores beta = 1/sigma^2 internally (advanced alias).\n"
            "approx: 'dtcvar' (default), 'fitc', 'dtc', or 'pep' (CIP-0051).\n"
            "sparse_linalg: 'stable' (default), 'lq', or 'legacy' "
            "(inducing-side factor; orthogonal to approx; CIP-001B / CIP-0016).\n"

@@ -1,10 +1,10 @@
 ---
 id: "2026-12-13_ep-rank1-site-updates"
 title: "EP sequential rank-1 site updates (dense first; sparse unless DTC already fine)"
-status: "In Progress"
+status: "Completed"
 priority: "High"
 created: "2026-12-13"
-last_updated: "2026-12-13"
+last_updated: "2026-12-14"
 category: "features"
 related_cips: ["0033", "005D"]
 owner: "Neil Lawrence"
@@ -34,12 +34,12 @@ Keep the current parallel full-recompute path available (or as a fallback) with 
 
 ## Acceptance Criteria
 
-- [ ] Dense FTC EP default schedule matches GPy: sequential sites + rank-1 covariance update (or documented equivalent asymptotic cost)
-- [ ] `testEp` / classification fixtures still agree with GPy (or in-repo) log marginal, latent mean/var, and `dL/dK` to project tolerances
-- [ ] Parallel / full-recompute path retained or explicitly gated; behaviour documented on `CEpInference` / `GPClassification`
-- [ ] Fit-time recheck on the moons-style N≈300 EP task: GPyc within ~2× of GPy under `OPENBLAS_NUM_THREADS=1` (same start, comparable optimiser budget), or a CIP revises the bar with evidence
-- [ ] Sparse EP (`runDTC` / EPDTC): either sequential rank-1 in the same CIP with fixture parity, **or** a written profile showing fit time already within ~2× of GPy (same protocol) so DTC can stay as-is
-- [ ] CIP drafted and Accepted before implementation starts (natural breakpoint)
+- [x] Dense FTC EP default schedule matches GPy: sequential sites + rank-1 covariance update (or documented equivalent asymptotic cost)
+- [x] `testEp` / classification fixtures still agree with GPy (or in-repo) log marginal, latent mean/var, and `dL/dK` to project tolerances
+- [x] Parallel / full-recompute path retained or explicitly gated; behaviour documented on `CEpInference` / `GPClassification`
+- [x] Fit-time recheck on the moons-style N≈300 EP task: GPyc within ~2× of GPy under `OPENBLAS_NUM_THREADS=1` (same start, comparable optimiser budget), or a CIP revises the bar with evidence
+- [x] Sparse EP (`runDTC` / EPDTC): either sequential rank-1 in the same CIP with fixture parity, **or** a written profile showing fit time already within ~2× of GPy (same protocol) so DTC can stay as-is
+- [x] CIP drafted and Accepted before implementation starts (natural breakpoint)
 
 ## Implementation Notes
 
@@ -55,12 +55,13 @@ Keep the current parallel full-recompute path available (or as a fallback) with 
 - Related: CIP-005B (bulk / no element access on hot paths)
 - REQ: competitive classification experience under [REQ-0007](../../requirements/req0007_competitive-default-build.md) spirit (fit-time, not only one-eval); parity under [REQ-0019](../../requirements/req0019_nonconjugate-inference-ep-laplace.md)
 - Docs: [docs/python-facade.md](../../docs/python-facade.md) EP classification surface
+- PR: [#246](https://github.com/SheffieldML/GPc/pull/246)
 
 ## Progress Updates
 
 ### 2026-12-13
 
-Task created from GPyc 0.1.0 vs GPy 1.16.0 fit-time report (EP classification 20–25× slower; same accuracy). Proposed until a CIP is Accepted.
+Task created from GPyc 0.1.0 vs GPy fit-time report (EP classification 20–25× slower; same accuracy). Proposed until a CIP is Accepted.
 
 ### 2026-12-13 (scope)
 
@@ -69,3 +70,7 @@ Widened: dense first for the measured gap; sparse EP in the same CIP unless prof
 ### 2026-12-13 (delivery)
 
 In progress on `ep-rank1-site-updates` (branched from `origin/main`). Dense FTC uses GPy's sequential rank-1 site update, with the Cholesky refresh still once per sweep and `Wi` only on the last posterior. `CGp::optimise` holds sites fixed after one full EP (GPy alternated mode) and refreshes the Gaussian term per step. DTC gets the same alternated refresh and site warm-start; a per-site refactor of the inducing Cholesky is not the default, because that is one `O(M^3 + M^2 N)` factorisation per datum per sweep.
+
+### 2026-12-14
+
+Merged as [#246](https://github.com/SheffieldML/GPc/pull/246). Status → Completed. Backlog checkboxes closed to match `main` (`CEpInference::rank1Update`, sequential default, alternated `optimise`, DTC warm-start without per-site inducing refactor).

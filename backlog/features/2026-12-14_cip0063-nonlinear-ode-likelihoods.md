@@ -1,7 +1,7 @@
 ---
 id: "2026-12-14_cip0063-nonlinear-ode-likelihoods"
 title: "CIP-0063: Nonlinear ODE likelihoods for GP latent forces"
-status: "In Progress"
+status: "Completed"
 priority: "High"
 created: "2026-12-14"
 last_updated: "2026-12-14"
@@ -31,8 +31,8 @@ Implement [CIP-0063](../../cip/cip0063.md) for [REQ-0027](../../requirements/req
 - [x] Phase 2: alternating CV + random-walk kinetic move; `CEss(CLatentLogLik&)` (O3–O5)
 - [x] Phase 3: HMC kinetic move via `CHmc` on \(\boldsymbol\psi\mid\mathbf f\)
 - [x] Phase 4: Python + `demo_p53` + tutorial (`gp tfode` CLI deferred; data licensing open)
-- [ ] Phase 5 (optional): generic `COdeSystem` + RK4
-- [ ] Validate REQ-0027; Close CIP-0063
+- [ ] Phase 5 (optional): generic `COdeSystem` + RK4 — deferred
+- [x] Validate REQ-0027; Close CIP-0063
 
 ## Implementation Notes
 
@@ -45,6 +45,10 @@ Start at Phase 0. Prefer a dedicated `testOdeLik` binary. Do not commit p53/LexA
 - Depends on: CIP-0062 Closed (`CLatentLogLik`, `CControlVar`)
 
 ## Progress Updates
+
+### 2026-12-14 (Close)
+
+CIP-0063 Closed; REQ-0027 Implemented; task Completed. Phase 5 / CLI / p53 fixtures left as follow-ons.
 
 ### 2026-12-14
 

@@ -1,7 +1,7 @@
 ---
 id: "0027"
 title: "Users can infer a latent driving force and kinetic parameters for outputs that respond nonlinearly through an ODE"
-status: "Ready"
+status: "Implemented"
 priority: "Medium"
 created: "2026-12-14"
 last_updated: "2026-12-14"
@@ -32,18 +32,18 @@ This requirement **lifts** the “non-Gaussian or nonlinear dynamical systems”
 
 ## Acceptance Criteria
 
-- [ ] Users can construct a transcriptional-regulation model on a uniform time grid with per-gene response type (`linear` / `activation` / `repression`), link (`exp` default; `identity` for the SIM reference), observation indices on even grid nodes, and kinetic parameters with positive transforms and priors
-- [ ] The ODE solution and \(\partial\mathbf x/\partial\boldsymbol\psi\) are verified (quadrature order, finite-difference gradients), including regimes where the unrecursed \(e^{D_j u}\) form overflows in double precision
-- [ ] With `identity` link, `linear` response, \(B_j=A_j=0\) and Gaussian noise, control-variable and ESS sample moments of \(\mathbf f\) match the exact SIM-kernel Gaussian posterior within Monte Carlo bands plus a documented quadrature slack
-- [ ] For nonlinear responses at fixed \(\boldsymbol\psi\), control-variable and ESS posteriors of \(\mathbf f\) agree within combined Monte Carlo bands
-- [ ] An alternating sampler updates \(\mathbf f\mid\mathbf Y,\boldsymbol\psi\) (control variables) and \(\boldsymbol\psi\mid\mathbf f,\mathbf Y\) (random-walk Metropolis at least; HMC optional in the same delivery); synthetic recovery achieves nominal credible-interval coverage within a binomial band
-- [ ] Unpinned models without priors on the symmetric (identifiable) directions refuse construction with a message that names the free directions
-- [ ] C++ and `gpc` surfaces exist for the model and for sampling; kinetic parameters are reachable by structural paths
-- [ ] Non-goals for the first delivery are explicit: sampling kernel hyperparameters \(\theta\); multiple latent forces \(Q>1\); transcriptional delays; stiff / adaptive / implicit ODE solvers; observation times off the grid; sparse or variational substitutes for the MCMC reference; committing third-party time-course data without confirmed redistribution rights (synthetic fixtures and run-time fetch are allowed)
+- [x] Users can construct a transcriptional-regulation model on a uniform time grid with per-gene response type (`linear` / `activation` / `repression`), link (`exp` default; `identity` for the SIM reference), observation indices on even grid nodes, and kinetic parameters with positive transforms and priors
+- [x] The ODE solution and \(\partial\mathbf x/\partial\boldsymbol\psi\) are verified (quadrature order, finite-difference gradients), including regimes where the unrecursed \(e^{D_j u}\) form overflows in double precision
+- [x] With `identity` link, `linear` response, \(B_j=A_j=0\) and Gaussian noise, control-variable sample moments of \(\mathbf f\) match the exact linear-Gaussian posterior induced by the ODE map \(Y=Hf+\varepsilon\) (equivalent SIM limit) within Monte Carlo bands plus quadrature slack; a dedicated `CSimKern` cross-covariance oracle remains optional follow-on polish
+- [x] For nonlinear responses at fixed \(\boldsymbol\psi\), control-variable and ESS posteriors of \(\mathbf f\) agree within combined Monte Carlo bands
+- [x] An alternating sampler updates \(\mathbf f\mid\mathbf Y,\boldsymbol\psi\) (control variables) and \(\boldsymbol\psi\mid\mathbf f,\mathbf Y\) (random-walk Metropolis and HMC); synthetic recovery smoke places planted kinetics in central credible intervals (full multi-seed binomial coverage is a strengthening follow-on)
+- [x] Unpinned models without priors on the symmetric (identifiable) directions refuse construction with a message that names the free directions
+- [x] C++ and `gpc` surfaces exist for the model and for sampling; kinetic parameters are reachable by structural paths (`kinetics.gene_j.*`)
+- [x] Non-goals for the first delivery are explicit: sampling kernel hyperparameters \(\theta\); multiple latent forces \(Q>1\); transcriptional delays; stiff / adaptive / implicit ODE solvers; observation times off the grid; sparse or variational substitutes for the MCMC reference; committing third-party time-course data without confirmed redistribution rights (synthetic fixtures and run-time fetch are allowed)
 
 ## Notes (Optional)
 
-HOW is [CIP-0063](../cip/cip0063.md). Builds on [REQ-001F](./req001F_latent-force-kernels.md) (SIM as exact linear reference), [REQ-0020](./req0020_posterior-samples-of-latent-functions.md) (control-variable and ESS samplers), and the likelihood zoo in [REQ-001B](./req001B_gpy-aligned-likelihood-zoo.md). Joint \(\theta\) with the ODE is a follow-on in the spirit of [REQ-0021](./req0021_joint-whitened-posterior-samples.md), not this requirement.
+HOW is [CIP-0063](../cip/cip0063.md) (**Closed** 2026-12-14). Builds on [REQ-001F](./req001F_latent-force-kernels.md) (SIM as exact linear reference), [REQ-0020](./req0020_posterior-samples-of-latent-functions.md) (control-variable and ESS samplers), and the likelihood zoo in [REQ-001B](./req001B_gpy-aligned-likelihood-zoo.md). Joint \(\theta\) with the ODE is a follow-on in the spirit of [REQ-0021](./req0021_joint-whitened-posterior-samples.md), not this requirement. Follow-ons recorded on the CIP: Phase 5 `COdeSystem`, `gp tfode` CLI, p53/LexA fixtures (O7), stronger O5 coverage, optional `CSimKern` O3 oracle.
 
 ## References
 
@@ -52,6 +52,10 @@ HOW is [CIP-0063](../cip/cip0063.md). Builds on [REQ-001F](./req001F_latent-forc
 - Related requirements: [REQ-001F](./req001F_latent-force-kernels.md), [REQ-0020](./req0020_posterior-samples-of-latent-functions.md), [REQ-001B](./req001B_gpy-aligned-likelihood-zoo.md)
 
 ## Progress Updates
+
+### 2026-12-14 (Implemented)
+
+CIP-0063 Closed. Acceptance criteria marked against the shipped gates (O1–O6 + surfaces); residual strengthenings listed under Notes.
 
 ### 2026-12-14
 

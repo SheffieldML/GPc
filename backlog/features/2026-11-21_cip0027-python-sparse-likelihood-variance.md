@@ -1,10 +1,10 @@
 ---
 id: "2026-11-21_cip0027-python-sparse-likelihood-variance"
 title: "CIP-0027 follow-on: teach sparse Python noise as likelihood.variance"
-status: "Ready"
+status: "Completed"
 priority: "Medium"
 created: "2026-11-21"
-last_updated: "2026-11-21"
+last_updated: "2026-12-14"
 category: "features"
 related_cips: ["0027", "001D"]
 owner: "Neil Lawrence"
@@ -35,10 +35,10 @@ No new sparse algebra — docs + façade teaching (+ tests). Internal \(\beta\) 
 
 ## Acceptance Criteria
 
-- [ ] Sparse Python docs and binding comments lead with `likelihood.variance` / `Gaussian_noise.variance`
-- [ ] Pytest: sparse get/set via `likelihood.variance`; equivalence with `beta` documented or asserted
-- [ ] Weight-space / sparse README lines no longer say observation noise “stays in β” as the user-facing story
-- [ ] No change to FTC behaviour (already CIP-0027-aligned)
+- [x] Sparse Python docs and binding comments lead with `likelihood.variance` / `Gaussian_noise.variance`
+- [x] Pytest: sparse get/set via `likelihood.variance`; equivalence with `beta` documented or asserted
+- [x] Weight-space / sparse README lines no longer say observation noise “stays in β” as the user-facing story
+- [x] No change to FTC behaviour (already CIP-0027-aligned)
 
 ## Implementation Notes
 
@@ -55,3 +55,7 @@ No new sparse algebra — docs + façade teaching (+ tests). Internal \(\beta\) 
 ### 2026-11-21
 
 Task created Ready after Python-compat gap review (0027 follow-through, not a new CIP).
+
+### 2026-12-14
+
+Docs / binding comments lead with `likelihood.variance`; README weight-space line updated; `test_sparse_likelihood_variance_leads_and_matches_beta` added. Status → Completed.

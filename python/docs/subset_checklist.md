@@ -47,7 +47,7 @@ These are **open gaps or teaching holes**, not missing class names.
 | Multi-class / block ESS | Done — `elliptical_slice` → `(S,N,C)` | [CIP-005A](../../cip/cip005A.md) Closed |
 | EP `eta`/`delta` and Laplace knobs | Done on `GPClassification` | CIP-005C Wave 2 |
 | Windows binary wheels | Done — hard-gated `windows-2022` + delvewheel | [CIP-0055](../../cip/cip0055.md) Closed |
-| Sparse `likelihood.variance` teaching | Docs follow-on | [`2026-11-21_cip0027-python-sparse-likelihood-variance`](../../backlog/features/2026-11-21_cip0027-python-sparse-likelihood-variance.md) |
+| Sparse `likelihood.variance` teaching | Done | Lead with `likelihood.variance` in sparse README / bindings; pytest round-trip vs `beta` ([`2026-11-21_cip0027-python-sparse-likelihood-variance`](../../backlog/features/2026-11-21_cip0027-python-sparse-likelihood-variance.md)) |
 | `ParameterTree` / post-paramz API | Done — `gpc.core.ParameterTree` snapshot façade | [CIP-005F](../../cip/cip005F.md) Closed |
 | Full GPy/`paramz` object graph, regex indexing | Non-goal (use paths / ParameterTree) | [REQ-0024](../../requirements/req0024_gpy-116-full-equivalence.md) |
 

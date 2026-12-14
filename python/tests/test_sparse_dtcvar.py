@@ -34,6 +34,30 @@ def test_construct_dtcvar_and_paths():
     np.testing.assert_allclose(m_fix.inducing_inputs(), Z)
 
 
+def test_sparse_likelihood_variance_leads_and_matches_beta():
+    """CIP-0027 follow-on: sparse users set likelihood.variance; beta is 1/sigma^2."""
+    X, Y, Z = _toy_sparse()
+    m = gpc.SparseGPRegression(X, Y, Z)
+    paths = m.param_paths()
+    assert "likelihood.variance" in paths
+    assert "beta" in paths  # advanced sparse alias; lead with likelihood.variance
+
+    m.set_by_path("likelihood.variance", 0.05)
+    assert m.get_by_path("likelihood.variance") == pytest.approx(0.05)
+    assert m.get_by_path("beta") == pytest.approx(1.0 / 0.05)
+    obj_lv = m.objective()
+
+    m.set_by_path("beta", 20.0)
+    assert m.get_by_path("likelihood.variance") == pytest.approx(0.05)
+    assert m.get_by_path("beta") == pytest.approx(20.0)
+    assert m.objective() == pytest.approx(obj_lv)
+
+    # Alias accepted even when not listed in param_paths().
+    m.set_by_path("Gaussian_noise.variance", 0.1)
+    assert m.get_by_path("likelihood.variance") == pytest.approx(0.1)
+    assert m.get_by_path("beta") == pytest.approx(10.0)
+
+
 def test_sparse_linalg_modes():
     X, Y, Z = _toy_sparse()
     m = gpc.SparseGPRegression(X, Y, Z, sparse_linalg="stable")

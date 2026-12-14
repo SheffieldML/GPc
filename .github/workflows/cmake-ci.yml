@@ -1,7 +1,7 @@
-# CIP-0021 Phase 1: parallel non-blocking CMake Compile smoke + CTest.
-# Soft gate (continue-on-error) until soak exit criteria in cip/cip0021.md.
+# CIP-0021 Phase 2: hard CMake Compile smoke; soft CTest subset (waiver 2026-12-07).
+# Makefile Reference remains the authoritative numeric hard gate.
 # CIP-002E: same governance paths-ignore as tier-1 Compile / Reference.
-name: CMake CI (soft)
+name: CMake CI
 
 on:
   push:
@@ -30,9 +30,8 @@ on:
 
 jobs:
   cmake-ubuntu-macos:
-    name: CMake ${{ matrix.os }} (soft)
+    name: CMake ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
@@ -96,5 +95,7 @@ jobs:
           ./build/bgplvm gnuplot -h
           ./build/ppa -h
 
-      - name: CTest (matio-enabled subset)
+      # Soft under Phase 2 waiver: subset ≠ make run-matio-tests; makefile Reference stays hard.
+      - name: CTest (matio-enabled subset, soft)
+        continue-on-error: true
         run: ctest --test-dir build --output-on-failure

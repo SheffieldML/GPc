@@ -51,3 +51,6 @@ Phase 0 of CIP-0048 found that GPy's `EQ_ODE1` covariance is wrong for many entr
 
 ### 2026-12-03
 Validated with CIP-0048 Closed (Phases 0–4 on main via #173). GPmat fixture comparison remains deferred.
+
+### 2026-12-14
+Nonlinear / non-Gaussian dynamical systems remain out of scope for this requirement. That exclusion is lifted for the transcriptional-regulation ODE likelihood path by [REQ-0027](./req0027_nonlinear-latent-force-ode-likelihoods.md) / [CIP-0063](../cip/cip0063.md); SIM remains the exact linear reference there.

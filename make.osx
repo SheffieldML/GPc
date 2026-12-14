@@ -68,6 +68,12 @@ OPENMPFLAG    = -fopenmp -DGPC_OPENMP=1
 OPENMPLDFLAGS = -fopenmp
 endif
 
+# CIP-0064: AddressSanitizer. Enable with: make SANITIZE=address testKern
+# Linux CI is the LSan source of truth; macOS ASan smoke is optional.
+ifneq ($(strip $(SANITIZE)),)
+SANITIZEFLAGS = -fsanitize=$(SANITIZE) -fno-omit-frame-pointer
+endif
+
 # Default to the project root so -I is never empty when MATLAB is disabled.
 ifeq ($(strip $(MATLABINCLUDE)),)
 INCLUDE = .
@@ -88,14 +94,14 @@ $(error no Homebrew gfortran-N under $(GCCPREFIX)/bin; brew install gcc)
 endif
 LD = $(CC)
 
-LDFLAGS = ${MATLABLIBS} ${MATIOLIBS} ${LAPACKLIBS} ${F2CLIB} -lc ${MATLABXLINKFLAG} $(COVERAGEFLAGS) $(OPENMPLDFLAGS)
+LDFLAGS = ${MATLABLIBS} ${MATIOLIBS} ${LAPACKLIBS} ${F2CLIB} -lc ${MATLABXLINKFLAG} $(COVERAGEFLAGS) $(OPENMPLDFLAGS) $(SANITIZEFLAGS)
 # CIP-0013 / CIP-002D: RELEASE=1 timed path; default -O2 -g + cheap checks; CHECKS=full exhaustive.
 ifeq ($(RELEASE),1)
-CCFLAGS = -std=c++17 -O2 -DNDEBUG -DGPC_CHECKS=0 -fPIC -I$(INCLUDE) $(MATIOINC) -D$(PLAT) $(MATLABFLAG) $(MATIOFLAG) $(COVERAGEFLAGS) $(OPENMPFLAG)
+CCFLAGS = -std=c++17 -O2 -DNDEBUG -DGPC_CHECKS=0 -fPIC -I$(INCLUDE) $(MATIOINC) -D$(PLAT) $(MATLABFLAG) $(MATIOFLAG) $(COVERAGEFLAGS) $(OPENMPFLAG) $(SANITIZEFLAGS)
 else ifeq ($(CHECKS),full)
-CCFLAGS = -std=c++17 -O2 -g -DDBG -DGPC_CHECKS=2 -fPIC -I$(INCLUDE) $(MATIOINC) -D$(PLAT) $(MATLABFLAG) $(MATIOFLAG) $(COVERAGEFLAGS) $(OPENMPFLAG)
+CCFLAGS = -std=c++17 -O2 -g -DDBG -DGPC_CHECKS=2 -fPIC -I$(INCLUDE) $(MATIOINC) -D$(PLAT) $(MATLABFLAG) $(MATIOFLAG) $(COVERAGEFLAGS) $(OPENMPFLAG) $(SANITIZEFLAGS)
 else
-CCFLAGS = -std=c++17 -O2 -g -DDBG -DGPC_CHECKS=1 -fPIC -I$(INCLUDE) $(MATIOINC) -D$(PLAT) $(MATLABFLAG) $(MATIOFLAG) $(COVERAGEFLAGS) $(OPENMPFLAG)
+CCFLAGS = -std=c++17 -O2 -g -DDBG -DGPC_CHECKS=1 -fPIC -I$(INCLUDE) $(MATIOINC) -D$(PLAT) $(MATLABFLAG) $(MATIOFLAG) $(COVERAGEFLAGS) $(OPENMPFLAG) $(SANITIZEFLAGS)
 endif
 FCFLAGS = -funroll-all-loops -O3 -fPIC
 

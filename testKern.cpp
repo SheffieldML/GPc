@@ -12,6 +12,23 @@ int main()
   int fail=0;
   try
   {
+    // CIP-0064: cover CKern::addKern(unique_ptr) refuse path on a leaf kernel
+    // (CComponentKern overrides; base stub was uncovered on the PR patch).
+    {
+      CMatrix Xleaf(2, 1);
+      Xleaf.setVal(0.0, 0, 0);
+      Xleaf.setVal(1.0, 1, 0);
+      CRbfKern leaf(Xleaf);
+      const unsigned int n = leaf.addKern(std::unique_ptr<CKern>(new CRbfKern(Xleaf)));
+      if(n != 0)
+      {
+        cout << "FAILURE: leaf addKern(unique_ptr) should refuse (got " << n << ")" << endl;
+        fail++;
+      }
+      else
+        cout << "leaf addKern(unique_ptr) refuse path passed." << endl;
+    }
+
     fail += testType("white");
     fail += testType("bias");
 
@@ -206,39 +223,41 @@ int testType(const string kernelType)
     kern = new CCmpndKern(X);
     kern2 = new CCmpndKern(X);
     // Duplicate component layout on kern2 for matio (no MATLAB object I/O).
-    kern->addKern(new CRbfardKern(X));
-    kern2->addKern(new CRbfardKern(X));
-    kern->addKern(new CMlpardKern(X));
-    kern2->addKern(new CMlpardKern(X));
-    kern->addKern(new CLinardKern(X));
-    kern2->addKern(new CLinardKern(X));
-    kern->addKern(new CPolyardKern(X));
-    kern2->addKern(new CPolyardKern(X));
-    kern->addKern(new CMlpKern(X));
-    kern2->addKern(new CMlpKern(X));
-    kern->addKern(new CRatQuadKern(X));
-    kern2->addKern(new CRatQuadKern(X));
-    kern->addKern(new CRbfKern(X));
-    kern2->addKern(new CRbfKern(X));
-    kern->addKern(new CLinKern(X));
-    kern2->addKern(new CLinKern(X));
-    kern->addKern(new CPolyKern(X));
-    kern2->addKern(new CPolyKern(X));
-    kern->addKern(new CBiasKern(X));
-    kern2->addKern(new CBiasKern(X));
-    kern->addKern(new CWhiteKern(X));
-    kern2->addKern(new CWhiteKern(X));
+    // CIP-0064: take-ownership overload — addKern(const CKern*) clones and would
+    // orphan a `new` temporary (pre-existing leak class from CIP-000A).
+    kern->addKern(std::unique_ptr<CKern>(new CRbfardKern(X)));
+    kern2->addKern(std::unique_ptr<CKern>(new CRbfardKern(X)));
+    kern->addKern(std::unique_ptr<CKern>(new CMlpardKern(X)));
+    kern2->addKern(std::unique_ptr<CKern>(new CMlpardKern(X)));
+    kern->addKern(std::unique_ptr<CKern>(new CLinardKern(X)));
+    kern2->addKern(std::unique_ptr<CKern>(new CLinardKern(X)));
+    kern->addKern(std::unique_ptr<CKern>(new CPolyardKern(X)));
+    kern2->addKern(std::unique_ptr<CKern>(new CPolyardKern(X)));
+    kern->addKern(std::unique_ptr<CKern>(new CMlpKern(X)));
+    kern2->addKern(std::unique_ptr<CKern>(new CMlpKern(X)));
+    kern->addKern(std::unique_ptr<CKern>(new CRatQuadKern(X)));
+    kern2->addKern(std::unique_ptr<CKern>(new CRatQuadKern(X)));
+    kern->addKern(std::unique_ptr<CKern>(new CRbfKern(X)));
+    kern2->addKern(std::unique_ptr<CKern>(new CRbfKern(X)));
+    kern->addKern(std::unique_ptr<CKern>(new CLinKern(X)));
+    kern2->addKern(std::unique_ptr<CKern>(new CLinKern(X)));
+    kern->addKern(std::unique_ptr<CKern>(new CPolyKern(X)));
+    kern2->addKern(std::unique_ptr<CKern>(new CPolyKern(X)));
+    kern->addKern(std::unique_ptr<CKern>(new CBiasKern(X)));
+    kern2->addKern(std::unique_ptr<CKern>(new CBiasKern(X)));
+    kern->addKern(std::unique_ptr<CKern>(new CWhiteKern(X)));
+    kern2->addKern(std::unique_ptr<CKern>(new CWhiteKern(X)));
   }
   else if(kernelType=="tensor")
   {
     kern = new CTensorKern(X);
     kern2 = new CTensorKern(X);
-    kern->addKern(new CRbfKern(X));
-    kern2->addKern(new CRbfKern(X));
-    kern->addKern(new CLinKern(X));
-    kern2->addKern(new CLinKern(X));
-    kern->addKern(new CPolyKern(X));
-    kern2->addKern(new CPolyKern(X));
+    kern->addKern(std::unique_ptr<CKern>(new CRbfKern(X)));
+    kern2->addKern(std::unique_ptr<CKern>(new CRbfKern(X)));
+    kern->addKern(std::unique_ptr<CKern>(new CLinKern(X)));
+    kern2->addKern(std::unique_ptr<CKern>(new CLinKern(X)));
+    kern->addKern(std::unique_ptr<CKern>(new CPolyKern(X)));
+    kern2->addKern(std::unique_ptr<CKern>(new CPolyKern(X)));
   }
   else
   {

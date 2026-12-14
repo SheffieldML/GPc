@@ -1,0 +1,13 @@
+# CIP-0064 LeakSanitizer suppressions.
+# Only intentional process-lifetime or third-party noise — not GPc definite leaks.
+#
+# Usage:
+#   LSAN_OPTIONS=suppressions=tools/lsan.supp:exitcode=1 ./testMatrix
+
+# Python extension: py::exception singleton (python/src/module.cpp; CIP-003B).
+# Not linked into Tier A C++ binaries; kept for future ASan-built gpc.
+leak:pybind11::exception
+leak:*registerExceptions*
+
+# OpenBLAS / gfortran init that remains reachable at exit (tighten later if needed).
+# leak:openblas_*

@@ -500,8 +500,7 @@ void CParamTransforms::writeParamsToStream(ostream& out) const
 }
 void CParamTransforms::readParamsFromStream(istream& in)
 {
-  transforms.clear();
-  transIndex.clear();
+  clearTransforms();
   int numTrans = readIntFromStream(in, "numTransforms");
   for(int i=0; i<numTrans; i++)
   {
@@ -519,7 +518,7 @@ void CParamTransforms::display(ostream& out) const
     out << "Transform index: " << getTransformIndex(i) << endl;
   }
 }
-bool CParamTransforms::equals(CParamTransforms transforms) const
+bool CParamTransforms::equals(const CParamTransforms& transforms) const
 {
   if(getNumTransforms()!=transforms.getNumTransforms())
     return false;
@@ -556,6 +555,7 @@ mxArray* CParamTransforms::toMxArray() const
 }
 void CParamTransforms::fromMxArray(const mxArray* transformArray)
 {
+  clearTransforms();
   int numTransforms = mxGetNumberOfElements(transformArray);
   string transformType;
   vector<int> transformIndex;

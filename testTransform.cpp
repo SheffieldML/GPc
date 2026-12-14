@@ -44,6 +44,9 @@ int main()
     preadTrans->display(cout);
     fail++;
   }
+  delete preadTrans;
+  delete ptransforms;
+  ptransforms = 0;
   cout << "Number of failures: " << fail << endl;
   return fail > 0 ? 1 : 0;
 }
@@ -155,7 +158,8 @@ int testTransform(string transType)
       cout << "array atox/xtoa/gradfact matches scalars" << endl;
   }
 
+  // CIP-0064: CParamTransforms owns each pointer; clone for a second index.
   ptransforms->addTransform(trans, 1);
-  ptransforms->addTransform(trans, 2);
+  ptransforms->addTransform(trans->clone(), 2);
   return fail;
 }

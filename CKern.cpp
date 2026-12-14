@@ -20619,7 +20619,11 @@ CConvKern::CConvKern(const CConvKern& k)
     rebuildParams();
 }
 
-CConvKern::~CConvKern() {}
+CConvKern::~CConvKern()
+{
+  // Transforms are shared with the owned patch kernel; do not delete them.
+  unlinkTransforms();
+}
 
 void CConvKern::configure(unsigned int H, unsigned int Wd, unsigned int C,
                           unsigned int ph, unsigned int pw, unsigned int st, WeightMode m)

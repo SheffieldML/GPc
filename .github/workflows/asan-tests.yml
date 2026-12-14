@@ -1,0 +1,93 @@
+# CIP-0064 Phase 1: soft-gated AddressSanitizer (+ LeakSanitizer) on Tier A binaries.
+# Failures are visible but do not block merge until Phase 2 hardens the gate.
+name: ASan tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'CMatrix.*'
+      - 'CKern.*'
+      - 'CNoise.*'
+      - 'CTransform.*'
+      - 'ndlutil.*'
+      - 'ndlfortran.*'
+      - 'ndlassert.*'
+      - 'ndlstrutil.*'
+      - 'CClctrl.*'
+      - 'testMatrix.cpp'
+      - 'testKern.cpp'
+      - 'testNoise.cpp'
+      - 'testNdlutil.cpp'
+      - 'testTransform.cpp'
+      - 'makefile'
+      - 'make.linux'
+      - 'make.osx'
+      - 'tools/lsan.supp'
+      - 'cip/cip0064/**'
+      - '.github/workflows/asan-tests.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'CMatrix.*'
+      - 'CKern.*'
+      - 'CNoise.*'
+      - 'CTransform.*'
+      - 'ndlutil.*'
+      - 'ndlfortran.*'
+      - 'ndlassert.*'
+      - 'ndlstrutil.*'
+      - 'CClctrl.*'
+      - 'testMatrix.cpp'
+      - 'testKern.cpp'
+      - 'testNoise.cpp'
+      - 'testNdlutil.cpp'
+      - 'testTransform.cpp'
+      - 'makefile'
+      - 'make.linux'
+      - 'make.osx'
+      - 'tools/lsan.supp'
+      - 'cip/cip0064/**'
+      - '.github/workflows/asan-tests.yml'
+  workflow_dispatch:
+
+jobs:
+  asan-tier-a:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1:abort_on_error=0
+      LSAN_OPTIONS: suppressions=tools/lsan.supp:exitcode=1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install toolchain
+        run: |
+          chmod +x scripts/ci_apt_install.sh
+          ./scripts/ci_apt_install.sh \
+            g++ \
+            gfortran \
+            libopenblas-dev \
+            libmatio-dev \
+            make
+
+      - name: Configure platform make fragment
+        run: rm -f make.inc
+
+      - name: Build Tier A under ASan
+        run: |
+          make clean || true
+          make USE_MATIO=1 SANITIZE=address \
+            testMatrix testKern testNoise testNdlutil testTransform
+
+      - name: Run Tier A under ASan/LSan
+        run: |
+          set -e
+          ./testMatrix
+          ./testKern
+          ./testNoise
+          ./testNdlutil
+          ./testTransform

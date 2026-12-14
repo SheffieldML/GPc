@@ -29,13 +29,13 @@ CCFLAGS += -MMD -MP
 # Compile any C++ source to the object beside it. Objects whose source lives in a
 # different directory (examples/demo_*.o -> ./demo_*.o) keep explicit rules below.
 # Objects also depend on .buildflags, which is rewritten only when the compiler or
-# flags change (USE_MATIO, RELEASE, CHECKS, COVERAGE, GPC_OPENMP, YAML, make.inc ...),
+# flags change (USE_MATIO, RELEASE, CHECKS, COVERAGE, GPC_OPENMP, SANITIZE, YAML, make.inc ...),
 # so switching configuration rebuilds exactly the objects it affects.
 BUILDFLAGS = .buildflags
 .PHONY: FORCE
 FORCE:
 $(BUILDFLAGS): FORCE
-	@echo '$(CC) $(CCFLAGS) | $(FC) $(FCFLAGS)' | cmp -s - $@ || echo '$(CC) $(CCFLAGS) | $(FC) $(FCFLAGS)' > $@
+	@echo '$(CC) $(CCFLAGS) | $(FC) $(FCFLAGS) | $(LD) $(LDFLAGS)' | cmp -s - $@ || echo '$(CC) $(CCFLAGS) | $(FC) $(FCFLAGS) | $(LD) $(LDFLAGS)' > $@
 
 %.o: %.cpp $(BUILDFLAGS)
 	$(CC) -c $< -o $@ $(CCFLAGS)

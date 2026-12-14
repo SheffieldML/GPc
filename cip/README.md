@@ -104,7 +104,7 @@ Code Improvement Proposals (CIPs) document design decisions, track implementatio
 - [CIP-0061](./cip0061.md): Emukit-style BO surrogate smokes for `gpc` (**Closed** — #247). Implements [REQ-0026](../requirements/req0026_emukit-downstream-harness.md); optional `gpc.emukit.GPcModelWrapper`.
 - [CIP-0062](./cip0062.md): Control-variable MCMC for dense GP latents at fixed hyperparameters (**Closed** — 2026-12-14; \(D=1\); `gp cvar` CLI follow-up; Phase 5 deferred; `compressed: true`). Second sampler for [REQ-0020](../requirements/req0020_posterior-samples-of-latent-functions.md); feeds [REQ-0022](../requirements/req0022_ess-vs-approx-verification.md). Core for [CIP-0063](./cip0063.md).
 - [CIP-0063](./cip0063.md): Nonlinear ODE likelihoods for GP latent forces, sampled with control variables (**Proposed**). Builds on [CIP-0062](./cip0062.md); needs a new requirement before Accept (lifts [REQ-001F](../requirements/req001F_latent-force-kernels.md) nonlinear non-goal).
-- [CIP-0064](./cip0064.md): Heap leak and memory-error gates — ASan/LSan CI + optional Valgrind memcheck (**Proposed**). Extends [REQ-0002](../requirements/req0002_runnable-verification.md); follows [CIP-0008](./cip0008.md) / [CIP-000A](./cip000A.md) ownership work.
+- [CIP-0064](./cip0064.md): Heap leak and memory-error gates — ASan/LSan CI + optional Valgrind memcheck (**Accepted** / In Progress — worktree `GPc-cip0064` / `cip0064-asan-memcheck`). Extends [REQ-0002](../requirements/req0002_runnable-verification.md); follows [CIP-0008](./cip0008.md) / [CIP-000A](./cip000A.md) ownership work.
 
 ## Creating a Good CIP
 

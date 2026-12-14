@@ -1,0 +1,22 @@
+# CIP-0064 Valgrind memcheck suppressions (Phase 2).
+# Prefer fixing GPc definite leaks; suppress third-party / intentional only.
+#
+# Usage:
+#   valgrind --leak-check=full --suppressions=tools/valgrind.supp \
+#     --errors-for-leak-kinds=definite --error-exitcode=1 ./testMatrix
+
+{
+   openblas_init_reachable
+   Memcheck:Leak
+   match-leak-kinds: reachable
+   ...
+   obj:*/libopenblas*
+}
+
+{
+   libgfortran_reachable
+   Memcheck:Leak
+   match-leak-kinds: reachable
+   ...
+   obj:*/libgfortran*
+}

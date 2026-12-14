@@ -27,7 +27,7 @@ Implement [CIP-0063](../../cip/cip0063.md) for [REQ-0027](../../requirements/req
 ## Acceptance Criteria
 
 - [x] Phase 0: `ndlode::firstOrderResponse` Simpson recursion + \(\partial\mathbf x/\partial\boldsymbol\psi\) (O1–O2)
-- [ ] Phase 1: `CTranscriptionModel` (responses, link, transforms, priors, identifiability; O3, O6)
+- [x] Phase 1: `CTranscriptionModel` (responses, link, transforms, priors, identifiability; O6 + O3 precursor)
 - [ ] Phase 2: alternating CV + random-walk kinetic move; `CEss(CLatentLogLik&)` (O4–O5)
 - [ ] Phase 3: HMC kinetic move via `CHmc` on \(\boldsymbol\psi\mid\mathbf f\)
 - [ ] Phase 4: Python / optional CLI / `demo_p53` / tutorial (data licensing permitting)
@@ -53,3 +53,7 @@ Task created Ready after CIP-0063 Accept and REQ-0027 draft.
 ### 2026-12-14 (Phase 0)
 
 `COde.h` / `COde.cpp` (`ndlode::firstOrderResponse`); `testOdeLik` on makefile + CMake. Status → In Progress.
+
+### 2026-12-14 (Phase 1)
+
+`CTranscriptionModel` + O6 / ψ FD / O3 precursor in `testOdeLik`. Full O3 MC with Phase 2.

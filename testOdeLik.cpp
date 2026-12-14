@@ -1,11 +1,14 @@
-/* CIP-0063 Phase 0: ndlode::firstOrderResponse — gates O1 (quadrature) and O2 (∂x/∂ψ). */
+/* CIP-0063 Phase 0–1: ndlode solver (O1–O2) and CTranscriptionModel (O6 + ψ FD / O3 precursor). */
 #include <cmath>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "COde.h"
+#include "CTranscriptionModel.h"
 #include "CMatrix.h"
+#include "CDist.h"
 #include "ndlutil.h"
 #include "ndlexceptions.h"
 
@@ -255,6 +258,189 @@ void testGuards()
   expect(threw, "guard: D <= 0 refused");
 }
 
+CMatrix makeUniformGrid(unsigned int P, double T)
+{
+  CMatrix grid(P, 1);
+  const double h = T / (double)(P - 1);
+  for(unsigned int i = 0; i < P; i++)
+    grid.setVal((double)i * h, i);
+  return grid;
+}
+
+void testO6Identifiability()
+{
+  cout << "=== O6 identifiability ===" << endl;
+  const unsigned int P = 21;
+  const double T = 2.0;
+  CMatrix grid = makeUniformGrid(P, T);
+  vector<unsigned int> obs = allEven(P);
+  CMatrix Y((unsigned int)obs.size(), 2);
+  Y.zeros();
+  vector<TranscriptionResponse> resp(2, TranscriptionResponse::Linear);
+
+  bool threw = false;
+  try
+  {
+    CTranscriptionModel m(grid, obs, Y, 0, resp, TranscriptionLink::Exp, -1);
+    m.assertIdentifiability();
+  }
+  catch(const ndlexceptions::Error& e)
+  {
+    threw = true;
+    expect(e.getMessage().find("S_gene_") != string::npos,
+           "O6: message names free S directions");
+  }
+  expect(threw, "O6: unpinned model without S priors refused");
+
+  {
+    CTranscriptionModel m(grid, obs, Y, 0, resp, TranscriptionLink::Identity, 0);
+    bool ok = true;
+    try { m.assertIdentifiability(); }
+    catch(...) { ok = false; }
+    expect(ok && m.isSFixed(0), "O6: pinReferenceGene=0 accepted");
+  }
+
+  {
+    CTranscriptionModel m(grid, obs, Y, 0, resp, TranscriptionLink::Identity, -1);
+    unique_ptr<CGammaDist> p0(new CGammaDist());
+    unique_ptr<CGammaDist> p1(new CGammaDist());
+    m.addKineticPrior(0, "sensitivity", p0.get());
+    m.addKineticPrior(1, "sensitivity", p1.get());
+    bool ok = true;
+    try { m.assertIdentifiability(); }
+    catch(...) { ok = false; }
+    expect(ok, "O6: priors on every free S accepted");
+  }
+
+  {
+    vector<TranscriptionResponse> act(1, TranscriptionResponse::Activation);
+    CMatrix Y1((unsigned int)obs.size(), 1);
+    Y1.zeros();
+    CTranscriptionModel m(grid, obs, Y1, 0, act, TranscriptionLink::Exp, 0);
+    threw = false;
+    try { m.assertIdentifiability(); }
+    catch(const ndlexceptions::Error& e)
+    {
+      threw = true;
+      expect(e.getMessage().find("gamma") != string::npos,
+             "O6: message names free gamma");
+    }
+    expect(threw, "O6: pinned S but free gamma under exp link refused");
+    m.fixGamma(0, true);
+    bool ok = true;
+    try { m.assertIdentifiability(); }
+    catch(...) { ok = false; }
+    expect(ok, "O6: fixing gamma clears saturating free direction");
+  }
+}
+
+void testPhase1LogLikAndGrad()
+{
+  cout << "=== Phase 1 logLik / ψ checkGradients / O3 precursor ===" << endl;
+  const unsigned int P = 41;
+  const double T = 2.0;
+  const double h = T / (double)(P - 1);
+  CMatrix grid = makeUniformGrid(P, T);
+  vector<unsigned int> obs = allEven(P);
+  const unsigned int nObs = (unsigned int)obs.size();
+
+  CMatrix f(P, 1);
+  for(unsigned int i = 0; i < P; i++)
+    f.setVal(0.2 * sin(2.0 * M_PI * grid.getVal(i) / T), i);
+
+  // O3 precursor: identity + linear → model x matches firstOrderResponse(g=f).
+  {
+    CMatrix Ytmp(nObs, 1);
+    Ytmp.zeros();
+    vector<TranscriptionResponse> resp(1, TranscriptionResponse::Linear);
+    CTranscriptionModel m(grid, obs, Ytmp, 0, resp, TranscriptionLink::Identity, 0);
+    m.setB(0, 0.05);
+    m.setS(0, 1.3);
+    m.setD(0, 0.8);
+    m.setA(0, -0.05);
+    CMatrix gCol(P, 1);
+    for(unsigned int i = 0; i < P; i++)
+      gCol.setVal(f.getVal(i), i);
+    CMatrix xDirect;
+    ndlode::firstOrderResponse(gCol, h, 0.05, 1.3, 0.8, -0.05, obs, xDirect, 0);
+    CMatrix xModel;
+    m.solveObs(f, xModel, 0);
+    double maxDiff = 0.0;
+    for(unsigned int n = 0; n < nObs; n++)
+      maxDiff = max(maxDiff, fabs(xModel.getVal(n) - xDirect.getVal(n)));
+    expect(maxDiff < 1e-12, "O3 precursor: identity/linear matches firstOrderResponse");
+  }
+
+  // Plant Y = x(f) and check Gaussian logLik at zero residual.
+  CMatrix Y(nObs, 1);
+  {
+    vector<TranscriptionResponse> resp(1, TranscriptionResponse::Linear);
+    CTranscriptionModel mPlant(grid, obs, Y, 0, resp, TranscriptionLink::Identity, 0);
+    mPlant.setB(0, 0.05);
+    mPlant.setS(0, 1.3);
+    mPlant.setD(0, 0.8);
+    mPlant.setA(0, -0.05);
+    mPlant.setSigma(0, 0.2);
+    CMatrix xTrue;
+    mPlant.solveObs(f, xTrue, 0);
+    for(unsigned int n = 0; n < nObs; n++)
+      Y.setVal(xTrue.getVal(n), n, 0);
+  }
+
+  vector<TranscriptionResponse> resp(1, TranscriptionResponse::Linear);
+  CTranscriptionModel m2(grid, obs, Y, 0, resp, TranscriptionLink::Identity, 0);
+  m2.setB(0, 0.05);
+  m2.setS(0, 1.3);
+  m2.setD(0, 0.8);
+  m2.setA(0, -0.05);
+  m2.setSigma(0, 0.2);
+
+  const double ll = m2.logLik(f);
+  const double sig = 0.2;
+  const double llExpect = -0.5 * (double)nObs * (ndlutil::LOGTWOPI + log(sig * sig));
+  expect(fabs(ll - llExpect) < 1e-10, "Phase 1: logLik at planted x matches Gaussian");
+
+  // Perturb Y so ∂logL/∂x ≠ 0 (otherwise ψ grads vanish at the planted point).
+  for(unsigned int n = 0; n < nObs; n++)
+    Y.setVal(Y.getVal(n) + 0.15 * sin((double)n), n, 0);
+  CTranscriptionModel m3(grid, obs, Y, 0, resp, TranscriptionLink::Identity, 0);
+  m3.setB(0, 0.05);
+  m3.setS(0, 1.3);
+  m3.setD(0, 0.8);
+  m3.setA(0, -0.05);
+  m3.setSigma(0, 0.2);
+  m3.setLatent(f);
+  m3.fixSigma(0, true);
+  CMatrix gAn;
+  m3.computeObjectiveGradParams(gAn);
+  CMatrix params(1, m3.getOptNumParams());
+  m3.getOptParams(params);
+  expect(params.getCols() >= 3, "Phase 1: free ψ includes B/D/A with S pinned");
+  const double eps = ndlutil::GRADCHANGE;
+  double maxRel = 0.0;
+  double maxAbs = 0.0;
+  for(unsigned int j = 0; j < params.getCols(); j++)
+  {
+    CMatrix pp(params), pm(params);
+    pp.setVal(params.getVal(j) + eps, j);
+    pm.setVal(params.getVal(j) - eps, j);
+    m3.setOptParams(pp);
+    const double fp = m3.computeObjectiveVal();
+    m3.setOptParams(pm);
+    const double fm = m3.computeObjectiveVal();
+    m3.setOptParams(params);
+    const double fd = 0.5 * (fp - fm) / eps;
+    const double an = gAn.getVal(j);
+    maxAbs = max(maxAbs, fabs(an));
+    const double scale = max(1.0, max(fabs(fd), fabs(an)));
+    maxRel = max(maxRel, fabs(fd - an) / scale);
+  }
+  cout << "  info: Phase 1 ψ FD max relative diff = " << maxRel
+       << " (max |analytic| = " << maxAbs << ")" << endl;
+  expect(maxAbs > 1e-6, "Phase 1: ψ gradient nonzero away from planted x");
+  expect(maxRel < 5e-5, "Phase 1: analytic ψ gradient matches central FD");
+}
+
 } // namespace
 
 int main()
@@ -264,6 +450,8 @@ int main()
     testO1Quadrature();
     testO2Gradients();
     testGuards();
+    testO6Identifiability();
+    testPhase1LogLikAndGrad();
   }
   catch(const exception& e)
   {

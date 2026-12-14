@@ -1,7 +1,7 @@
 ---
 id: "2026-12-14_cip0064-phase2-hard-gate-memcheck"
 title: "CIP-0064 Phase 2: hard ASan gate + optional memcheck"
-status: "Ready"
+status: "Completed"
 priority: "Medium"
 created: "2026-12-14"
 last_updated: "2026-12-14"
@@ -26,10 +26,10 @@ Promote the ASan job to a hard merge gate once the gate set is green. Add a Valg
 
 ## Acceptance Criteria
 
-- [ ] ASan gate hard-fails on definite leaks / ASan errors for the documented suite
-- [ ] Memcheck job exists (nightly or manual) with suppressions
-- [ ] Docs describe local and CI recipes
-- [ ] CIP-0064 → Closed (`compressed` per docs update)
+- [x] ASan gate hard-fails on definite leaks / ASan errors for the documented suite
+- [x] Memcheck job exists (nightly or manual) with suppressions
+- [x] Docs describe local and CI recipes
+- [ ] CIP-0064 → Closed (`compressed` per docs update) — after Phase 2 PR merges green
 
 ## Implementation Notes
 
@@ -45,3 +45,7 @@ Promote the ASan job to a hard merge gate once the gate set is green. Add a Valg
 ### 2026-12-14
 
 Task created Ready; blocked on Phase 1.
+
+### 2026-12-14 (Completed)
+
+Tier A/B soft jobs green on #256. Phase 2: drop `continue-on-error` on ASan jobs; add `memcheck-tests.yml` (weekly soft); update docs / gate list / CIP Implemented. Close CIP after the Phase 2 PR merges.

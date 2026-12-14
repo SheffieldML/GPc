@@ -1,8 +1,8 @@
-# CIP-0064 ASan / LSan gate binaries
+# CIP-0064 ASan / LSan / memcheck gate binaries
 
-Curated sets for the soft ASan (+ LSan on Linux) jobs. Prefer fast, high-coverage unit binaries before the full matio suite.
+Curated sets for the hard ASan (+ LSan on Linux) merge jobs and the soft Valgrind memcheck subset. Prefer fast, high-coverage unit binaries before the full matio suite.
 
-## Tier A — soft job `asan-tier-a`
+## Tier A — hard job `asan-tier-a`
 
 | Binary | Why |
 |--------|-----|
@@ -21,7 +21,7 @@ LSAN_OPTIONS=suppressions=tools/lsan.supp:exitcode=1 \
 # macOS Homebrew GCC: use detect_leaks=0 (LSan at exit can hang).
 ```
 
-## Tier B — soft job `asan-tier-b` (2026-12-14)
+## Tier B — hard job `asan-tier-b`
 
 | Binary | Why |
 |--------|-----|
@@ -31,7 +31,7 @@ LSAN_OPTIONS=suppressions=tools/lsan.supp:exitcode=1 \
 | `testInterchange` | Stream round-trips (alloc churn) |
 | `testOptimisable` | L-BFGS / SCG scratch (prior leak class) |
 
-Harness note: Tier B tests use `addKern(std::unique_ptr<CKern>(…))` so the cloning overload does not orphan temporaries.
+Harness note: Tier A/B tests use `addKern(std::unique_ptr<CKern>(…))` so the cloning overload does not orphan temporaries. Stream-loaded `CGp` takes ownership of `pkern` / `pnoise` (`ownKernel` / `ownNoise`).
 
 ```bash
 make USE_MATIO=1 SANITIZE=address \
@@ -41,12 +41,29 @@ LSAN_OPTIONS=suppressions=tools/lsan.supp:exitcode=1 \
   ./testOptimisable && ./testGp && ./testCGp && ./testSvgp && ./testInterchange
 ```
 
-## Tier C — later / memcheck subset
+## Memcheck subset — soft job `memcheck` (schedule / dispatch)
 
-Full `make USE_MATIO=1 CHECKS=full run-matio-tests` under ASan is desirable but expensive; promote pieces as soft-gate runtime allows. Memcheck nightly can take a smaller subset (`testMatrix`, `testKern`, `testCGp`).
+| Binary | Why |
+|--------|-----|
+| `testMatrix` | Baseline allocator / BLAS |
+| `testKern` | Kernel graph + transforms |
+| `testOptimisable` | Optimiser scratch buffers |
 
-## Non-goals for the current soft bar
+```bash
+make USE_MATIO=1 testMatrix testKern testOptimisable
+valgrind --leak-check=full --show-leak-kinds=definite \
+  --errors-for-leak-kinds=definite --error-exitcode=1 \
+  --suppressions=tools/valgrind.supp \
+  ./testMatrix
+# likewise for testKern, testOptimisable
+```
+
+## Tier C — later expansion
+
+Full `make USE_MATIO=1 CHECKS=full run-matio-tests` under ASan remains desirable but expensive; promote pieces as runtime allows. GPLVM / IVM / PPA owners stay deferred ([ownership-inventory.md](./ownership-inventory.md)).
+
+## Non-goals for the hard bar
 
 - Building the Python `gpc` extension under ASan
 - macOS as a required LSan host
-- Hard-failing merge on Tier B until Phase 2
+- Failing merges on “still reachable” / memcheck nightly softness

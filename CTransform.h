@@ -295,10 +295,19 @@ class CBoundedTransform : public CTransform
 };
 
 // A class for storing the parameter transformations.
+// Owns the CTransform* entries (from getNewTransformPointer / stream load).
+// Do not register the same pointer at multiple indices without cloning.
 class CParamTransforms : public CMatInterface, public CStreamInterface
 {
   
  public:
+  CParamTransforms() {}
+  ~CParamTransforms()
+  {
+    clearTransforms();
+  }
+  CParamTransforms(const CParamTransforms&) = delete;
+  CParamTransforms& operator=(const CParamTransforms&) = delete;
   string getType() const
   { 
     return "transforms";
@@ -307,7 +316,7 @@ class CParamTransforms : public CMatInterface, public CStreamInterface
   {
     return "transforms";
   }
-  bool equals(CParamTransforms transforms) const;
+  bool equals(const CParamTransforms& transforms) const;
   void display(ostream& out) const;
   void writeParamsToStream(ostream& out) const;
   void readParamsFromStream(istream& in);
@@ -323,6 +332,8 @@ class CParamTransforms : public CMatInterface, public CStreamInterface
 
   void clearTransforms() 
   {
+    for(size_t i = 0; i < transforms.size(); i++)
+      delete transforms[i];
     transIndex.clear();
     transforms.clear();
   }

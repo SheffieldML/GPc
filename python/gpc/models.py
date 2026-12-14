@@ -24,6 +24,7 @@ from ._gpc import CSvgp as _CSvgp
 from ._gpc import SparseGPRegression as _SparseGPRegression
 from ._gpc import StateSpace as _StateSpace
 from ._gpc import SviBayesGplvm as _SviBayesGplvm
+from ._gpc import TranscriptionRegulation as _TranscriptionRegulation
 from .util import multioutput as mo
 
 
@@ -1927,6 +1928,94 @@ class IVM:
         return self._model.kernel_type
 
 
+class TranscriptionRegulation:
+    """Nonlinear ODE latent-force model for transcriptional regulation (CIP-0063).
+
+    Observation times ``t_obs`` must lie on even nodes of a uniform time grid
+    of odd length ``grid_points`` spanning ``[min(t_obs), max(t_obs)]``. The
+    reference gene's sensitivity is pinned by default (``pin_reference_gene``);
+    vague gamma / Gaussian priors are placed on free basal, decay and init
+    parameters so the kinetic target is proper.
+    """
+
+    def __init__(
+        self,
+        t_obs: np.ndarray,
+        Y: np.ndarray,
+        Y_var: np.ndarray | None = None,
+        grid_points: int = 121,
+        responses: str | Sequence[str] = "activation",
+        link: str = "exp",
+        pin_reference_gene: int = 0,
+        kern_variance: float = 1.0,
+        kern_inverse_width: float = 1.0,
+        add_default_priors: bool = True,
+    ) -> None:
+        t = np.asarray(t_obs, dtype=float).reshape(-1)
+        y = np.asarray(Y, dtype=float)
+        if y.ndim == 1:
+            y = y.reshape(-1, 1)
+        yv = None if Y_var is None else np.asarray(Y_var, dtype=float)
+        self._model = _TranscriptionRegulation(
+            t,
+            y,
+            Y_var=yv,
+            grid_points=int(grid_points),
+            responses=responses,
+            link=link,
+            pin_reference_gene=int(pin_reference_gene),
+            kern_variance=float(kern_variance),
+            kern_inverse_width=float(kern_inverse_width),
+        )
+        if add_default_priors:
+            for j in range(self._model.num_genes):
+                self._model.add_prior(j, "basal", "gamma:1,1")
+                self._model.add_prior(j, "decay", "gamma:1,1")
+                self._model.add_prior(j, "init", "gaussian:1")
+
+    @property
+    def num_genes(self) -> int:
+        return int(self._model.num_genes)
+
+    @property
+    def num_obs(self) -> int:
+        return int(self._model.num_obs)
+
+    @property
+    def grid_points(self) -> int:
+        return int(self._model.grid_points)
+
+    def grid(self) -> np.ndarray:
+        return np.asarray(self._model.grid()).reshape(-1)
+
+    def set_kinetics(self, gene: int, **kwargs: Any) -> None:
+        self._model.set_kinetics(gene, **kwargs)
+
+    def add_prior(self, gene: int, which: str, spec: str) -> None:
+        self._model.add_prior(gene, which, spec)
+
+    def fix_sensitivity(self, gene: int, fix: bool = True) -> None:
+        self._model.fix_sensitivity(gene, fix)
+
+    def fix_gamma(self, gene: int, fix: bool = True) -> None:
+        self._model.fix_gamma(gene, fix)
+
+    def fix_sigma(self, gene: int, fix: bool = True) -> None:
+        self._model.fix_sigma(gene, fix)
+
+    def log_lik(self, f: np.ndarray) -> float:
+        return float(self._model.log_lik(np.asarray(f, dtype=float).reshape(-1)))
+
+    def sample(self, **kwargs: Any) -> dict[str, Any]:
+        return self._model.sample(**kwargs)
+
+    def elliptical_slice(self, **kwargs: Any) -> dict[str, Any]:
+        return self._model.elliptical_slice(**kwargs)
+
+    def control_variables(self, **kwargs: Any) -> dict[str, Any]:
+        return self._model.control_variables(**kwargs)
+
+
 __all__ = [
     "GPRegression",
     "SparseGPRegression",
@@ -1948,4 +2037,5 @@ __all__ = [
     "InputWarpedGP",
     "StateSpace",
     "IVM",
+    "TranscriptionRegulation",
 ]

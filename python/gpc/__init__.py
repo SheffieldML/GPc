@@ -51,6 +51,7 @@ from .models import (
     StateSpace,
     SviBayesianGPLVM,
     TPRegression,
+    TranscriptionRegulation,
     WarpedGP,
 )
 
@@ -77,6 +78,7 @@ __all__ = [
     "InputWarpedGP",
     "IVM",
     "StateSpace",
+    "TranscriptionRegulation",
     "likelihoods",
     "Matrix",
     "GpcError",

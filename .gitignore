@@ -32,6 +32,7 @@ make.inc
 
 # CIP-0020 out-of-tree CMake build directory
 /build/
+/build-python/
 
 # CIP-0020 / CIP-001D Python packaging
 python/.venv/
@@ -52,6 +53,7 @@ ivm
 /ppa
 demo_regression_1d
 demo_sparse_dtcvar
+demo_p53
 python/ref_ftc_objective
 python/ref_ftc_objective.dSYM/
 testGp

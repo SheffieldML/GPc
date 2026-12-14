@@ -23,6 +23,7 @@
 #include "wrap_ivm.h"
 #include "wrap_likelihood.h"
 #include "wrap_svgp.h"
+#include "wrap_transcription.h"
 
 namespace py = pybind11;
 
@@ -153,4 +154,5 @@ PYBIND11_MODULE(_gpc, m)
   bind_ivm(m);
   bind_likelihood(m);
   bind_interchange(m);
+  bind_transcription(m);
 }

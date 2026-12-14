@@ -30,7 +30,7 @@ Implement [CIP-0063](../../cip/cip0063.md) for [REQ-0027](../../requirements/req
 - [x] Phase 1: `CTranscriptionModel` (responses, link, transforms, priors, identifiability; O6 + O3 precursor)
 - [x] Phase 2: alternating CV + random-walk kinetic move; `CEss(CLatentLogLik&)` (O3–O5)
 - [x] Phase 3: HMC kinetic move via `CHmc` on \(\boldsymbol\psi\mid\mathbf f\)
-- [ ] Phase 4: Python / optional CLI / `demo_p53` / tutorial (data licensing permitting)
+- [x] Phase 4: Python + `demo_p53` + tutorial (`gp tfode` CLI deferred; data licensing open)
 - [ ] Phase 5 (optional): generic `COdeSystem` + RK4
 - [ ] Validate REQ-0027; Close CIP-0063
 
@@ -53,6 +53,10 @@ Task created Ready after CIP-0063 Accept and REQ-0027 draft.
 ### 2026-12-14 (Phase 0)
 
 `COde.h` / `COde.cpp` (`ndlode::firstOrderResponse`); `testOdeLik` on makefile + CMake. Status → In Progress.
+
+### 2026-12-14 (Phase 4)
+
+Python `TranscriptionRegulation` / `transcription_mcmc`; `demo_p53`; tutorial. CLI deferred.
 
 ### 2026-12-14 (Phase 3)
 

@@ -57,6 +57,7 @@ python/ref_ftc_objective.dSYM/
 testGp
 testOptimisable
 testWhitenedJoint
+testOdeLik
 /testPpa
 /testIvm
 diagDtcvar

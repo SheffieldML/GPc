@@ -28,6 +28,7 @@ gpc_add_test(testInlaHyperparameters ${GPC_ROOT}/testInlaHyperparameters.cpp)
 gpc_add_test(testHmc ${GPC_ROOT}/testHmc.cpp)
 gpc_add_test(testEss ${GPC_ROOT}/testEss.cpp)
 gpc_add_test(testControlVar ${GPC_ROOT}/testControlVar.cpp)
+gpc_add_test(testOdeLik ${GPC_ROOT}/testOdeLik.cpp)
 gpc_add_test(testWhitenedJoint ${GPC_ROOT}/testWhitenedJoint.cpp)
 # makefile links CPpa.o for variational HMC over PPA; CPpa is not in gpc_lib.
 gpc_add_test(testVariationalHmc ${GPC_ROOT}/testVariationalHmc.cpp ${GPC_ROOT}/CPpa.cpp)

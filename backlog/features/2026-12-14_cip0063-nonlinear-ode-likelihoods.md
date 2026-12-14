@@ -1,7 +1,7 @@
 ---
 id: "2026-12-14_cip0063-nonlinear-ode-likelihoods"
 title: "CIP-0063: Nonlinear ODE likelihoods for GP latent forces"
-status: "Ready"
+status: "In Progress"
 priority: "High"
 created: "2026-12-14"
 last_updated: "2026-12-14"
@@ -26,7 +26,7 @@ Implement [CIP-0063](../../cip/cip0063.md) for [REQ-0027](../../requirements/req
 
 ## Acceptance Criteria
 
-- [ ] Phase 0: `ndlode::firstOrderResponse` Simpson recursion + \(\partial\mathbf x/\partial\boldsymbol\psi\) (O1–O2)
+- [x] Phase 0: `ndlode::firstOrderResponse` Simpson recursion + \(\partial\mathbf x/\partial\boldsymbol\psi\) (O1–O2)
 - [ ] Phase 1: `CTranscriptionModel` (responses, link, transforms, priors, identifiability; O3, O6)
 - [ ] Phase 2: alternating CV + random-walk kinetic move; `CEss(CLatentLogLik&)` (O4–O5)
 - [ ] Phase 3: HMC kinetic move via `CHmc` on \(\boldsymbol\psi\mid\mathbf f\)
@@ -49,3 +49,7 @@ Start at Phase 0. Prefer a dedicated `testOdeLik` binary. Do not commit p53/LexA
 ### 2026-12-14
 
 Task created Ready after CIP-0063 Accept and REQ-0027 draft.
+
+### 2026-12-14 (Phase 0)
+
+`COde.h` / `COde.cpp` (`ndlode::firstOrderResponse`); `testOdeLik` on makefile + CMake. Status → In Progress.

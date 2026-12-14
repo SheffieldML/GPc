@@ -555,6 +555,7 @@ mxArray* CParamTransforms::toMxArray() const
 }
 void CParamTransforms::fromMxArray(const mxArray* transformArray)
 {
+  clearTransforms();
   int numTransforms = mxGetNumberOfElements(transformArray);
   string transformType;
   vector<int> transformIndex;

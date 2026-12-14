@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <sstream>
 #include <vector>
+#include <memory>
 #include "ndlstrutil.h"
 #include "lapack.h"
 
@@ -62,6 +63,9 @@ CGp::CGp(unsigned int q, unsigned int d,
   setOutputDim(pnoise->getOutputDim());
   setInputDim(pXin->getCols());
   setNumData(pnoise->getNumData());
+  // CIP-0064: reject before initStoreage so a throw does not leak pInducing.
+  if(isSparseApproximation() && numActive>getNumData())
+    throw ndlexceptions::CommandLineError("Number of active points has to be less than number of data.");
   initStoreage();
   // set scale and bias.
   scale.setVals(1.0);
@@ -102,6 +106,9 @@ CGp::CGp(CKern* pkernel, CNoise* pnois,
   setOutputDim(pnoise->getOutputDim());
   setInputDim(pXin->getCols());
   setNumData(pnoise->getNumData());
+  // CIP-0064: reject before initStoreage so a throw does not leak pInducing.
+  if(isSparseApproximation() && numActive>getNumData())
+    throw ndlexceptions::CommandLineError("Number of active points has to be less than number of data.");
   py = pnoise->py;
   initStoreage();
   // set scale and bias.
@@ -5025,9 +5032,10 @@ void writeGpToFile(const CGp& model, const string modelFileName, const string co
 
 CGp* readGpFromStream(istream& in)
 {
-  CGp* pmodel = new CGp();
+  // CIP-0064: own the partially loaded model if fromStream throws mid-way.
+  std::unique_ptr<CGp> pmodel(new CGp());
   pmodel->fromStream(in);
-  return pmodel;
+  return pmodel.release();
 }
     
 CGp* readGpFromFile(const string modelFileName, int verbosity)

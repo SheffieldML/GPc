@@ -16,8 +16,9 @@ Snapshot of remaining raw-pointer ownership after [CIP-0008](../cip0008.md) (`CM
 
 | Site | Role (convention) | Destructor frees? | Notes |
 |------|-------------------|-------------------|-------|
-| `CGp::pkern` | Borrowed / shared with caller | No | Same pointer often shared across copies; LSan may report if caller never frees |
-| `CGp::pnoise` | Borrowed / shared | No | Same |
+| `CGp::pkern` | Borrowed at construct; stream / MATLAB load sets `ownKernel` | Yes when `ownKernel` | Constructors still borrow; `readParamsFromStream` takes ownership |
+| `CGp::pnoise` | Borrowed at construct; stream / MATLAB load sets `ownNoise` | Yes when `ownNoise` | Same |
+| `CGp::betaTransform` | Owned when non-null | Yes | Always `delete` in `~CGp` |
 | `CGp::pX`, `CGp::py` | Borrowed data | No | Caller owns matrices |
 | `CGplvm::pkern`, `dynKern` | Borrowed | No | Comments: “want to destroy … not sure how” |
 | `CGplvm::pX`, `bK` | Mixed | Partial | `pX` often `new`’d in load paths |
@@ -34,8 +35,9 @@ Snapshot of remaining raw-pointer ownership after [CIP-0008](../cip0008.md) (`CM
 |------|-----------|
 | `python/src/module.cpp` `py::exception` singleton | Destroying after interpreter finalisation aborts (CIP-003B) |
 
-## Phase-1 policy
+## Gate policy (Phase 2)
 
-- Fail CI on **definite** leaks attributable to GPc / tests.
+- Hard-fail ASan/LSan CI on **definite** leaks attributable to GPc / tests (Tiers A/B).
 - Do not fail on “still reachable” from OpenBLAS / libgfortran without evidence.
-- Prefer fixing destroy paths over suppressions when LSan points at owned `CMatrix*` arrays.
+- Prefer fixing destroy paths over suppressions when LSan points at owned allocations.
+- Memcheck nightly uses the same definite-only rule; job stays soft.

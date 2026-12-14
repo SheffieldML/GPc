@@ -1,0 +1,54 @@
+# CIP-0064 Phase 2: Valgrind memcheck on a small binary subset.
+# Nightly / manual; soft (continue-on-error). Does not fail PR merges.
+# Fail only on definite leaks; still-reachable (OpenBLAS / gfortran) is ignored.
+name: Memcheck
+
+on:
+  schedule:
+    # Weekly Monday 04:15 UTC (offset from other nightly jobs).
+    - cron: '15 4 * * 1'
+  workflow_dispatch:
+
+env:
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+
+jobs:
+  memcheck:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install toolchain + valgrind
+        run: |
+          chmod +x scripts/ci_apt_install.sh
+          ./scripts/ci_apt_install.sh \
+            g++ \
+            gfortran \
+            libopenblas-dev \
+            libmatio-dev \
+            make \
+            valgrind
+
+      - name: Configure platform make fragment
+        run: rm -f make.inc
+
+      - name: Build memcheck subset (no sanitizer)
+        run: |
+          make clean || true
+          make USE_MATIO=1 testMatrix testKern testOptimisable
+
+      - name: Run Valgrind memcheck
+        run: |
+          set -e
+          run_vg() {
+            valgrind --leak-check=full --show-leak-kinds=definite \
+              --errors-for-leak-kinds=definite --error-exitcode=1 \
+              --suppressions=tools/valgrind.supp \
+              "$@"
+          }
+          run_vg ./testMatrix
+          run_vg ./testKern
+          run_vg ./testOptimisable

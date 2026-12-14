@@ -52,8 +52,8 @@ struct ToyGp
   {
     fillXy(X, y);
     fillXu(Xu, X);
-    kern.addKern(new CRbfKern(X));
-    kern.addKern(new CWhiteKern(X));
+    kern.addKern(std::unique_ptr<CKern>(new CRbfKern(X)));
+    kern.addKern(std::unique_ptr<CKern>(new CWhiteKern(X)));
     for(int i = 0; i < noise.getOutputDim(); i++)
       noise.setBiasVal(0.0, i);
     if(approx == CGp::FTC)
@@ -385,8 +385,8 @@ int testAltConstructor()
   CMatrix y(N, 1);
   fillXy(X, y);
   CCmpndKern kern(X);
-  kern.addKern(new CRbfKern(X));
-  kern.addKern(new CWhiteKern(X));
+  kern.addKern(std::unique_ptr<CKern>(new CRbfKern(X)));
+  kern.addKern(std::unique_ptr<CKern>(new CWhiteKern(X)));
   CGaussianNoise noise(&y);
   for(int i = 0; i < noise.getOutputDim(); i++)
     noise.setBiasVal(0.0, i);
@@ -836,7 +836,7 @@ int testExpectThrows()
     CMatrix y(N, 1);
     fillXy(X, y);
     CCmpndKern kern(X);
-    kern.addKern(new CRbfKern(X));
+    kern.addKern(std::unique_ptr<CKern>(new CRbfKern(X)));
     CGaussianNoise noise(&y);
     try
     {
@@ -1747,8 +1747,8 @@ int testWeightSpaceInducingPhase1()
     fillXy(X, y);
     fillXu(Xu, X);
     CCmpndKern kern(X);
-    kern.addKern(new CMlpKern(X));
-    kern.addKern(new CWhiteKern(X));
+    kern.addKern(std::unique_ptr<CKern>(new CMlpKern(X)));
+    kern.addKern(std::unique_ptr<CKern>(new CWhiteKern(X)));
     CGaussianNoise noise(&y);
     for(int i = 0; i < noise.getOutputDim(); i++)
       noise.setBiasVal(0.0, i);
@@ -2097,8 +2097,8 @@ int testWeightSpaceInducingPhase1Ridge()
     for(unsigned int i = 0; i < m; i++)
       Xu.setVal(-1.0 + 2.0 * (double)i / (double)(m - 1), i, 0);
     CCmpndKern kern(X);
-    kern.addKern(new CMlpKern(X));
-    kern.addKern(new CWhiteKern(X));
+    kern.addKern(std::unique_ptr<CKern>(new CMlpKern(X)));
+    kern.addKern(std::unique_ptr<CKern>(new CWhiteKern(X)));
     CGaussianNoise noise(&y);
     noise.setBiasVal(0.0, 0);
     CGp model(&kern, &noise, &X, CGp::DTCVAR, m, 0);
@@ -2364,8 +2364,8 @@ int testWeightSpaceInducingCip0032()
     for(unsigned int i = 0; i < m; i++)
       Xu.setVal(-0.8 + 1.6 * (double)i / (double)(m - 1), i, 0);
     CCmpndKern kern(X);
-    kern.addKern(new CMlpKern(X));
-    kern.addKern(new CWhiteKern(X));
+    kern.addKern(std::unique_ptr<CKern>(new CMlpKern(X)));
+    kern.addKern(std::unique_ptr<CKern>(new CWhiteKern(X)));
     CGaussianNoise noise(&y);
     noise.setBiasVal(0.0, 0);
     CGp model(&kern, &noise, &X, CGp::DTCVAR, m, 0);
@@ -2435,8 +2435,8 @@ int testWeightSpaceInducingPhase1b()
     for(unsigned int i = 0; i < M_ACTIVE; i++)
       Xu.copyRowRow(i, X, i);
     CCmpndKern kern(X);
-    kern.addKern(new CMlpardKern(X));
-    kern.addKern(new CWhiteKern(X));
+    kern.addKern(std::unique_ptr<CKern>(new CMlpardKern(X)));
+    kern.addKern(std::unique_ptr<CKern>(new CWhiteKern(X)));
     CGaussianNoise noise(&y);
     for(int i = 0; i < noise.getOutputDim(); i++)
       noise.setBiasVal(0.0, i);
@@ -2607,10 +2607,12 @@ int testWeightSpaceInducingPhase2()
     for(unsigned int ord = 0; ord <= 1; ord++)
     {
       CCmpndKern kern(X);
-      CArcCosineKern* ak = new CArcCosineKern(X);
-      ak->setOrder(ord);
-      kern.addKern(ak);
-      kern.addKern(new CWhiteKern(X));
+      {
+        std::unique_ptr<CArcCosineKern> ak(new CArcCosineKern(X));
+        ak->setOrder(ord);
+        kern.addKern(std::move(ak));
+      }
+      kern.addKern(std::unique_ptr<CKern>(new CWhiteKern(X)));
       CGaussianNoise noise(&y);
       for(int i = 0; i < noise.getOutputDim(); i++)
         noise.setBiasVal(0.0, i);
@@ -2658,8 +2660,8 @@ int testWeightSpaceCompoundRules()
   // MLP + White OK (White is silent in K_fu; noise via β).
   {
     CCmpndKern kern(X);
-    kern.addKern(new CMlpKern(X));
-    kern.addKern(new CWhiteKern(X));
+    kern.addKern(std::unique_ptr<CKern>(new CMlpKern(X)));
+    kern.addKern(std::unique_ptr<CKern>(new CWhiteKern(X)));
     CGaussianNoise noise(&y);
     for(int i = 0; i < noise.getOutputDim(); i++)
       noise.setBiasVal(0.0, i);
@@ -2675,8 +2677,8 @@ int testWeightSpaceCompoundRules()
   // MLP + RBF rejected with a clear Error (not NotImplemented).
   {
     CCmpndKern kern(X);
-    kern.addKern(new CMlpKern(X));
-    kern.addKern(new CRbfKern(X));
+    kern.addKern(std::unique_ptr<CKern>(new CMlpKern(X)));
+    kern.addKern(std::unique_ptr<CKern>(new CRbfKern(X)));
     CGaussianNoise noise(&y);
     for(int i = 0; i < noise.getOutputDim(); i++)
       noise.setBiasVal(0.0, i);
@@ -2702,10 +2704,12 @@ int testWeightSpaceCompoundRules()
   // Two signal kernels rejected.
   {
     CCmpndKern kern(X);
-    kern.addKern(new CMlpKern(X));
-    CArcCosineKern* ak = new CArcCosineKern(X);
-    ak->setOrder(0);
-    kern.addKern(ak);
+    kern.addKern(std::unique_ptr<CKern>(new CMlpKern(X)));
+    {
+      std::unique_ptr<CArcCosineKern> ak(new CArcCosineKern(X));
+      ak->setOrder(0);
+      kern.addKern(std::move(ak));
+    }
     CGaussianNoise noise(&y);
     for(int i = 0; i < noise.getOutputDim(); i++)
       noise.setBiasVal(0.0, i);
@@ -2873,10 +2877,12 @@ int testWeightSpaceInducingPhase2Ridge()
     for(unsigned int ord = 0; ord <= 1; ord++)
     {
       CCmpndKern kern(X);
-      CArcCosineKern* ak = new CArcCosineKern(X);
-      ak->setOrder(ord);
-      kern.addKern(ak);
-      kern.addKern(new CWhiteKern(X));
+      {
+        std::unique_ptr<CArcCosineKern> ak(new CArcCosineKern(X));
+        ak->setOrder(ord);
+        kern.addKern(std::move(ak));
+      }
+      kern.addKern(std::unique_ptr<CKern>(new CWhiteKern(X)));
       CGaussianNoise noise(&y);
       for(int i = 0; i < noise.getOutputDim(); i++)
         noise.setBiasVal(0.0, i);
@@ -3035,8 +3041,8 @@ int testGreensInducingPhase0()
     for(unsigned int i = 0; i < M_ACTIVE; i++)
       Xu.copyRowRow(i, X, i);
     CCmpndKern kern(X);
-    kern.addKern(new CRbfKern(X));
-    kern.addKern(new CWhiteKern(X));
+    kern.addKern(std::unique_ptr<CKern>(new CRbfKern(X)));
+    kern.addKern(std::unique_ptr<CKern>(new CWhiteKern(X)));
     CGaussianNoise noise(&y);
     for(int i = 0; i < noise.getOutputDim(); i++)
       noise.setBiasVal(0.0, i);
@@ -3471,7 +3477,7 @@ int testLatentPredictive()
   // FTC: signal-only RBF; noise on likelihood.variance.
   {
     CCmpndKern kern(X);
-    kern.addKern(new CRbfKern(X));
+    kern.addKern(std::unique_ptr<CKern>(new CRbfKern(X)));
     CGaussianNoise noise(&y);
     for(int i = 0; i < noise.getOutputDim(); i++)
       noise.setBiasVal(0.0, i);
@@ -3506,7 +3512,7 @@ int testLatentPredictive()
     CMatrix Xu(M_ACTIVE, Q);
     fillXu(Xu, X);
     CCmpndKern kern(X);
-    kern.addKern(new CRbfKern(X));
+    kern.addKern(std::unique_ptr<CKern>(new CRbfKern(X)));
     CGaussianNoise noise(&y);
     for(int i = 0; i < noise.getOutputDim(); i++)
       noise.setBiasVal(0.0, i);
@@ -3531,9 +3537,9 @@ int testLatentPredictive()
     CMatrix Xu(N, Q);
     Xu.deepCopy(X);
     CCmpndKern kernF(X);
-    kernF.addKern(new CRbfKern(X));
+    kernF.addKern(std::unique_ptr<CKern>(new CRbfKern(X)));
     CCmpndKern kernS(X);
-    kernS.addKern(new CRbfKern(X));
+    kernS.addKern(std::unique_ptr<CKern>(new CRbfKern(X)));
     CGaussianNoise noiseF(&y);
     CGaussianNoise noiseS(&y);
     for(int i = 0; i < noiseF.getOutputDim(); i++)
@@ -4095,6 +4101,7 @@ int testCip0045OddStream()
             maxDiff = max(maxDiff, fabs(K1.getVal(i, j) - K2.getVal(i, j)));
         fail += failTrue(maxDiff < 1e-12, "odd K_uu identical after stream round-trip");
       }
+      delete round;
     }
   }
   {
@@ -4109,6 +4116,7 @@ int testCip0045OddStream()
     CInducingWeightSpace* rws =
         dynamic_cast<CInducingWeightSpace*>(round ? round->getInducing() : 0);
     fail += failTrue(rws != 0 && !rws->oddParityEnabled(), "plain stream restores plain windows");
+    delete round;
   }
   return fail;
 }
@@ -4173,9 +4181,9 @@ int testPathTiesRawOptAndDescribe()
     CMatrix y(N, 1);
     fillXy(X, y);
     CCmpndKern kern(X);
-    kern.addKern(new CRbfKern(X));
-    kern.addKern(new CRbfKern(X));
-    kern.addKern(new CWhiteKern(X));
+    kern.addKern(std::unique_ptr<CKern>(new CRbfKern(X)));
+    kern.addKern(std::unique_ptr<CKern>(new CRbfKern(X)));
+    kern.addKern(std::unique_ptr<CKern>(new CWhiteKern(X)));
     CGaussianNoise noise(&y);
     for(int i = 0; i < noise.getOutputDim(); i++)
       noise.setBiasVal(0.0, i);
@@ -4413,8 +4421,8 @@ int testHermiteLegacyElboAndPathPriors()
     CMatrix y(N, 1);
     fillXy(X, y);
     CCmpndKern kern(X);
-    kern.addKern(new CMlpKern(X));
-    kern.addKern(new CWhiteKern(X));
+    kern.addKern(std::unique_ptr<CKern>(new CMlpKern(X)));
+    kern.addKern(std::unique_ptr<CKern>(new CWhiteKern(X)));
     CGaussianNoise noise(&y);
     for(int i = 0; i < noise.getOutputDim(); i++)
       noise.setBiasVal(0.0, i);
@@ -4585,8 +4593,8 @@ int testHermiteLegacyElboAndPathPriors()
     CMatrix y(N, 1);
     fillXy(X, y);
     CCmpndKern kern(X);
-    kern.addKern(new CRbfKern(X));
-    kern.addKern(new CWhiteKern(X));
+    kern.addKern(std::unique_ptr<CKern>(new CRbfKern(X)));
+    kern.addKern(std::unique_ptr<CKern>(new CWhiteKern(X)));
     CGaussianNoise noise(&y);
     for(int i = 0; i < noise.getOutputDim(); i++)
       noise.setBiasVal(0.0, i);
@@ -4594,15 +4602,19 @@ int testHermiteLegacyElboAndPathPriors()
     model.fixLikelihoodVariance(true);
     model.constrainBounded("rbf.variance", 0.05, 5.0);
     model.constrainPositive("rbf.inverseWidth");
-    model.addPriorByPath("rbf.variance", new CGaussianDist());
+    // CIP-003B: addPrior callers retain ownership; stack priors outlive the model.
+    CGaussianDist priorVar;
+    CGammaDist priorNoise;
+    model.addPriorByPath("rbf.variance", &priorVar);
     model.constrainBounded("likelihood.variance", 1e-4, 2.0);
     model.constrainPositive("likelihood.variance");
-    model.addPriorByPath("likelihood.variance", new CGammaDist());
+    model.addPriorByPath("likelihood.variance", &priorNoise);
     model.unconstrain("rbf.inverseWidth");
     model.unconstrain("likelihood.variance");
     try
     {
-      model.addPriorByPath("beta", new CGaussianDist());
+      CGaussianDist priorBeta;
+      model.addPriorByPath("beta", &priorBeta);
       fail += 1;
       cout << "FAILURE: addPriorByPath(beta) should throw." << endl;
     }
@@ -4720,11 +4732,13 @@ int testHermiteLegacyElboAndPathPriors()
 
   // Sparse likelihood.variance path maps to 1/beta; noise prior grad with a prior.
   {
+    // Prior must outlive the model (CIP-003B: caller retains ownership).
+    CGammaDist priorNoise;
     ToyGp toy(CGp::DTC);
     const double lv = toy.model->getByPath("likelihood.variance");
     fail += failTrue(fabs(lv - 1.0 / toy.model->getBetaVal()) < 1e-12,
                      "sparse likelihood.variance == 1/beta");
-    toy.model->addPriorByPath("likelihood.variance", new CGammaDist());
+    toy.model->addPriorByPath("likelihood.variance", &priorNoise);
     fail += failTrue(std::isfinite(toy.model->noisePriorGradVariance()),
                      "noisePriorGradVariance finite with prior");
   }

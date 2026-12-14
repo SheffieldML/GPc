@@ -678,6 +678,10 @@ public:
   CKern* pkern;
   CStationaryWork kernWork;
   CNoise* pnoise;
+  // CIP-0064: constructors borrow pkern/pnoise; stream / MATLAB load may allocate
+  // replacements and set these so ~CGp frees them.
+  bool ownKernel;
+  bool ownNoise;
   
   unsigned int maxTries;
 

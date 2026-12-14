@@ -86,8 +86,8 @@ int testCacheInvalidation()
   }
 
   CCmpndKern kern(X);
-  kern.addKern(new CRbfKern(X));
-  kern.addKern(new CWhiteKern(X));
+  kern.addKern(std::unique_ptr<CKern>(new CRbfKern(X)));
+  kern.addKern(std::unique_ptr<CKern>(new CWhiteKern(X)));
   CGaussianNoise noise(&y);
   for(int i=0; i<noise.getOutputDim(); i++)
     noise.setBiasVal(0.0, i);
@@ -146,10 +146,10 @@ int testGaussian(string type)
   bias.readMatlabFile(fileName.c_str(), "bias");
 
   CCmpndKern kernInit(X);
-  kernInit.addKern(new CRbfKern(X));
-  kernInit.addKern(new CLinKern(X));
-  kernInit.addKern(new CBiasKern(X));
-  kernInit.addKern(new CWhiteKern(X));
+  kernInit.addKern(std::unique_ptr<CKern>(new CRbfKern(X)));
+  kernInit.addKern(std::unique_ptr<CKern>(new CLinKern(X)));
+  kernInit.addKern(std::unique_ptr<CKern>(new CBiasKern(X)));
+  kernInit.addKern(std::unique_ptr<CKern>(new CWhiteKern(X)));
   CGaussianNoise noiseInit(&y);
   for(int i=0; i<noiseInit.getOutputDim(); i++) 
   {
@@ -258,10 +258,10 @@ int testGaussian(string type)
 
   // Stream round-trip into a fresh model.
   CCmpndKern kernReload(X);
-  kernReload.addKern(new CRbfKern(X));
-  kernReload.addKern(new CLinKern(X));
-  kernReload.addKern(new CBiasKern(X));
-  kernReload.addKern(new CWhiteKern(X));
+  kernReload.addKern(std::unique_ptr<CKern>(new CRbfKern(X)));
+  kernReload.addKern(std::unique_ptr<CKern>(new CLinKern(X)));
+  kernReload.addKern(std::unique_ptr<CKern>(new CBiasKern(X)));
+  kernReload.addKern(std::unique_ptr<CKern>(new CWhiteKern(X)));
   CGaussianNoise noiseReload(&y);
   for(int i=0; i<noiseReload.getOutputDim(); i++)
     noiseReload.setBiasVal(0.0, i);

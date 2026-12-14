@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <sstream>
 #include <vector>
+#include <memory>
 #include "ndlstrutil.h"
 #include "lapack.h"
 
@@ -62,6 +63,9 @@ CGp::CGp(unsigned int q, unsigned int d,
   setOutputDim(pnoise->getOutputDim());
   setInputDim(pXin->getCols());
   setNumData(pnoise->getNumData());
+  // CIP-0064: reject before initStoreage so a throw does not leak pInducing.
+  if(isSparseApproximation() && numActive>getNumData())
+    throw ndlexceptions::CommandLineError("Number of active points has to be less than number of data.");
   initStoreage();
   // set scale and bias.
   scale.setVals(1.0);
@@ -102,6 +106,9 @@ CGp::CGp(CKern* pkernel, CNoise* pnois,
   setOutputDim(pnoise->getOutputDim());
   setInputDim(pXin->getCols());
   setNumData(pnoise->getNumData());
+  // CIP-0064: reject before initStoreage so a throw does not leak pInducing.
+  if(isSparseApproximation() && numActive>getNumData())
+    throw ndlexceptions::CommandLineError("Number of active points has to be less than number of data.");
   py = pnoise->py;
   initStoreage();
   // set scale and bias.
@@ -149,6 +156,8 @@ void CGp::_init()
   setApproximationType(FTC);
   pepAlpha = 0.5;
   betaTransform = 0;
+  ownKernel = false;
+  ownNoise = false;
   numActive = 0;
   pInducing = 0;
   epInference = false;
@@ -534,6 +543,18 @@ void CGp::prepareEssPrior(CMatrix& Uchol, CMatrix& mean, CMatrix& f0) const
 
 CGp::~CGp()
 {
+  delete betaTransform;
+  betaTransform = 0;
+  if(ownKernel)
+  {
+    delete pkern;
+    pkern = 0;
+  }
+  if(ownNoise)
+  {
+    delete pnoise;
+    pnoise = 0;
+  }
   delete pInducing;
   pInducing = 0;
 }
@@ -4355,6 +4376,7 @@ void CGp::fromMxArray(const mxArray* matlabArray)
     }
     beta.fromMxArray(mxArrayExtractMxArrayField(matlabArray, "beta"));
     string betaTransformType = mxArrayExtractStringField(matlabArray, "betaTransform");
+    delete betaTransform;
     if(betaTransformType == "exp")
       betaTransform = new CExpTransform();
     else if(betaTransformType == "negLogLogit")
@@ -4662,6 +4684,7 @@ void CGp::readParamsFromStream(istream& in)
   // optimised (FTC owns likelihood.variance since CIP-0027), so set it for every
   // approximation. Previously it was left unset for FTC models read from a
   // stream, and getOptParams crashed (e.g. gp relearn with a free variance).
+  delete betaTransform;
   betaTransform = CTransform::defaultPositive();
   if(isSparseApproximation()) 
   {
@@ -4676,11 +4699,16 @@ void CGp::readParamsFromStream(istream& in)
   scale.fromStream(in);
   bias.fromStream(in);
 
-  // load kernel
+  // load kernel / noise (take ownership of stream allocations; CIP-0064).
+  if(ownKernel)
+    delete pkern;
   pkern = readKernFromStream(in);
+  ownKernel = true;
   initKernStoreage();
-  // load noise
+  if(ownNoise)
+    delete pnoise;
   pnoise = readNoiseFromStream(in);
+  ownNoise = true;
 
 
   if(isSparseApproximation()) 
@@ -5004,9 +5032,10 @@ void writeGpToFile(const CGp& model, const string modelFileName, const string co
 
 CGp* readGpFromStream(istream& in)
 {
-  CGp* pmodel = new CGp();
+  // CIP-0064: own the partially loaded model if fromStream throws mid-way.
+  std::unique_ptr<CGp> pmodel(new CGp());
   pmodel->fromStream(in);
-  return pmodel;
+  return pmodel.release();
 }
     
 CGp* readGpFromFile(const string modelFileName, int verbosity)

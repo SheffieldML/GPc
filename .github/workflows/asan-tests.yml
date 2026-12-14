@@ -1,4 +1,6 @@
-# CIP-0064 Phase 1: soft-gated AddressSanitizer (+ LeakSanitizer) on Tier A binaries.
+# CIP-0064: soft-gated AddressSanitizer (+ LeakSanitizer).
+# Tier A: matrix / kern / noise / util / transform.
+# Tier B: GP / SVGP / interchange / optimiser (expand once Tier A is green).
 # Failures are visible but do not block merge until Phase 2 hardens the gate.
 name: ASan tests
 
@@ -10,6 +12,11 @@ on:
       - 'CKern.*'
       - 'CNoise.*'
       - 'CTransform.*'
+      - 'CGp.*'
+      - 'CSvgp.*'
+      - 'CInducing.*'
+      - 'COptimisable.*'
+      - 'CInterchange.*'
       - 'ndlutil.*'
       - 'ndlfortran.*'
       - 'ndlassert.*'
@@ -20,6 +27,11 @@ on:
       - 'testNoise.cpp'
       - 'testNdlutil.cpp'
       - 'testTransform.cpp'
+      - 'testCGp.cpp'
+      - 'testGp.cpp'
+      - 'testSvgp.cpp'
+      - 'testInterchange.cpp'
+      - 'testOptimisable.cpp'
       - 'makefile'
       - 'make.linux'
       - 'make.osx'
@@ -33,6 +45,11 @@ on:
       - 'CKern.*'
       - 'CNoise.*'
       - 'CTransform.*'
+      - 'CGp.*'
+      - 'CSvgp.*'
+      - 'CInducing.*'
+      - 'COptimisable.*'
+      - 'CInterchange.*'
       - 'ndlutil.*'
       - 'ndlfortran.*'
       - 'ndlassert.*'
@@ -43,6 +60,11 @@ on:
       - 'testNoise.cpp'
       - 'testNdlutil.cpp'
       - 'testTransform.cpp'
+      - 'testCGp.cpp'
+      - 'testGp.cpp'
+      - 'testSvgp.cpp'
+      - 'testInterchange.cpp'
+      - 'testOptimisable.cpp'
       - 'makefile'
       - 'make.linux'
       - 'make.osx'
@@ -51,15 +73,16 @@ on:
       - '.github/workflows/asan-tests.yml'
   workflow_dispatch:
 
+env:
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+  ASAN_OPTIONS: detect_leaks=1:halt_on_error=1:abort_on_error=0
+  LSAN_OPTIONS: suppressions=tools/lsan.supp:exitcode=1
+
 jobs:
   asan-tier-a:
     runs-on: ubuntu-latest
     continue-on-error: true
-    env:
-      OPENBLAS_NUM_THREADS: "1"
-      OMP_NUM_THREADS: "1"
-      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1:abort_on_error=0
-      LSAN_OPTIONS: suppressions=tools/lsan.supp:exitcode=1
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -91,3 +114,38 @@ jobs:
           ./testNoise
           ./testNdlutil
           ./testTransform
+
+  asan-tier-b:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install toolchain
+        run: |
+          chmod +x scripts/ci_apt_install.sh
+          ./scripts/ci_apt_install.sh \
+            g++ \
+            gfortran \
+            libopenblas-dev \
+            libmatio-dev \
+            make
+
+      - name: Configure platform make fragment
+        run: rm -f make.inc
+
+      - name: Build Tier B under ASan
+        run: |
+          make clean || true
+          make USE_MATIO=1 SANITIZE=address \
+            testCGp testGp testSvgp testInterchange testOptimisable
+
+      - name: Run Tier B under ASan/LSan
+        run: |
+          set -e
+          ./testOptimisable
+          ./testGp
+          ./testCGp
+          ./testSvgp
+          ./testInterchange

@@ -52,10 +52,10 @@ static double maxAbsDiff(const CMatrix& A, const CMatrix& B)
 
 static void makeKern(CCmpndKern& kern, const CMatrix& X, bool withWhite)
 {
-  kern.addKern(new CRbfKern(X));
-  kern.addKern(new CBiasKern(X));
+  kern.addKern(std::unique_ptr<CKern>(new CRbfKern(X)));
+  kern.addKern(std::unique_ptr<CKern>(new CBiasKern(X)));
   if(withWhite)
-    kern.addKern(new CWhiteKern(X));
+    kern.addKern(std::unique_ptr<CKern>(new CWhiteKern(X)));
   CMatrix p(1, kern.getNumParams());
   p.setVal(1.0 / (0.8 * 0.8), 0);  // rbf inverse width
   p.setVal(1.5, 1);                // rbf variance
@@ -575,8 +575,8 @@ int main()
           }
         auto build = [&](CCmpndKern& k)
           {
-            k.addKern(new CRbfKern(X));
-            k.addKern(new CBiasKern(X));
+            k.addKern(std::unique_ptr<CKern>(new CRbfKern(X)));
+            k.addKern(std::unique_ptr<CKern>(new CBiasKern(X)));
             CMatrix p(1, 3);
             p.setVal(1.0 / (ell * ell), 0);
             p.setVal(1.5, 1);
@@ -882,13 +882,17 @@ int main()
             Zn.setVal(-1.8 + 3.6 * (double)k / (double)(Mm - 1), k, 0);
           // White-noise inducing rejects Bias; RBF (+ optional White) only.
           CCmpndKern kernWn(Xn);
-          CRbfKern* prbfWn = new CRbfKern(Xn);
-          prbfWn->setParam(1.0, 0);
-          prbfWn->setParam(1.0, 1);
-          kernWn.addKern(prbfWn);
-          CWhiteKern* pwhWn = new CWhiteKern(Xn);
-          pwhWn->setParam(1e-4, 0);
-          kernWn.addKern(pwhWn);
+          {
+            std::unique_ptr<CRbfKern> prbfWn(new CRbfKern(Xn));
+            prbfWn->setParam(1.0, 0);
+            prbfWn->setParam(1.0, 1);
+            kernWn.addKern(std::move(prbfWn));
+          }
+          {
+            std::unique_ptr<CWhiteKern> pwhWn(new CWhiteKern(Xn));
+            pwhWn->setParam(1e-4, 0);
+            kernWn.addKern(std::move(pwhWn));
+          }
           CSvgp svWn(&kernWn, &Xn, &yn, Zn, 10.0, 0);
           expect(svWn.getInducing()->typeName() == "points",
                  "Phase 0a: default inducing type is points");
@@ -949,10 +953,12 @@ int main()
               for(unsigned int d = 0; d < q; d++)
                 Z.setVal(X.getVal(k * (N / M), d), k, d);
             CCmpndKern kern(X);
-            CRbfKern* prbf = new CRbfKern(X);
-            prbf->setParam(1.0, 0);
-            prbf->setParam(1.0, 1);
-            kern.addKern(prbf);
+            {
+              std::unique_ptr<CRbfKern> prbf(new CRbfKern(X));
+              prbf->setParam(1.0, 0);
+              prbf->setParam(1.0, 1);
+              kern.addKern(std::move(prbf));
+            }
             CSvgp sv(&kern, &X, &y, Z, 5.0, 0);
             sv.naturalGradientStep(1.0);
 
@@ -1024,10 +1030,12 @@ int main()
             for(unsigned int k = 0; k < M; k++)
               Z.setVal(-1.2 + 2.4 * (double)k / (double)(M - 1), k, 0);
             CCmpndKern kern(X);
-            CRbfKern* prbf = new CRbfKern(X);
-            prbf->setParam(1.5, 0);
-            prbf->setParam(1.0, 1);
-            kern.addKern(prbf);
+            {
+              std::unique_ptr<CRbfKern> prbf(new CRbfKern(X));
+              prbf->setParam(1.5, 0);
+              prbf->setParam(1.0, 1);
+              kern.addKern(std::move(prbf));
+            }
             CSvgp sv(&kern, &X, &y, Z, 8.0, 0);
             sv.setInducingType("whitenoise");
             sv.naturalGradientStep(0.8);
@@ -1747,10 +1755,12 @@ int main()
           for(unsigned int k = 0; k < M; k++)
             Z.setVal(-1.2 + 2.4 * (double)k / (double)(M - 1), k, 0);
           CCmpndKern kern(X);
-          CRbfKern* prbf = new CRbfKern(X);
-          prbf->setParam(1.5, 0);
-          prbf->setParam(1.0, 1);
-          kern.addKern(prbf);
+          {
+            std::unique_ptr<CRbfKern> prbf(new CRbfKern(X));
+            prbf->setParam(1.5, 0);
+            prbf->setParam(1.0, 1);
+            kern.addKern(std::move(prbf));
+          }
           CSvgp sv(&kern, &X, &y, Z, beta, 0);
           sv.setInducingType("whitenoise");
           checkLayerApi(sv, X, y, beta, "whitenoise", 5e-4);

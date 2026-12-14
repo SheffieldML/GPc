@@ -8,6 +8,7 @@ Snapshot of remaining raw-pointer ownership after [CIP-0008](../cip0008.md) (`CM
 |------|-----------|
 | `CMatrix::vals` | Destructor / move / deep copy (CIP-0008) |
 | `CComponentKern::components` | `vector<unique_ptr<CKern>>` (CIP-000A) |
+| `CTransformable` transforms | `~CTransformable` calls `clearTransforms()` (CIP-0064); compounds / `CConvKern` `unlinkTransforms()` first |
 | `CGp::pmean` | `shared_ptr<CMean>` (CIP-0042) |
 | `CGp::pInducing` | Raw but **owned**; `~CGp` / setters `delete` |
 

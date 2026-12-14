@@ -418,8 +418,16 @@ class CKern : public CMatInterface, public CStreamInterface, public CTransformab
   void syncParamLeavesFromIndexLists() override;
   virtual void collectPriors(unsigned int offset, vector<pair<unsigned int, CDist*> >& out) const;
   // For compound kernels when a new kernel is added.
+  // Clone path: caller retains kern. Prefer addKern(unique_ptr) for allocated temporaries.
   virtual unsigned int addKern(const CKern* kern)
   {
+    cerr << "You cannot add a kernel to this kernel." << endl;
+    return 0;
+  }
+  // Take-ownership path (CIP-000A / CIP-0064); base refuses — CComponentKern overrides.
+  virtual unsigned int addKern(std::unique_ptr<CKern> kern)
+  {
+    (void)kern;
     cerr << "You cannot add a kernel to this kernel." << endl;
     return 0;
   }
@@ -714,6 +722,11 @@ class CComponentKern : public CKern
   CComponentKern() : CKern() {}
   CComponentKern(unsigned int inDim) : CKern(inDim) {}
   CComponentKern(const CMatrix& X) : CKern(X) {}
+  // Borrowed transforms point into children; unlink before ~CTransformable deletes.
+  virtual ~CComponentKern()
+  {
+    unlinkTransforms();
+  }
   // Components are unique_ptr-owned; shallow copy would share ownership incorrectly.
   CComponentKern(const CComponentKern&) = delete;
   CComponentKern& operator=(const CComponentKern&) = delete;

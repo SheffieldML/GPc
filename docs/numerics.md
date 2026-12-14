@@ -118,7 +118,7 @@ Stability cells: `wn_ls_sweep_*` (point vs white-noise RBF); `greens_var_sweep_*
 
 ## Sparse inducing linear algebra ([CIP-000E](../cip/cip000E.md) / [CIP-0012](../cip/cip0012.md) / [CIP-001B](../cip/cip001B.md))
 
-Runtime flag only (not stored in `.model` files). Toggle with `CGp::setSparseLinalgMode` or `gp … --sparse-linalg stable|lq|legacy` (prefer the long form: short `-L` collides with `--Learn-scales`).
+Runtime flag only (not stored in `.model` files). Toggle with `CGp::setSparseLinalgMode` or `gp … --sparse-linalg stable|lq|legacy` (long-form only; `-L` is `--Learn-scales`).
 
 [CIP-000E](../cip/cip000E.md) introduced the dual-path flag and the first StableFactor forward path (trsm for \(V\)). [CIP-0012](../cip/cip0012.md) **upgraded StableFactor in place** to whitened \(C=I+B\Lambda^{-1}B^\top\) with reverse-mode adjoint gradients — 000E is superseded-complete; the flag and `diagDtcvar` harness remain. [CIP-001B](../cip/cip001B.md) adds the LQ default for collapsed bounds.
 

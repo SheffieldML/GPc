@@ -1,9 +1,11 @@
 /* CIP-0065: CDeepGplvm ELBO and checkGradients. */
 #include <iostream>
+#include <sstream>
 #include <cmath>
 #include <vector>
 #include "CDeepGplvm.h"
 #include "ndlutil.h"
+#include "ndlexceptions.h"
 
 using namespace std;
 
@@ -187,6 +189,211 @@ int testStagedSmoke()
   return 0;
 }
 
+int testCtorErrors()
+{
+  CMatrix Y0(N, D0);
+  CMatrix Y1(N, D1);
+  fillViewY(Y0, 0, 1, 1.0);
+  fillViewY(Y1, 0, 2, 1.2);
+  vector<CMatrix> oneView;
+  oneView.push_back(Y0);
+  CRbfKern* k0 = new CRbfKern(Q_LEAF);
+  k0->setInitParam();
+  vector<CKern*> ksOne;
+  ksOne.push_back(k0);
+  try
+  {
+    CDeepGplvm bad(oneView, ksOne, k0, Q_LEAF, Q_PARENT, M_LEAF, M_PARENT, 0);
+    cout << "FAILURE: expected throw for V=1" << endl;
+    delete k0;
+    return 1;
+  }
+  catch(ndlexceptions::Error&)
+  {
+    delete k0;
+  }
+
+  vector<CMatrix> Ys;
+  Ys.push_back(Y0);
+  Ys.push_back(Y1);
+  CRbfKern* kA = new CRbfKern(Q_LEAF);
+  kA->setInitParam();
+  CRbfKern* kB = new CRbfKern(Q_LEAF);
+  kB->setInitParam();
+  vector<CKern*> ks;
+  ks.push_back(kA);
+  ks.push_back(kB);
+  try
+  {
+    CDeepGplvm bad(Ys, ks, 0, Q_LEAF, Q_PARENT, M_LEAF, M_PARENT, 0);
+    cout << "FAILURE: expected throw for null parent kern" << endl;
+    delete kA;
+    delete kB;
+    return 1;
+  }
+  catch(ndlexceptions::Error&)
+  {
+  }
+
+  CRbfKern* kWrong = new CRbfKern(Q_LEAF); // input dim != qParent
+  kWrong->setInitParam();
+  try
+  {
+    CDeepGplvm bad(Ys, ks, kWrong, Q_LEAF, Q_PARENT, M_LEAF, M_PARENT, 0);
+    cout << "FAILURE: expected throw for parent dim mismatch" << endl;
+    delete kA;
+    delete kB;
+    delete kWrong;
+    return 1;
+  }
+  catch(ndlexceptions::Error&)
+  {
+    delete kWrong;
+  }
+
+  CRbfKern* kP = new CRbfKern(Q_PARENT);
+  kP->setInitParam();
+  try
+  {
+    CDeepGplvm bad(Ys, ks, kP, 0, Q_PARENT, M_LEAF, M_PARENT, 0);
+    cout << "FAILURE: expected throw for qLeaf=0" << endl;
+    delete kA;
+    delete kB;
+    delete kP;
+    return 1;
+  }
+  catch(ndlexceptions::Error&)
+  {
+    delete kA;
+    delete kB;
+    delete kP;
+  }
+
+  cout << "OK: ctor error paths" << endl;
+  return 0;
+}
+
+int testOptimiseDisplayStream()
+{
+  CDeepGplvm* model = makeToy(2); // verbosity > 1 for staged messages
+  model->setDefaultTextProgress(false);
+  model->getLeaf()->setDefaultTextProgress(false);
+  model->getParent()->setDefaultTextProgress(false);
+  model->optimise(3);
+  // verbosity > 2 triggers checkGradients inside optimise when nParams < 120.
+  model->setVerbosity(3);
+  model->optimise(1);
+  model->setVerbosity(2);
+  model->optimiseStaged(2, 2, 2); // hits joint branch + verbosity prints
+
+  ostringstream oss;
+  model->display(oss);
+  if(oss.str().find("Deep GP-LVM") == string::npos)
+  {
+    cout << "FAILURE: display missing header" << endl;
+    delete model;
+    return 1;
+  }
+
+  CMatrix p0(1, model->getOptNumParams());
+  model->getOptParams(p0);
+  ostringstream out;
+  model->writeParamsToStream(out);
+  istringstream in(out.str());
+  CDeepGplvm* model2 = makeToy(0);
+  model2->readParamsFromStream(in);
+  CMatrix p1(1, model2->getOptNumParams());
+  model2->getOptParams(p1);
+  double maxDiff = 0.0;
+  for(unsigned int i = 0; i < p0.getCols(); i++)
+  {
+    const double d = fabs(p0.getVal(i) - p1.getVal(i));
+    if(d > maxDiff)
+      maxDiff = d;
+  }
+  if(maxDiff > 1e-10)
+  {
+    cout << "FAILURE: stream round-trip maxDiff=" << maxDiff << endl;
+    delete model;
+    delete model2;
+    return 1;
+  }
+
+  // Stream format errors.
+  {
+    istringstream bad("baseType=mrd\n");
+    try
+    {
+      model2->readParamsFromStream(bad);
+      cout << "FAILURE: expected bad baseType throw" << endl;
+      delete model;
+      delete model2;
+      return 1;
+    }
+    catch(ndlexceptions::StreamFormatError&)
+    {
+    }
+  }
+  {
+    ostringstream good;
+    model->writeParamsToStream(good);
+    string s = good.str();
+    size_t pos = s.find("type=deepgplvm");
+    if(pos == string::npos)
+    {
+      cout << "FAILURE: stream missing type=deepgplvm" << endl;
+      delete model;
+      delete model2;
+      return 1;
+    }
+    s.replace(pos, string("type=deepgplvm").size(), "type=mrd");
+    istringstream bad(s);
+    try
+    {
+      model2->readParamsFromStream(bad);
+      cout << "FAILURE: expected bad type throw" << endl;
+      delete model;
+      delete model2;
+      return 1;
+    }
+    catch(ndlexceptions::StreamFormatError&)
+    {
+    }
+  }
+  {
+    ostringstream good;
+    model->writeParamsToStream(good);
+    string s = good.str();
+    size_t pos = s.find("qLeaf=");
+    if(pos == string::npos)
+    {
+      cout << "FAILURE: stream missing qLeaf" << endl;
+      delete model;
+      delete model2;
+      return 1;
+    }
+    // Force qLeaf mismatch against the constructed model2 widths.
+    s.replace(pos, string("qLeaf=2").size(), "qLeaf=9");
+    istringstream bad(s);
+    try
+    {
+      model2->readParamsFromStream(bad);
+      cout << "FAILURE: expected qLeaf mismatch throw" << endl;
+      delete model;
+      delete model2;
+      return 1;
+    }
+    catch(ndlexceptions::StreamFormatError&)
+    {
+    }
+  }
+
+  delete model;
+  delete model2;
+  cout << "OK: optimise / display / stream" << endl;
+  return 0;
+}
+
 } // namespace
 
 int main()
@@ -196,6 +403,8 @@ int main()
   fails += testGradYHook();
   fails += testCheckGradients();
   fails += testStagedSmoke();
+  fails += testCtorErrors();
+  fails += testOptimiseDisplayStream();
   if(fails == 0)
     cout << "All DeepGplvm tests passed." << endl;
   else

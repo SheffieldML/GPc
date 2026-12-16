@@ -105,6 +105,7 @@ Code Improvement Proposals (CIPs) document design decisions, track implementatio
 - [CIP-0062](./cip0062.md): Control-variable MCMC for dense GP latents at fixed hyperparameters (**Closed** — 2026-12-14; \(D=1\); `gp cvar` CLI follow-up; Phase 5 deferred; `compressed: true`). Second sampler for [REQ-0020](../requirements/req0020_posterior-samples-of-latent-functions.md); feeds [REQ-0022](../requirements/req0022_ess-vs-approx-verification.md). Core for [CIP-0063](./cip0063.md).
 - [CIP-0063](./cip0063.md): Nonlinear ODE likelihoods for GP latent forces, sampled with control variables (**Closed** — 2026-12-14; Phases 0–4; Phase 5 / `gp tfode` / p53 fixtures deferred; `compressed: true`). Implements [REQ-0027](../requirements/req0027_nonlinear-latent-force-ode-likelihoods.md); builds on [CIP-0062](./cip0062.md); lifts [REQ-001F](../requirements/req001F_latent-force-kernels.md) nonlinear non-goal.
 - [CIP-0064](./cip0064.md): Heap leak and memory-error gates — hard ASan/LSan Tier A/B merge gate + soft Valgrind memcheck (**Closed**, compressed). Extends [REQ-0002](../requirements/req0002_runnable-verification.md); follows [CIP-0008](./cip0008.md) / [CIP-000A](./cip000A.md) ownership work.
+- [CIP-0065](./cip0065.md): Collapsed deep GP-LVM for Damianou & Lawrence 2013 toy hierarchy (**Implemented**). Implements [REQ-0028](../requirements/req0028_collapsed-deep-gp-lvm.md); library only. Public notebook: SheffieldML/notebook CIP-000D. Distinct from DSVI [CIP-0035](./cip0035.md).
 
 ## Creating a Good CIP
 

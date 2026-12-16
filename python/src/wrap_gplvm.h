@@ -16,6 +16,7 @@
 #include "CMatrix.h"
 #include "CModelDescription.h"
 #include "CMrd.h"
+#include "CDeepGplvm.h"
 #include "CNoise.h"
 #include "CSviBayesGplvm.h"
 
@@ -178,6 +179,52 @@ private:
   unsigned int numActive = 10;
   std::string kernelType;
   std::unique_ptr<CMrd> model;
+};
+
+// CIP-0065 / REQ-0028: collapsed deep GP-LVM (MRD leaf + BGPLVM parent).
+class PyDeepGplvm
+{
+public:
+  PyDeepGplvm(py::sequence Ylist,
+              unsigned int q_leaf = 2,
+              unsigned int q_parent = 1,
+              unsigned int num_inducing_leaf = 10,
+              unsigned int num_inducing_parent = 10,
+              py::object leaf_kernel = py::none(),
+              py::object parent_kernel = py::none(),
+              bool ard = true,
+              int verbosity = 0);
+
+  void optimize(unsigned int iters = 100,
+                bool messages = false,
+                py::object callback = py::none());
+  void optimize_staged(unsigned int iters_leaf = 50,
+                       unsigned int iters_parent = 50,
+                       unsigned int iters_joint = 0,
+                       bool messages = false);
+  double objective() const;
+  double elbo() const;
+
+  py::array_t<double> leaf_latent_mean() const;
+  py::array_t<double> leaf_latent_variance() const;
+  py::array_t<double> parent_latent_mean() const;
+  py::array_t<double> parent_latent_variance() const;
+  py::array_t<double> leaf_input_scales(unsigned int view) const;
+
+  ModelDescription describe() const;
+  std::string to_string() const;
+
+  unsigned int n() const;
+  unsigned int q_leaf() const { return qLeaf; }
+  unsigned int q_parent() const { return qParent; }
+  unsigned int num_views() const;
+  std::string approx() const { return "deepgplvm"; }
+
+private:
+  unsigned int qLeaf = 2;
+  unsigned int qParent = 1;
+  std::string kernelType;
+  std::unique_ptr<CDeepGplvm> model;
 };
 
 // CIP-005C Wave 2 / CIP-0030 Phase 4b: Python façade for CSviBayesGplvm.

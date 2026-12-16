@@ -273,6 +273,26 @@ double CBayesGplvm::logLikelihood() const
   return varDtcBound() - klDivergence();
 }
 
+void CBayesGplvm::setObservations(const CMatrix& Yin)
+{
+  DIMENSIONMATCH(Yin.getRows() == numData && Yin.getCols() == outputDim);
+  Y.deepCopy(Yin);
+  setKupToDate(false);
+}
+
+void CBayesGplvm::computeVarDtcGradY(CMatrix& gY) const
+{
+  updateCaches();
+  DIMENSIONMATCH(gY.getRows() == numData && gY.getCols() == outputDim);
+  // L contains -0.5 β ||Y||_F^2 + 0.5 ||Vf||_F^2 with Vf = β W Y, W=LBiLmiPsi1.
+  // ∂L/∂Y = -β Y + β W^T Vf.
+  gY.deepCopy(Y);
+  gY.scale(-beta);
+  CMatrix term(numData, outputDim);
+  term.gemm(LBiLmiPsi1, LBiLmiPsi1Vf, beta, 0.0, "t", "n");
+  gY.axpy(term, 1.0);
+}
+
 void CBayesGplvm::setLatents(const CMatrix& muIn, const CMatrix& SIn, const CMatrix& ZIn)
 {
   DIMENSIONMATCH(muIn.getRows() == numData && muIn.getCols() == latentDim);

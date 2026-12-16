@@ -1072,6 +1072,179 @@ std::string PySviBayesGplvm::to_string() const
   return os.str();
 }
 
+// ─── PyDeepGplvm (CIP-0065) ─────────────────────────────────────────────────
+
+PyDeepGplvm::PyDeepGplvm(py::sequence Ylist,
+                         unsigned int q_leaf,
+                         unsigned int q_parent,
+                         unsigned int num_inducing_leaf,
+                         unsigned int num_inducing_parent,
+                         py::object leaf_kernel,
+                         py::object parent_kernel,
+                         bool ard,
+                         int verbosity)
+  : qLeaf(q_leaf), qParent(q_parent)
+{
+  if(qLeaf < 1 || qParent < 1)
+    throw ndlexceptions::Error("q_leaf and q_parent must be >= 1");
+
+  const py::ssize_t V = py::len(Ylist);
+  if(V < 2)
+    throw ndlexceptions::Error("DeepGPLVM requires at least two views in Ylist");
+
+  std::vector<CMatrix> Ys;
+  Ys.reserve(static_cast<size_t>(V));
+  for(py::ssize_t v = 0; v < V; ++v)
+  {
+    py::array_t<double, py::array::c_style | py::array::forcecast> arr =
+        py::reinterpret_borrow<
+            py::array_t<double, py::array::c_style | py::array::forcecast>>(
+            Ylist[v]);
+    CMatrix Yv = matrixFromNumpy(arr);
+    checkY(Yv);
+    Ys.push_back(Yv);
+  }
+  for(size_t v = 1; v < Ys.size(); ++v)
+    if(Ys[v].getRows() != Ys[0].getRows())
+      throw ndlexceptions::Error("All DeepGPLVM views must share the same N");
+
+  const unsigned int N = Ys[0].getRows();
+  if(num_inducing_leaf < 1 || num_inducing_leaf > N
+     || num_inducing_parent < 1 || num_inducing_parent > N)
+    throw ndlexceptions::Error("num_inducing_* must be in 1..N");
+
+  std::vector<CKern*> leafKerns;
+  leafKerns.reserve(static_cast<size_t>(V));
+  std::ostringstream label;
+  for(py::ssize_t v = 0; v < V; ++v)
+  {
+    std::string lab;
+    leafKerns.push_back(makeMrdViewKern(qLeaf, leaf_kernel, ard, lab));
+    if(v > 0)
+      label << ",";
+    label << lab;
+  }
+  std::string parentLab;
+  CKern* parentKern = makeMrdViewKern(qParent, parent_kernel, ard, parentLab);
+  label << "|parent:" << parentLab;
+  kernelType = label.str();
+
+  ndlutil::init_genrand(0);
+  model = std::make_unique<CDeepGplvm>(Ys, leafKerns, parentKern, qLeaf, qParent,
+                                       num_inducing_leaf, num_inducing_parent,
+                                       verbosity);
+  model->setDefaultOptimiser(CDeepGplvm::SCG);
+}
+
+void PyDeepGplvm::optimize(unsigned int iters, bool messages, py::object callback)
+{
+  (void)messages;
+  model->clearOptimiserObservers();
+  model->setDefaultTextProgress(false);
+  model->setVerbosity(0);
+  const bool haveCallback = !(callback.is_none());
+  if(haveCallback)
+  {
+    py::object cb = callback;
+    model->addOptimiserObserver([cb](const OptimiserEvent& e) {
+      py::gil_scoped_acquire acquire;
+      cb(e);
+    });
+  }
+  {
+    py::gil_scoped_release release;
+    model->optimise(iters);
+  }
+  model->clearOptimiserObservers();
+  model->setDefaultTextProgress(true);
+}
+
+void PyDeepGplvm::optimize_staged(unsigned int iters_leaf,
+                                  unsigned int iters_parent,
+                                  unsigned int iters_joint,
+                                  bool messages)
+{
+  (void)messages;
+  model->setVerbosity(0);
+  {
+    py::gil_scoped_release release;
+    model->optimiseStaged(iters_leaf, iters_parent, iters_joint);
+  }
+}
+
+double PyDeepGplvm::objective() const
+{
+  return model->computeObjectiveVal();
+}
+
+double PyDeepGplvm::elbo() const
+{
+  return model->logLikelihood();
+}
+
+py::array_t<double> PyDeepGplvm::leaf_latent_mean() const
+{
+  return matrixToNumpy(model->getLeafMu());
+}
+
+py::array_t<double> PyDeepGplvm::leaf_latent_variance() const
+{
+  return matrixToNumpy(model->getLeaf()->getS());
+}
+
+py::array_t<double> PyDeepGplvm::parent_latent_mean() const
+{
+  return matrixToNumpy(model->getParentMu());
+}
+
+py::array_t<double> PyDeepGplvm::parent_latent_variance() const
+{
+  return matrixToNumpy(model->getParent()->getS());
+}
+
+py::array_t<double> PyDeepGplvm::leaf_input_scales(unsigned int view) const
+{
+  std::vector<double> scales;
+  model->getLeaf()->getInputScales(view, scales);
+  py::array_t<double> out(static_cast<py::ssize_t>(scales.size()));
+  auto r = out.mutable_unchecked<1>();
+  for(size_t i = 0; i < scales.size(); ++i)
+    r(static_cast<py::ssize_t>(i)) = scales[i];
+  return out;
+}
+
+ModelDescription PyDeepGplvm::describe() const
+{
+  ModelDescription desc;
+  desc.title = "DeepGPLVM";
+  {
+    std::ostringstream oss;
+    oss << "N=" << model->getNumData() << " V=" << model->getNumViews()
+        << " qLeaf=" << qLeaf << " qParent=" << qParent;
+    desc.headerLines.push_back(oss.str());
+  }
+  desc.headerLines.push_back(std::string("kernel=") + kernelType);
+  desc.hasLogLikelihood = true;
+  desc.logLikelihood = model->logLikelihood();
+  desc.optNumParams = static_cast<int>(model->getOptNumParams());
+  return desc;
+}
+
+std::string PyDeepGplvm::to_string() const
+{
+  return modelDescriptionToString(describe());
+}
+
+unsigned int PyDeepGplvm::n() const
+{
+  return model->getNumData();
+}
+
+unsigned int PyDeepGplvm::num_views() const
+{
+  return model->getNumViews();
+}
+
 // ─── bind_gplvm ─────────────────────────────────────────────────────────────
 
 void bind_gplvm(py::module_& m)
@@ -1214,6 +1387,51 @@ void bind_gplvm(py::module_& m)
       .def_property_readonly("num_inducing", &PyMRD::num_inducing)
       .def_property_readonly("kernel_type", &PyMRD::kernel_type)
       .def_property_readonly("approx", &PyMRD::approx);
+
+  py::class_<PyDeepGplvm>(
+      m,
+      "DeepGPLVM",
+      "Collapsed deep GP-LVM (CDeepGplvm; CIP-0065).\n"
+      "Prefer gpc.models.DeepGPLVM(Ylist, q_leaf, q_parent, ...).")
+      .def(py::init<py::sequence, unsigned int, unsigned int, unsigned int,
+                    unsigned int, py::object, py::object, bool, int>(),
+           py::arg("Ylist"),
+           py::arg("q_leaf") = 2,
+           py::arg("q_parent") = 1,
+           py::arg("num_inducing_leaf") = 10,
+           py::arg("num_inducing_parent") = 10,
+           py::arg("leaf_kernel") = py::none(),
+           py::arg("parent_kernel") = py::none(),
+           py::arg("ard") = true,
+           py::arg("verbosity") = 0,
+           "Two-view+ hierarchy: MRD leaf (q_leaf) under a BGPLVM parent (q_parent).")
+      .def("optimize", &PyDeepGplvm::optimize,
+           py::arg("iters") = 100,
+           py::arg("messages") = false,
+           py::arg("callback") = py::none(),
+           "Joint SCG on leaf + parent.")
+      .def("optimize_staged", &PyDeepGplvm::optimize_staged,
+           py::arg("iters_leaf") = 50,
+           py::arg("iters_parent") = 50,
+           py::arg("iters_joint") = 0,
+           py::arg("messages") = false,
+           "Leaf then parent (optional joint) warm-start.")
+      .def("objective", &PyDeepGplvm::objective, "Negative ELBO.")
+      .def("elbo", &PyDeepGplvm::elbo, "Evidence lower bound (one KL per layer).")
+      .def("leaf_latent_mean", &PyDeepGplvm::leaf_latent_mean)
+      .def("leaf_latent_variance", &PyDeepGplvm::leaf_latent_variance)
+      .def("parent_latent_mean", &PyDeepGplvm::parent_latent_mean)
+      .def("parent_latent_variance", &PyDeepGplvm::parent_latent_variance)
+      .def("leaf_input_scales", &PyDeepGplvm::leaf_input_scales, py::arg("view"),
+           "Leaf-view RBF-ARD input scales (length q_leaf).")
+      .def("describe", &PyDeepGplvm::describe)
+      .def("__str__", &PyDeepGplvm::to_string)
+      .def("__repr__", &PyDeepGplvm::to_string)
+      .def_property_readonly("n", &PyDeepGplvm::n)
+      .def_property_readonly("q_leaf", &PyDeepGplvm::q_leaf)
+      .def_property_readonly("q_parent", &PyDeepGplvm::q_parent)
+      .def_property_readonly("num_views", &PyDeepGplvm::num_views)
+      .def_property_readonly("approx", &PyDeepGplvm::approx);
 
   // CIP-005C Wave 2 / CIP-0030 Phase 4b: SVI Bayesian GPLVM.
   py::class_<PySviBayesGplvm>(

@@ -67,9 +67,13 @@ target_link_libraries(gpc_mrd PUBLIC gpc_lib)
 gpc_add_test(testMrd ${GPC_ROOT}/testMrd.cpp)
 target_link_libraries(testMrd PRIVATE gpc_mrd)
 
+# CIP-0065: CDeepGplvm is in gpc_lib (with CMrd / CBayesGplvm).
+gpc_add_test(testDeepGplvm ${GPC_ROOT}/testDeepGplvm.cpp)
+target_link_libraries(testDeepGplvm PRIVATE gpc_lib)
+
 # Fixture-backed suites need _NDLMATIO for numeric .mat loads (same as make USE_MATIO=1).
 if(NOT GPC_USE_MATIO)
   set_tests_properties(
-    testDist testKern testNoise testMatrix testGp testCGp testPsi testBayesGplvm testMrd
+    testDist testKern testNoise testMatrix testGp testCGp testPsi testBayesGplvm testMrd testDeepGplvm
     PROPERTIES DISABLED TRUE)
 endif()

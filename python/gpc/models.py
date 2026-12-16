@@ -19,6 +19,7 @@ from ._gpc import GPRegression as _GPRegression
 from ._gpc import GpcError
 from ._gpc import IVM as _IVM
 from ._gpc import MRD as _MRD
+from ._gpc import DeepGPLVM as _DeepGPLVM
 from ._gpc import OptimiserEvent
 from ._gpc import CSvgp as _CSvgp
 from ._gpc import SparseGPRegression as _SparseGPRegression
@@ -673,6 +674,85 @@ class MRD(_MRD):
 
 
 
+
+
+class DeepGPLVM(_DeepGPLVM):
+    """Collapsed deep GP-LVM (``CDeepGplvm``; CIP-0065 / REQ-0028).
+
+    Two latent layers: an MRD leaf on ``Ylist`` (widths ``q_leaf``) under a
+    Bayesian GP-LVM parent (width ``q_parent``) that observes the leaf mean.
+    Distinct from :class:`DeepGP` (supervised doubly stochastic VI).
+    """
+
+    def __init__(
+        self,
+        Ylist: Any,
+        q_leaf: int = 2,
+        q_parent: int = 1,
+        num_inducing_leaf: int = 10,
+        num_inducing_parent: int = 10,
+        leaf_kernel: Any = None,
+        parent_kernel: Any = None,
+        ard: bool = True,
+        verbosity: int = 0,
+    ) -> None:
+        super().__init__(
+            Ylist,
+            q_leaf=q_leaf,
+            q_parent=q_parent,
+            num_inducing_leaf=num_inducing_leaf,
+            num_inducing_parent=num_inducing_parent,
+            leaf_kernel=leaf_kernel,
+            parent_kernel=parent_kernel,
+            ard=ard,
+            verbosity=verbosity,
+        )
+
+    def __str__(self) -> str:  # noqa: D105
+        return format_model_description(
+            self.describe(),
+            name="Deep GPLVM",
+            objective=self.objective(),
+        )
+
+    def __repr__(self) -> str:  # noqa: D105
+        return self.__str__()
+
+    def optimize(
+        self,
+        iters: int = 100,
+        messages: bool = False,
+        callback: Callable[[OptimiserEvent], Any] | None = None,
+    ) -> None:
+        """Joint SCG on leaf and parent."""
+        _DeepGPLVM.optimize(
+            self,
+            iters=iters,
+            messages=False,
+            callback=_build_callback(
+                self,
+                messages=messages,
+                callback=callback,
+                display_name="DeepGPLVM",
+                max_iters=iters,
+            ),
+        )
+
+    def optimize_staged(
+        self,
+        iters_leaf: int = 50,
+        iters_parent: int = 50,
+        iters_joint: int = 0,
+        messages: bool = False,
+    ) -> None:
+        """Leaf then parent warm-start (optional joint), matching Matlab demos."""
+        _DeepGPLVM.optimize_staged(
+            self,
+            iters_leaf=iters_leaf,
+            iters_parent=iters_parent,
+            iters_joint=iters_joint,
+            messages=messages,
+        )
 
 
 class DeepGP(_DeepGP):
@@ -2025,6 +2105,7 @@ __all__ = [
     "BayesianGPLVM",
     "BayesianGPLVMMiniBatch",
     "MRD",
+    "DeepGPLVM",
     "DeepGP",
     "CSvgp",
     "SVGP",

@@ -43,6 +43,13 @@ public:
   // Copy shared latents into this view (MRD).
   void setLatents(const CMatrix& muIn, const CMatrix& SIn, const CMatrix& ZIn);
 
+  // Replace observations (same N x D). Used when a parent deep-GP-LVM layer
+  // treats a child latent mean as Y (CIP-0065). Invalidates caches.
+  void setObservations(const CMatrix& Yin);
+
+  // ∂ varDtcBound / ∂Y after updateCaches(). Shape N x D.
+  void computeVarDtcGradY(CMatrix& gY) const;
+
   // K_uu diagonal jitter used before the Cholesky of Kmm. Default 1e-8 matches
   // GPy's historical minibatch VarDTC; the interchange path sets 1e-6 to match
   // the sparse-regression / GP-LVM goldens (gp-scuderia CIP-0006).

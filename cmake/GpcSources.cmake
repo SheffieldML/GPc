@@ -33,6 +33,8 @@ set(GPC_LIBGP_CXX_SOURCES
   ${GPC_ROOT}/CGplvm.cpp
   ${GPC_ROOT}/CBayesGplvm.cpp
   ${GPC_ROOT}/CMrd.cpp
+  # CIP-0065: collapsed deep GP-LVM (needed by gpc.models.DeepGPLVM).
+  ${GPC_ROOT}/CDeepGplvm.cpp
   # CIP-0035 / CIP-002A: SVGP stack + Adam (needed by gpc.models.DeepGP).
   ${GPC_ROOT}/CSvgp.cpp
   ${GPC_ROOT}/CAdam.cpp
@@ -62,7 +64,7 @@ set(GPC_LIBGP_FORTRAN_SOURCES
 )
 
 set(GPC_IVM_EXTRA_SOURCES)
-# CGplvm / CBayesGplvm / CMltools / SVGP / Adam / CDeepGp live in gpc_lib.
+# CGplvm / CBayesGplvm / CMrd / CDeepGplvm / CMltools / SVGP / Adam / CDeepGp live in gpc_lib.
 set(GPC_GPLVM_EXTRA_SOURCES)
 # SVI Bayesian GPLVM only — collapsed Bayes GPLVM and SVGP/Adam are in gpc_lib.
 set(GPC_BGPLVM_EXTRA_SOURCES

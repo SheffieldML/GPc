@@ -4,6 +4,8 @@
 #include <cmath>
 #include <limits>
 
+#include <pybind11/stl.h>
+
 #include "CEss.h"
 #include "CHmc.h"
 #include "matrix_numpy.h"

@@ -1,7 +1,7 @@
 ---
 id: "0029"
 title: "gpc matches the GPy 1.20.0 modelling surface and defaults"
-status: "Proposed"
+status: "In Progress"
 priority: "High"
 created: "2026-12-22"
 last_updated: "2026-12-22"
@@ -41,6 +41,10 @@ GPy's dates: scope checkpoint 2027-01-11, rc1 2027-01-25, final 2027-02-15. A `g
 - **External Links**: GPy CIP-001F (GPy 1.20 release plan); GPy CIP-0013 (sparse LQ default); GPy CIP-001C (aperiodic Matérn)
 
 ## Progress Updates
+
+### 2026-12-22 (CIP-0066 Accepted)
+
+CIP-0066 Accepted with the sparse default flipping to `lq` to match GPy 1.20. Status → In Progress.
 
 ### 2026-12-22
 

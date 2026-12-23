@@ -157,3 +157,35 @@ diagWeightSpaceRidge
 testEp
 .buildflags
 *.d
+
+# gcov coverage output
+*.gcov
+*.gcda
+*.gcno
+
+# makefile test and benchmark binaries
+testCholAdjoint
+testDeepGp
+testEpBlock
+testEss
+testInterchange
+testKern
+testMatrix
+testMeanEp
+testNoiseBlock
+testNoiseInLikelihood
+testParamPaths
+testRobustMax
+testSdeKern
+testSdePhase3
+testSoftmax
+testStateSpace
+testSvgp
+testSvgpBlock
+testTransform
+benchmarkInlaGpy
+
+# Files written by the test binaries
+crap_*
+linear_model
+mlp_model

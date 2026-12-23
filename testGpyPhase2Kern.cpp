@@ -12,6 +12,10 @@
 //   7. Input gradients (getGradX, getDiagGradX) agree with finite differences; they
 //      are zero in inactive input columns. GPy 1.16rc2 has none, so there is no GPy check.
 //
+// CIP-0066 Phase 2 adds AperiodicMatern32/52 (GPy 1.20), K = Matern - PeriodicMatern with
+// shared variance and lengthscale: the identity, Kdiag, symmetry, PSD, streams, copy/clone,
+// guards (a failed setParam leaves the kernel unchanged), parameter and input gradients.
+//
 // Agreement with GPy's PeriodicExponential values and gradients is checked from
 // Python (tests/test_cip004a_phase2_gpy_parity.py); this file checks the C++ kernel.
 
@@ -22,6 +26,7 @@
 #include <sstream>
 #include <string>
 
+#include "CDist.h"
 #include "CKern.h"
 #include "CMatrix.h"
 #include "ndlexceptions.h"
@@ -623,6 +628,297 @@ static void testMatern52Gradients()
   fdCheckDiagGradX("matern52 1-D", k, X, 0);
 }
 
+// CIP-0066 Phase 2: AperiodicMatern32/52 (GPy 1.20): K = Matern(variance, lengthscale) minus
+// PeriodicMatern(variance, lengthscale, period).
+template <class TAper>
+static void testAperiodicApi(const string& tag);
+
+template <class TAper, class TMatern, class TPer>
+static void testAperiodic(const string& tag)
+{
+  TAper k(1, 6, 0.0, 4.0 * M_PI);
+  k.setParam(1.7, 0);
+  k.setParam(0.8, 1);
+  k.setParam(2.5, 2);
+  checkTrue(tag + " default name", k.getName() == (tag == "aperiodicmatern32" ? "AperiodicMatern32" : "AperiodicMatern52"));
+  checkTrue(tag + " type", k.getType() == tag);
+
+  // Decomposition against the two component kernels.
+  const unsigned int n = 18;
+  CMatrix X = column(grid(n, -1.0, 6.0));
+  CMatrix X2 = column(grid(7, -0.5, 5.5));
+  TMatern km(1);
+  km.setParam(0.8, 0);  // Matern order: lengthscale, variance
+  km.setParam(1.7, 1);
+  TPer kp(1, 6, 0.0, 4.0 * M_PI);
+  kp.setParam(1.7, 0);
+  kp.setParam(0.8, 1);
+  kp.setParam(2.5, 2);
+  CMatrix K(n, 7), Km(n, 7), Kp(n, 7);
+  k.compute(K, X, X2);
+  km.compute(Km, X, X2);
+  kp.compute(Kp, X, X2);
+  Km.axpy(Kp, -1.0);
+  checkNear(tag + " K = Matern - periodic", maxAbsDiff(K, Km), 0.0, 1e-12);
+
+  CMatrix Kg(n, n), Kg2(n, n);
+  k.compute(Kg, X);
+  k.compute(Kg2, X, X);
+  checkNear(tag + " compute(K,X) == compute(K,X,X)", maxAbsDiff(Kg, Kg2), 0.0, 1e-13);
+  for(unsigned int i = 0; i < n; i++)
+    checkNear(tag + " Kdiag at " + to_string(i), k.diagComputeElement(X, i), Kg.getVal(i, i), 1e-12);
+  double asym = 0.0;
+  for(unsigned int i = 0; i < n; i++)
+    for(unsigned int j = 0; j < n; j++)
+      asym = std::max(asym, std::fabs(Kg.getVal(i, j) - Kg.getVal(j, i)));
+  checkNear(tag + " symmetric", asym, 0.0, 1e-12);
+  for(unsigned int trial = 0; trial < 5; trial++)
+  {
+    double q = 0.0;
+    for(unsigned int i = 0; i < n; i++)
+      for(unsigned int j = 0; j < n; j++)
+        q += std::sin(0.3 * (i + 1) * (trial + 1)) * Kg.getVal(i, j) * std::sin(0.3 * (j + 1) * (trial + 1));
+    checkTrue(tag + " PSD trial " + to_string(trial), q >= -1e-10);
+  }
+
+  // Stream round-trip, copy and clone.
+  stringstream ss;
+  writeKernToStream(k, ss);
+  unique_ptr<CKern> kr(readKernFromStream(ss));
+  checkTrue(tag + " stream type", kr->getType() == tag);
+  checkTrue(tag + " stream equals", kr->equals(k));
+  CMatrix Kr(n, n);
+  kr->compute(Kr, X);
+  checkNear(tag + " stream round-trip K", maxAbsDiff(Kg, Kr), 0.0, 1e-12);
+  TAper kc(k);
+  CMatrix Kc(n, n);
+  kc.compute(Kc, X);
+  checkNear(tag + " copy K", maxAbsDiff(Kg, Kc), 0.0, 1e-12);
+  unique_ptr<CKern> kcl(k.clone());
+  kcl->setParam(3.0, 2);
+  checkNear(tag + " clone is independent", k.getParam(2), 2.5, 0.0);
+
+  // Guards.
+  bool threw = false;
+  try { TAper bad(2, 5, 0.0, 4.0 * M_PI); } catch(const ndlexceptions::Error&) { threw = true; }
+  checkTrue(tag + " rejects inDim != 1", threw);
+  threw = false;
+  try { TAper bad(1, 0, 0.0, 4.0 * M_PI); } catch(const ndlexceptions::Error&) { threw = true; }
+  checkTrue(tag + " rejects n_freq < 1", threw);
+  threw = false;
+  try { TAper bad(1, 5, 2.0, 2.0); } catch(const ndlexceptions::Error&) { threw = true; }
+  checkTrue(tag + " rejects upper <= lower", threw);
+  threw = false;
+  try { k.setParam(-1.0, 0); } catch(const ndlexceptions::Error&) { threw = true; }
+  checkTrue(tag + " rejects negative variance", threw);
+  checkNear(tag + " failed setParam leaves variance", k.getParam(0), 1.7, 0.0);
+
+  // Parameter gradients, per-index and bulk.
+  struct Case { double variance, lengthscale, period; unsigned int nFreq; double lower, upper; };
+  const Case cases[] = {
+    {1.0, 1.0, 2.0 * M_PI, 10, 0.0, 4.0 * M_PI},
+    {2.3, 0.7, 3.0, 6, 0.0, 4.0 * M_PI},
+    {0.5, 2.5, 1.2, 4, -1.0, 3.0},
+  };
+  for(const Case& c : cases)
+  {
+    TAper kk(1, c.nFreq, c.lower, c.upper);
+    kk.setParam(c.variance, 0);
+    kk.setParam(c.lengthscale, 1);
+    kk.setParam(c.period, 2);
+    CMatrix Xa = column(grid(9, c.lower - 1.0, c.upper + 1.0));
+    CMatrix Xb = column(grid(7, c.lower - 0.5, c.upper + 0.5));
+    const string ctag = tag + " var=" + to_string(c.variance) + " len=" + to_string(c.lengthscale);
+    fdCheck("self " + ctag, kk, Xa, Xa);
+    fdCheck("cross " + ctag, kk, Xa, Xb);
+    const CMatrix cov = weights(9, 7);
+    CMatrix g(1, 3);
+    kk.getGradParams(g, Xa, Xb, cov, false);
+    for(unsigned int p = 0; p < 3; p++)
+      checkNear(ctag + " bulk grad " + to_string(p), g.getVal(p), kk.getGradParam(p, Xa, Xb, cov), 1e-12);
+  }
+
+  // Input gradients, 1-D and with the input in the second of two columns.
+  CMatrix Xs = column(grid(6, -1.0, 4.5));
+  for(unsigned int row : {0u, 3u, 5u})
+    fdCheckGradX(tag + " 1-D", k, Xs, row, X2, 0);
+  fdCheckDiagGradX(tag + " 1-D", k, Xs, 0);
+  TAper k2(1, 6, 0.0, 4.0 * M_PI);
+  k2.setParam(1.6, 0);
+  k2.setParam(0.9, 1);
+  k2.setParam(2.7, 2);
+  k2.setActiveDims({1});
+  CMatrix X2d(6, 2), X2e(5, 2);
+  vector<double> xs = grid(6, -1.0, 4.5), zs = grid(5, -0.5, 5.0);
+  for(unsigned int i = 0; i < 6; i++) { X2d.setVal(0.3 * i - 1.0, i, 0); X2d.setVal(xs[i], i, 1); }
+  for(unsigned int i = 0; i < 5; i++) { X2e.setVal(-0.7 + 0.2 * i, i, 0); X2e.setVal(zs[i], i, 1); }
+  for(unsigned int row : {1u, 4u})
+  {
+    fdCheckGradX(tag + " two-column", k2, X2d, row, X2e, 1);
+    CMatrix g(5, 2);
+    k2.getGradX(g, X2d, row, X2e, false);
+    for(unsigned int i = 0; i < 5; i++)
+      checkNear(tag + " two-column inactive gradX", g.getVal(i, 0), 0.0, 0.0);
+  }
+  fdCheckDiagGradX(tag + " two-column", k2, X2d, 1);
+
+  testAperiodicApi<TAper>(tag);
+}
+
+// Accessors, the self-covariance and prior-regularised gradient paths, addG accumulation,
+// index and stream guards, and GPy name resolution inside a compound kernel.
+template <class TAper>
+static void testAperiodicApi(const string& tag)
+{
+  TAper k(1, 6, 0.0, 4.0 * M_PI);
+  k.setParam(1.4, 0);
+  k.setParam(0.9, 1);
+  k.setParam(2.6, 2);
+  checkTrue(tag + " getNFreq", k.getNFreq() == 6);
+  checkNear(tag + " getLower", k.getLower(), 0.0, 0.0);
+  checkNear(tag + " getUpper", k.getUpper(), 4.0 * M_PI, 0.0);
+  checkNear(tag + " getWhite", k.getWhite(), 0.0, 0.0);
+  k.setVariance(2.1);
+  checkNear(tag + " setVariance/getVariance", k.getVariance(), 2.1, 0.0);
+  checkNear(tag + " setVariance sets param 0", k.getParam(0), 2.1, 0.0);
+
+  const unsigned int n = 8;
+  CMatrix X = column(grid(n, -1.0, 5.0));
+  // The self-covariance overloads take a symmetric covariance gradient.
+  CMatrix cov = weights(n, n);
+  for(unsigned int i = 0; i < n; i++)
+    for(unsigned int j = 0; j < i; j++)
+    {
+      const double s = 0.5 * (cov.getVal(i, j) + cov.getVal(j, i));
+      cov.setVal(s, i, j);
+      cov.setVal(s, j, i);
+    }
+  cov.setSymmetric(true);
+  CMatrix gSelf(1, 3), gCross(1, 3);
+  k.getGradParams(gSelf, X, cov, false);
+  k.getGradParams(gCross, X, X, cov, false);
+  for(unsigned int p = 0; p < 3; p++)
+  {
+    checkNear(tag + " self bulk grad " + to_string(p), gSelf.getVal(p), gCross.getVal(p), 1e-12);
+    checkNear(tag + " self getGradParam " + to_string(p), k.getGradParam(p, X, cov), gSelf.getVal(p), 1e-12);
+  }
+
+  // regularise=true adds the prior gradient on top of the likelihood part.
+  CGaussianDist* prior = new CGaussianDist();
+  prior->setParam(1.0, 0);
+  k.addPrior(prior, 0);
+  CMatrix priorOnly(1, 3);
+  priorOnly.zeros();
+  k.addPriorGrad(priorOnly);
+  checkTrue(tag + " prior gradient is non-zero", std::fabs(priorOnly.getVal(0)) > 1e-6);
+  CMatrix gRegSelf(1, 3), gRegCross(1, 3);
+  k.getGradParams(gRegSelf, X, cov, true);
+  k.getGradParams(gRegCross, X, X, cov, true);
+  for(unsigned int p = 0; p < 3; p++)
+  {
+    checkNear(tag + " regularised self grad " + to_string(p),
+              gRegSelf.getVal(p), gSelf.getVal(p) + priorOnly.getVal(p), 1e-12);
+    checkNear(tag + " regularised cross grad " + to_string(p),
+              gRegCross.getVal(p), gCross.getVal(p) + priorOnly.getVal(p), 1e-12);
+  }
+
+  // addG accumulates onto existing contents.
+  CMatrix X2 = column(grid(5, -0.5, 4.0));
+  CMatrix g0(5, 1), g1(5, 1);
+  k.getGradX(g0, X, 2, X2, false);
+  g1.setVals(0.5);
+  k.getGradX(g1, X, 2, X2, true);
+  double maxErr = 0.0;
+  for(unsigned int i = 0; i < 5; i++)
+    maxErr = std::max(maxErr, std::fabs(g1.getVal(i, 0) - g0.getVal(i, 0) - 0.5));
+  checkNear(tag + " getGradX addG accumulates", maxErr, 0.0, 1e-12);
+  CMatrix d0(n, 1), d1(n, 1);
+  k.getDiagGradX(d0, X, false);
+  d1.setVals(0.25);
+  k.getDiagGradX(d1, X, true);
+  maxErr = 0.0;
+  for(unsigned int i = 0; i < n; i++)
+    maxErr = std::max(maxErr, std::fabs(d1.getVal(i, 0) - d0.getVal(i, 0) - 0.25));
+  checkNear(tag + " getDiagGradX addG accumulates", maxErr, 0.0, 1e-12);
+
+  // Parameter index guards.
+  bool threw = false;
+  try { k.setParam(1.0, 3); } catch(const ndlexceptions::Error&) { threw = true; }
+  checkTrue(tag + " setParam rejects index 3", threw);
+  threw = false;
+  try { k.getParam(3); } catch(const ndlexceptions::Error&) { threw = true; }
+  checkTrue(tag + " getParam rejects index 3", threw);
+  threw = false;
+  try { k.getGradParam(3, X, X, cov); } catch(const ndlexceptions::Error&) { threw = true; }
+  checkTrue(tag + " getGradParam rejects index 3", threw);
+
+  CMatrix Kfull(X.getRows(), X.getRows());
+  k.compute(Kfull, X);
+  double maxElemDiff = 0.0;
+  for(unsigned int i = 0; i < X.getRows(); i++)
+    for(unsigned int j = 0; j < X.getRows(); j++)
+      maxElemDiff = std::max(maxElemDiff, std::fabs(k.computeElement(X, i, X, j) - Kfull.getVal(i, j)));
+  checkTrue(tag + " computeElement matches compute", maxElemDiff < 1e-10);
+
+  std::unique_ptr<CKern> kc(k.clone());
+  CMatrix Kclone(X.getRows(), X.getRows());
+  kc->compute(Kclone, X);
+  double maxCloneDiff = 0.0;
+  for(unsigned int i = 0; i < X.getRows(); i++)
+    for(unsigned int j = 0; j < X.getRows(); j++)
+      maxCloneDiff = std::max(maxCloneDiff, std::fabs(Kclone.getVal(i, j) - Kfull.getVal(i, j)));
+  checkTrue(tag + " clone matches original", maxCloneDiff < 1e-12 && kc->getType() == k.getType());
+
+  // More than one active dimension is rejected at use.
+  TAper kd(1, 6, 0.0, 4.0 * M_PI);
+  CMatrix X3(4, 3);
+  for(unsigned int i = 0; i < 4; i++)
+    for(unsigned int j = 0; j < 3; j++)
+      X3.setVal(0.2 * i + 0.1 * j, i, j);
+  threw = false;
+  try
+  {
+    kd.setInputDim(2);
+    kd.setActiveDims({0, 2});
+    CMatrix K3(4, 4);
+    kd.compute(K3, X3);
+  }
+  catch(const ndlexceptions::Error&) { threw = true; }
+  checkTrue(tag + " rejects two active dimensions", threw);
+
+  // Corrupt streams: wrong parameter count, then n_freq < 1.
+  TAper ks(1, 6, 0.0, 4.0 * M_PI);
+  stringstream good;
+  writeKernToStream(ks, good);
+  const string text = good.str();
+  const auto corrupt = [&](const string& from, const string& to) {
+    string s = text;
+    const size_t pos = s.find(from);
+    checkTrue(tag + " stream contains '" + from + "'", pos != string::npos);
+    if(pos != string::npos)
+      s.replace(pos, from.size(), to);
+    return s;
+  };
+  for(const auto& edit : {make_pair(string("numParams=3"), string("numParams=2")),
+                          make_pair(string("nFreq=6"), string("nFreq=0"))})
+  {
+    stringstream bad(corrupt(edit.first, edit.second));
+    threw = false;
+    try { unique_ptr<CKern> kb(readKernFromStream(bad)); } catch(const ndlexceptions::Error&) { threw = true; }
+    checkTrue(tag + " stream rejects " + edit.second, threw);
+  }
+
+  // GPy names resolve the component inside a compound kernel.
+  CCmpndKern cmp(1);
+  cmp.addKern(std::make_unique<CRbfKern>(1));
+  cmp.addKern(std::make_unique<TAper>(1, 6, 0.0, 4.0 * M_PI));
+  const string gpyName = tag == "aperiodicmatern32" ? "AperiodicMatern32" : "AperiodicMatern52";
+  const string gpyAlias = tag == "aperiodicmatern32" ? "aperiodic_Matern32" : "aperiodic_Matern52";
+  checkTrue(tag + " gpyComponentName", k.gpyComponentName() == gpyName);
+  checkTrue(tag + " findComponent by GPy name", cmp.findComponent(gpyName) == 1);
+  checkTrue(tag + " findComponent by GPy alias", cmp.findComponent(gpyAlias) == 1);
+}
+
 int main()
 {
   try
@@ -640,6 +936,8 @@ int main()
     testMatern52Values();
     testMatern52StreamAndGuards();
     testMatern52Gradients();
+    testAperiodic<CAperiodicMatern32Kern, CMatern32Kern, CPeriodicMatern32Kern>("aperiodicmatern32");
+    testAperiodic<CAperiodicMatern52Kern, CMatern52Kern, CPeriodicMatern52Kern>("aperiodicmatern52");
   }
   catch(const exception& e)
   {

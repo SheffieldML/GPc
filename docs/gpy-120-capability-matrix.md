@@ -13,7 +13,7 @@ Last audit refresh: **2026-12-23** (Phase 0 of CIP-0066).
 | GPy 1.20 surface | C++ | `gpc` | Parity test | Notebook | Status | Track |
 |---|---|---|---|---|---|---|
 | Sparse `sparse_linalg="lq"` default (VarDTC, FITC, sparse EP) | `CGp` `SparseLinalgLQ` (opt-in) | default `stable`; `sparse_linalg="lq"` opt-in | `bench/cip0066_lq` | — | missing | CIP-0066 Phase 3 |
-| `AperiodicMatern32` / `AperiodicMatern52` | — | — | — | — | missing | CIP-0066 Phase 2 |
+| `AperiodicMatern32` / `AperiodicMatern52` | `CAperiodicMatern32Kern` / `CAperiodicMatern52Kern` | `kern.AperiodicMatern32` / `kern.AperiodicMatern52` | `test_cip004a_phase2_gpy_parity.py` (skips on GPy < 1.20) | — | ok | CIP-0066 Phase 2 |
 | `LFM1` deprecated → `EQ_ODE1` | `CSimKern` | `kern.EQ_ODE1` (= `Sim`); `LFM1` never exposed | — | — | ok | CIP-0066 |
 | `paramz` module-path deprecation warnings | — | — | — | — | nongoal | CIP-005F (`paramz` nongoal) |
 | MCMC `require_priors=True` default | `CHmc` | `inference.hmc` raises `GpcError` on improper target | 1.20 no-prior parity test | — | thin | CIP-0066 Phase 3 |

@@ -4909,8 +4909,10 @@ void CGp::readParamsFromStream(istream& in)
   }
   // CIP-0016 optional trailing keys, in any order (absent => false, as in older streams):
   // allowWhiteAndLikelihoodNoise (CIP-0027) and laplaceInference (CIP-0033).
+  // sparseLinalgMode (CIP-0056) is absent for the StableFactor default.
   allowWhiteAndLikelihoodNoise = false;
   bool readLaplace = false;
+  int readSparseLinalg = SparseLinalgStableFactor;
   while(in.good() && !in.eof())
   {
     streampos pos = in.tellg();
@@ -4930,6 +4932,11 @@ void CGp::readParamsFromStream(istream& in)
         readLaplace = (tokens[1] == "1" || tokens[1] == "true");
         matched = true;
       }
+      else if(tokens.size() == 2 && tokens[0] == "sparseLinalgMode")
+      {
+        readSparseLinalg = atoi(tokens[1].c_str());
+        matched = true;
+      }
     }
     if(!matched)
     {
@@ -4938,6 +4945,7 @@ void CGp::readParamsFromStream(istream& in)
       break;
     }
   }
+  setSparseLinalgMode(readSparseLinalg);
   if(readLaplace)
   {
     setLaplaceInference(true);
@@ -5015,6 +5023,8 @@ void CGp::writeParamsToStream(ostream& out) const
     writeToStream(out, "allowWhiteAndLikelihoodNoise", true);
   if(laplaceInference)
     writeToStream(out, "laplaceInference", true);
+  if(sparseLinalgMode != SparseLinalgStableFactor)
+    writeToStream(out, "sparseLinalgMode", sparseLinalgMode);
   //py->toStream(out);
   //pX->toStream(out);
 

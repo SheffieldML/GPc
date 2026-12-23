@@ -793,6 +793,7 @@ static void testAperiodicApi(const string& tag)
       cov.setVal(s, i, j);
       cov.setVal(s, j, i);
     }
+  cov.setSymmetric(true);
   CMatrix gSelf(1, 3), gCross(1, 3);
   k.getGradParams(gSelf, X, cov, false);
   k.getGradParams(gCross, X, X, cov, false);

@@ -132,10 +132,12 @@ def run_gpc(
     return parse_bench_line(lines[-1])
 
 
-def run_gpy(kind: str, X, y, Xu, reps: int, warm: int = 2):
+def run_gpy(kind: str, X, y, Xu, reps: int, warm: int = 2, sparse_linalg=None):
     import GPy
     from GPy.inference.latent_function_inference import FITC, VarDTC
 
+    # GPy < 1.20 has no sparse_linalg argument; pass it only when requested.
+    method_kw = {} if sparse_linalg is None else {"sparse_linalg": sparse_linalg}
     q = X.shape[1]
     kern = GPy.kern.RBF(q, variance=1.0, lengthscale=1.0) + GPy.kern.White(
         q, variance=0.01
@@ -148,12 +150,12 @@ def run_gpy(kind: str, X, y, Xu, reps: int, warm: int = 2):
         model.Gaussian_noise.variance.fix()
     elif kind == "dtcvar":
         model = GPy.models.SparseGPRegression(X, y, kernel=kern, Z=Xu.copy())
-        model.inference_method = VarDTC()
+        model.inference_method = VarDTC(**method_kw)
         model.Gaussian_noise.variance = 1.0 / 100.0  # beta=100
         model.Gaussian_noise.variance.fix()
     elif kind == "fitc":
         model = GPy.models.SparseGPRegression(X, y, kernel=kern, Z=Xu.copy())
-        model.inference_method = FITC()
+        model.inference_method = FITC(**method_kw)
         model.Gaussian_noise.variance = 1.0 / 100.0
         model.Gaussian_noise.variance.fix()
     else:
@@ -182,6 +184,12 @@ def run_gpy(kind: str, X, y, Xu, reps: int, warm: int = 2):
         "ll": float(-ll),
         "median_ms": float(np.median(times)),
         "nparams": int(x0.size),
+        "version": getattr(GPy, "__version__", "unknown"),
+        "sparse_linalg": (
+            str(getattr(model.inference_method, "sparse_linalg", "n/a"))
+            if kind != "ftc"
+            else ""
+        ),
     }
 
 
@@ -198,6 +206,12 @@ def main(argv=None) -> int:
         default="stable",
         choices=("lq", "stable", "legacy"),
         help="GPc sparse factorisation mode (REQ-0007 gate uses shipped default stable)",
+    )
+    ap.add_argument(
+        "--gpy-sparse-linalg",
+        default=None,
+        choices=("lq", "stable", "legacy"),
+        help="GPy >= 1.20 sparse mode; omit to use GPy's own default",
     )
     ap.add_argument("--benchGPc", type=Path, default=None)
     ap.add_argument("--out", type=Path, default=Path("bench.csv"))
@@ -246,7 +260,9 @@ def main(argv=None) -> int:
             gpy = None
             if not args.skip_gpy:
                 try:
-                    gpy = run_gpy(kind, X, y, Xu, args.reps)
+                    gpy = run_gpy(
+                        kind, X, y, Xu, args.reps, sparse_linalg=args.gpy_sparse_linalg
+                    )
                     ok, why = ll_agree(gpc_ll, gpy["ll"], args.N, sparse=sparse)
                     gate_notes.append(f"gpc_vs_gpy={why}")
                     gate_ok = gate_ok and ok
@@ -272,6 +288,8 @@ def main(argv=None) -> int:
                 "q": args.q,
                 "M": 0 if kind == "ftc" else args.M,
                 "sparse_linalg": gpc.get("sparse_linalg", args.sparse_linalg),
+                "gpy_version": gpy["version"] if gpy else "",
+                "gpy_sparse_linalg": gpy["sparse_linalg"] if gpy else "",
                 "gpc_ll": f"{gpc_ll:.10g}",
                 "gpy_ll": gpy_ll,
                 "numpy_ll": f"{dense_ll:.10g}" if kind == "ftc" else "",

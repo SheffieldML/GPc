@@ -45,19 +45,26 @@ string sparseLinalgModeName()
     return "stable";
   if(v == "legacy" || v == "Legacy" || v == "0")
     return "legacy";
+  if(v == "lq" || v == "LQ" || v == "2")
+    return "lq";
   cerr << "warning: unknown GPC_SPARSE_LINALG=" << v
-       << " (use stable|legacy); defaulting to stable" << endl;
+       << " (use stable|legacy|lq); defaulting to stable" << endl;
   return "stable";
 }
 
-bool sparseLinalgWantStable()
+int sparseLinalgModeEnum()
 {
-  return sparseLinalgModeName() == "stable";
+  const string m = sparseLinalgModeName();
+  if(m == "legacy")
+    return CGp::SparseLinalgLegacy;
+  if(m == "lq")
+    return CGp::SparseLinalgLQ;
+  return CGp::SparseLinalgStableFactor;
 }
 
 void applySparseMode(CGp& model)
 {
-  model.setStableSparseLinalg(sparseLinalgWantStable());
+  model.setSparseLinalgMode(sparseLinalgModeEnum());
 }
 
 string cellBaseLabel()

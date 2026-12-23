@@ -112,6 +112,13 @@ Full MATLAB/`mex` is not assumed in CI. Numeric `.mat` fixtures under `matfiles/
 | **Release validation** | Soft ([CIP-0060](../cip/cip0060.md)): `python/release_validation` (`-m release`) + `check_capability_matrix.py`; optional on repaired wheels |
 | **Publish wheels** | Tier 4: build Linux/macOS/Windows wheels; optional TestPyPI or PyPI (OIDC Trusted Publisher); Release attaches `.whl` assets |
 | **Bench timing** | Soft (tier 2): `RELEASE=1` fixed cases; artifact + warn-only self-baseline vs main ([CIP-002D](../cip/cip002D.md) QW8) |
+| **Elemcount** | Hard ([CIP-005B](../cip/cip005B.md)): callgrind counts of `CMatrix::getVal`/`setVal`/`addVal` calls made outside `CMatrix` during one optimiser step, at two data sizes per case. `gate_pairs.py` fails the job if a count grows with \(N\), \(M\) or minibatch size on any pair in `cip/cip005B/evidence/pairs-ci.txt` |
+
+### Element-access rule (CIP-005B)
+
+Outside `CMatrix`, code on a per-evaluation path does no element access whose count grows with data size. On the CPU `getVal`/`setVal` are cheap, but on a device-resident backend each one would be a host↔device transfer, so the rule keeps every GPU option in [REQ-0016](../requirements/req0016_gpu-training-decision.md) open. Kernels supply bulk `compute` / `getGradParams` / `getGradX`, sparse and variational glue uses `CMatrix` operations, and parameters live in a contiguous `paramBlock`.
+
+`make elemcount-ci` reproduces the gate locally, including the size-pair check in `gate_pairs.py`; `make elemcount` runs the full `cases.txt` baseline without the gate. Both build `benchGPc` at `-O0 -g` so nothing inlines, and runs each case with `--reps 1` and `--reps 3` under callgrind. Half the difference is the count for one step with setup removed. Calls from `CMatrix.{h,cpp}` itself are excluded. When adding a per-evaluation path (a new kernel, approximation or likelihood), add a size pair to `pairs-ci.txt`. The harness and baseline are in `cip/cip005B/evidence/`.
 
 ### CIP-0021 CTest delta (vs `make run-matio-tests`)
 

@@ -2,9 +2,9 @@
 author: "Neil Lawrence"
 created: "2026-12-12"
 id: "005C"
-last_updated: "2026-12-13"
+last_updated: "2026-12-23"
 status: "Closed"
-compressed: false
+compressed: true
 related_requirements: ["0024", "000E", "0008", "0019"]
 related_cips: ["001D", "0033", "0036", "0050", "0055", "005A", "005B", "005D", "005E", "005F"]
 tags:
@@ -27,7 +27,7 @@ title: "GPy 1.16 full equivalence programme via gpc"
 - [x] Accepted - Approved, ready to start work (2026-12-12; plan execution)
 - [x] In Progress - Actively being implemented
 - [x] Implemented - Waves 1–4 + CIP-005F on `main`
-- [x] Closed - Verified and complete (`compressed: false`)
+- [x] Closed - Verified and complete (compressed 2026-12-23)
 - [ ] Rejected - Will not be implemented
 - [ ] Deferred - Postponed
 
@@ -150,3 +150,6 @@ Wave 2 complete:
 - **CIP-005A accepted**: status updated; backlog `2026-12-12_cip005A-multiclass-ess.md` created as Ready.
 - **Public-name audit backlog**: `2026-12-12_cip005C-gpy-public-name-audit.md` created as Ready.
 - **Docs**: `docs/gpy-116-capability-matrix.md` and `docs/python-facade.md` updated.
+
+### 2026-12-23 (Compression)
+Distilled into formal docs: [docs/gpy-116-capability-matrix.md](../docs/gpy-116-capability-matrix.md) and [docs/python-facade.md](../docs/python-facade.md). Marked `compressed: true`.

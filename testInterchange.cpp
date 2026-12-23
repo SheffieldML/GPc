@@ -5,14 +5,17 @@
  * carry an x-reference block produced by GPy (the numeric oracle). If the directory is
  * absent the golden checks print SKIP, so GPc CI can run the file-free cases alone;
  * gp-scuderia's conformance.sh always passes the directory, so it never skips. */
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <random>
 #include <string>
 #include <vector>
 
+#include "CBayesGplvm.h"
 #include "CInterchange.h"
 #include "CJson.h"
 #include "ndlexceptions.h"
@@ -58,6 +61,27 @@ bool throwsWith(F f, const string& frag)
     return e.getMessage().find(frag) != string::npos;
   }
   return false;
+}
+
+// The x-reference block to compare against. Goldens keep one block per oracle profile
+// (gpy@1.13.2, gpy@1.16.0, ...); GPc's interchange jitter matches gpy@1.16.0. A flat
+// block with its own tolerance is the pre-profile layout.
+const CJson& referenceProfile(const CJson& doc)
+{
+  const CJson& ref = doc.at("x-reference");
+  if(ref.has("tolerance"))
+    return ref;
+  if(ref.has("gpy@1.16.0"))
+    return ref.at("gpy@1.16.0");
+  if(ref.size() == 1)
+    return ref.at(ref.keys().front());
+  throw ndlexceptions::Error("x-reference has several profiles and no gpy@1.16.0");
+}
+
+// Query inputs: x-query in current goldens, inside x-reference in the pre-profile layout.
+const CJson& queryBlock(const CJson& doc)
+{
+  return doc.has("x-query") ? doc.at("x-query") : doc.at("x-reference");
 }
 
 const char* kAnalytic = R"({
@@ -460,11 +484,11 @@ void checkGolden(const string& path)
 {
   auto m = CInterchange::fromFile(path);
   const CJson& doc = CJson::parseFile(path);
-  const CJson& ref = doc.at("x-reference");
+  const CJson& ref = referenceProfile(doc);
   const CJson& tol = ref.at("tolerance");
   expectNear(m->logLikelihood(), ref.at("log_likelihood").asNumber(),
              tol.at("log_likelihood").asNumber(), path + ": log likelihood vs oracle");
-  const CJson& xn = ref.at("Xnew");
+  const CJson& xn = queryBlock(doc).at("Xnew");
   CMatrix Xnew(static_cast<unsigned int>(xn.size()), static_cast<unsigned int>(xn.at(0).size()));
   for(size_t i = 0; i < xn.size(); ++i)
     for(size_t j = 0; j < xn.at(0).size(); ++j)
@@ -535,7 +559,7 @@ void testBayesianGplvm(const string& path)
 {
   auto m = CInterchangeLatent::fromJson(CJson::parseFile(path));
   const CJson doc = CJson::parseFile(path);
-  const CJson& ref = doc.at("x-reference");
+  const CJson& ref = referenceProfile(doc);
   const CJson& tol = ref.at("tolerance");
   expectNear(m->boundWithoutKl(), ref.at("bound_without_kl").asNumber(),
              tol.at("bound_without_kl").asNumber(), path + ": bound_without_kl");
@@ -559,6 +583,146 @@ void testBayesianGplvm(const string& path)
   checkMatrixNear(psi0, ref.at("psi0"), tol.at("psi").asNumber(), path + ": psi0");
   checkMatrixNear(psi1, ref.at("psi1"), tol.at("psi").asNumber(), path + ": psi1");
   checkMatrixNear(psi2, ref.at("psi2"), tol.at("psi").asNumber(), path + ": psi2");
+
+  // As S -> 0, q(X) is a point mass at mu and the bound is the dtcvar bound at X = mu.
+  {
+    const CJson& mean = doc.at("latent").at("mean");
+    CJson collapsed = doc;
+    CJson tiny = CJson::makeArray();
+    for(size_t i = 0; i < mean.size(); ++i)
+    {
+      CJson row = CJson::makeArray();
+      for(size_t j = 0; j < mean.at(i).size(); ++j)
+        row.push(CJson::makeNumber(1e-12));
+      tiny.push(row);
+    }
+    collapsed.at("latent").set("variance", tiny);
+    // The sparse reader is single-output; with shared kernel, Z and noise the
+    // multi-output dtcvar bound is the sum of the per-column bounds.
+    const CJson& Y = doc.at("data").at("Y");
+    double sparseBound = 0.0;
+    for(size_t col = 0; col < Y.at(0).size(); ++col)
+    {
+      CJson sparse = doc;
+      sparse.set("type", CJson::makeString("models.sparse_gp_regression"));
+      sparse.set("input_dim", CJson::makeNumber(static_cast<double>(mean.at(0).size())));
+      sparse.set("output_dim", CJson::makeNumber(1.0));
+      CJson y = CJson::makeArray();
+      for(size_t i = 0; i < Y.size(); ++i)
+      {
+        CJson row = CJson::makeArray();
+        row.push(Y.at(i).at(col));
+        y.push(row);
+      }
+      sparse.at("data").set("X", mean);
+      sparse.at("data").set("Y", y);
+      sparse.erase("latent");
+      sparse.erase("x-reference");
+      sparse.erase("x-query");
+      sparseBound += CInterchange::fromJson(sparse)->logLikelihood();
+    }
+    // CGp's dtcvar adds Kuu jitter only when the factorisation fails; the latent reader
+    // always adds 1e-6 to match GPy VarDTC, which alone moves this bound by ~2e-3.
+    auto c = CInterchangeLatent::fromJson(collapsed);
+    c->model().setKuuJitter(0.0);
+    expectNear(c->boundWithoutKl(), sparseBound, 1e-8,
+               path + ": S -> 0 bound equals the summed dtcvar sparse bounds at X = mu");
+  }
+
+  // Monte Carlo psi statistics under X_n ~ N(mu_n, diag S_n) agree with the analytic ones.
+  {
+    const CBayesGplvm& bm = m->model();
+    const CKern* kern = bm.getKern();
+    const CMatrix& mu = bm.getMu();
+    const CMatrix& S = bm.getS();
+    const CMatrix& Z = bm.getZ();
+    const unsigned int n = mu.getRows(), q = mu.getCols(), nz = Z.getRows();
+    const unsigned int T = 20000;
+    std::mt19937 rng(1234);
+    std::normal_distribution<double> gauss(0.0, 1.0);
+    CMatrix Xs(T, q), K(T, nz), d(T, 1);
+    vector<double> psi2Mean(nz * nz, 0.0), psi2Var(nz * nz, 0.0);
+    bool ok0 = true, ok1 = true, ok2 = true;
+    double worst = 0.0;
+    for(unsigned int i = 0; i < n; ++i)
+    {
+      for(unsigned int t = 0; t < T; ++t)
+        for(unsigned int j = 0; j < q; ++j)
+          Xs.setVal(mu.getVal(i, j) + std::sqrt(S.getVal(i, j)) * gauss(rng), t, j);
+      kern->compute(K, Xs, Z);
+      kern->diagCompute(d, Xs);
+      double s0 = 0.0, ss0 = 0.0;
+      for(unsigned int t = 0; t < T; ++t)
+      {
+        s0 += d.getVal(t, 0);
+        ss0 += d.getVal(t, 0) * d.getVal(t, 0);
+      }
+      const double m0 = s0 / T, se0 = std::sqrt(std::max(ss0 / T - m0 * m0, 0.0) / T);
+      ok0 = ok0 && std::fabs(m0 - psi0.getVal(i, 0)) <= 5.0 * se0 + 1e-10;
+      for(unsigned int a = 0; a < nz; ++a)
+      {
+        double s1 = 0.0, ss1 = 0.0;
+        for(unsigned int t = 0; t < T; ++t)
+        {
+          s1 += K.getVal(t, a);
+          ss1 += K.getVal(t, a) * K.getVal(t, a);
+        }
+        const double m1 = s1 / T, se1 = std::sqrt(std::max(ss1 / T - m1 * m1, 0.0) / T);
+        worst = std::max(worst, std::fabs(m1 - psi1.getVal(i, a)) / (se1 + 1e-300));
+        ok1 = ok1 && std::fabs(m1 - psi1.getVal(i, a)) <= 5.0 * se1 + 1e-10;
+        for(unsigned int b = 0; b < nz; ++b)
+        {
+          double s2 = 0.0, ss2 = 0.0;
+          for(unsigned int t = 0; t < T; ++t)
+          {
+            const double v = K.getVal(t, a) * K.getVal(t, b);
+            s2 += v;
+            ss2 += v * v;
+          }
+          const double m2 = s2 / T;
+          psi2Mean[a * nz + b] += m2;
+          psi2Var[a * nz + b] += std::max(ss2 / T - m2 * m2, 0.0) / T;
+        }
+      }
+    }
+    for(unsigned int a = 0; a < nz; ++a)
+      for(unsigned int b = 0; b < nz; ++b)
+        ok2 = ok2 && std::fabs(psi2Mean[a * nz + b] - psi2.getVal(a, b))
+                       <= 5.0 * std::sqrt(psi2Var[a * nz + b]) + 1e-10;
+    expect(ok0, path + ": Monte Carlo psi0 within 5 standard errors");
+    expect(ok1, path + ": Monte Carlo psi1 within 5 standard errors (worst "
+                + std::to_string(worst) + ")");
+    expect(ok2, path + ": Monte Carlo psi2 within 5 standard errors");
+  }
+
+  // Central differences on the bound over every optimised parameter (kernel, noise, Z, mu, S).
+  {
+    CBayesGplvm& bm = m->model();
+    const unsigned int np = bm.getOptNumParams();
+    CMatrix p(1, np), g(1, np);
+    bm.getOptParams(p);
+    bm.logLikelihoodGradient(g);
+    const double h = 1e-6;
+    double worst = 0.0;
+    for(unsigned int k = 0; k < np; ++k)
+    {
+      const double p0 = p.getVal(k);
+      p.setVal(p0 + h, k);
+      bm.setOptParams(p);
+      const double up = bm.logLikelihood();
+      p.setVal(p0 - h, k);
+      bm.setOptParams(p);
+      const double down = bm.logLikelihood();
+      p.setVal(p0, k);
+      const double fd = (up - down) / (2.0 * h);
+      const double an = g.getVal(k);
+      worst = std::max(worst, std::fabs(fd - an) / std::max(1.0, std::max(std::fabs(fd), std::fabs(an))));
+    }
+    bm.setOptParams(p);
+    expect(worst <= 1e-5, path + ": analytic gradient matches central differences on "
+                          + std::to_string(np) + " parameters (worst relative error "
+                          + std::to_string(worst) + ")");
+  }
 
   auto m2 = CInterchangeLatent::fromJson(m->toJson());
   // ARD lengthscale <-> inverseWidth/inputScale is exact in theory but the

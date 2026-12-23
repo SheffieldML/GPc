@@ -4,7 +4,7 @@ title: "CIP-0066 Phase 3: flip the sparse default to lq; MCMC priors parity; 1.2
 status: "Proposed"
 priority: "High"
 created: "2026-12-22"
-last_updated: "2026-12-22"
+last_updated: "2026-12-23"
 category: "features"
 related_cips: ["0066", "0056", "0060"]
 owner: "Neil Lawrence"
@@ -52,3 +52,7 @@ Merge only after Phase 1 shows `numerical_stability/` has no new `lq` failures. 
 ### 2026-12-22
 
 Task created with Proposed status; waits on Phase 1.
+
+### 2026-12-23
+
+On hold. The GPy 1.20 performance gate shows `lq` slower on some paths, and the cause is not yet understood. Neil's decision: investigate further before flipping the default. The outcome may be that `lq` stays an option and `stable` remains the default, in which case this task is rewritten rather than closed as written. Do not flip the default until the investigation concludes.

@@ -2,9 +2,9 @@
 author: "Neil Lawrence"
 created: "2026-12-12"
 id: "005F"
-last_updated: "2026-12-13"
+last_updated: "2026-12-23"
 status: "Closed"
-compressed: false
+compressed: true
 related_requirements: ["0024", "0008", "000E"]
 related_cips: ["005C", "005B", "0050", "0014", "004D"]
 tags:
@@ -27,7 +27,7 @@ title: "Python ParameterTree façade aligned with GPy post-paramz"
 - [x] Accepted - Approved, ready to start work
 - [x] In Progress - Actively being implemented (worktree `GPc-cip005F` / `cip005F-phase-c-python`)
 - [x] Implemented - Phases A–C on `main` (#242, #243, #244)
-- [x] Closed - Verified and complete (`compressed: false`)
+- [x] Closed - Verified and complete (compressed 2026-12-23)
 - [ ] Rejected - Will not be implemented
 - [ ] Deferred - Postponed
 
@@ -141,3 +141,6 @@ Phases A–C verified on `main` (#242, #243, #244 including wheel ELBO tolerance
 - [CIP-005B](./cip005B.md) Part 4
 - [CIP-0014](./cip0014.md), [CIP-0050](./cip0050.md), [CIP-004D](./cip004D.md)
 - GPy `Leaf` / `Node` in `GPy/core/parameterization/parameter_tree.py` (`main`)
+
+### 2026-12-23 (Compression)
+Distilled into formal docs: [docs/param-paths.md](../docs/param-paths.md#parametertree-cip-005f) and [docs/python-facade.md](../docs/python-facade.md). Marked `compressed: true`.

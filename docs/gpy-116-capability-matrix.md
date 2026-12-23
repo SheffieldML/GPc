@@ -59,7 +59,7 @@ Last audit refresh: **2026-12-13** (CIP-005F Closed: `gpc.core.ParameterTree` ok
 | Windows wheels | ok (CIP-0055 Closed; hard-gated) | CIP-0055 |
 | Tutorial ↔ façade checklist | ok | `python/docs/subset_checklist.md` |
 | Release idioms / matrix CI | ok | CIP-0060 |
-| Emukit / BO downstream | nongoal until CIP-0061 | REQ-0026 |
+| Emukit / BO downstream | ok (optional; `gpc.emukit.GPcModelWrapper`, smokes skip without Emukit) | CIP-0061 / REQ-0026 |
 
 ## Update rule
 

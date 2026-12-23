@@ -2,9 +2,9 @@
 author: "Neil Lawrence"
 created: "2026-12-08"
 id: "005B"
-last_updated: "2026-12-13"
+last_updated: "2026-12-23"
 status: "Closed"
-compressed: false
+compressed: true
 related_requirements: ["0016", "0013", "0007", "0002", "0008"]
 related_cips: ["002D", "003F", "0009", "0014", "0050", "004D", "0025"]
 tags:
@@ -290,3 +290,6 @@ Accepted after GPyc `0.1.0` release. Open questions locked. Phase backlog spawne
 - [docs/target-architecture.md](../docs/target-architecture.md): rules 2, 3, 5.
 - GPy CIP-0017 and `GPy/core/parameterization/parameter_tree.py` (SheffieldML/GPy `main`, 1.20 line): leaf schema that Part 4 matches.
 - [Evidence results](./cip005B/evidence/results.md).
+
+### 2026-12-23 (Compression)
+Distilled into formal docs: [docs/build-and-ci.md](../docs/build-and-ci.md) (Elemcount workflow and element-access rule) and [docs/target-architecture.md](../docs/target-architecture.md). Marked `compressed: true`.

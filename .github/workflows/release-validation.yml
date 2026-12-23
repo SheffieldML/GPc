@@ -37,8 +37,8 @@ jobs:
         env:
           CMAKE_BUILD_TYPE: Release
           OPENBLAS_NUM_THREADS: "1"
-      - name: Capability matrix check
-        run: python python/scripts/check_capability_matrix.py
+      - name: Capability matrix check (GPy 1.16 and 1.20 pins)
+        run: python python/scripts/check_capability_matrix.py --pin all
       - name: Release idioms
         run: pytest python/release_validation -m release -q
         env:

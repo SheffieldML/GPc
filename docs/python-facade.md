@@ -61,7 +61,7 @@ Porting map: [`python/docs/gpy_side_by_side.md`](../python/docs/gpy_side_by_side
 - Predictive: `predict` / `predict_noiseless` → latent \(f_*\); `predict_proba` / `predictive_probabilities` → \(P(y=1)\).
 - **Sparse EP / EPDTC ([CIP-005D](../cip/cip005D.md)):** `SparseGPClassification` and `GPClassification(approx="epdtc")` on `CGp`; example `python/examples/sparse_ep_classification.py`.
 - **IVM ([CIP-005E](../cip/cip005E.md)):** `gpc.IVM` / `gpc.models.IVM` over native `CIvm`; example `python/examples/ivm_unitsquare.py`.
-- Teaching: [`python/examples/basic_classification.ipynb`](../python/examples/basic_classification.ipynb); capability matrix in [gpy-116-capability-matrix.md](./gpy-116-capability-matrix.md) / [gpy_side_by_side](../python/docs/gpy_side_by_side.md).
+- Teaching: [`python/examples/basic_classification.ipynb`](../python/examples/basic_classification.ipynb); capability matrix in [gpy-116-capability-matrix.md](./gpy-116-capability-matrix.md) (GPy 1.20 delta: [gpy-120-capability-matrix.md](./gpy-120-capability-matrix.md)) / [gpy_side_by_side](../python/docs/gpy_side_by_side.md).
 - C++: `CGp::setEpInference` / `setLaplaceInference` / `laplaceLatentMeanVar`; tutorial [cgp_ep_classification](./tutorials/cgp_ep_classification.md). Large-\(N\) active-set remains IVM ([ivm_unitsquare](./tutorials/ivm_unitsquare.md)).
 - Likelihood site caches are not façade-visible; ADF state lives in inference workspaces ([CIP-0034](../cip/cip0034.md)).
 

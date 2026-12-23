@@ -1,7 +1,7 @@
 ---
 id: "2026-12-15_release-gpyc-with-cip0063"
 title: "Cut GPyc wheel including CIP-0063 TranscriptionRegulation"
-status: "In Progress"
+status: "Completed"
 priority: "High"
 created: "2026-12-15"
 last_updated: "2026-12-23"
@@ -34,11 +34,11 @@ Ship a post-0.1.0 build so tutorial CI and Colab can install a real wheel
 - [x] Version decision recorded: prefer **`0.1.1rc1` on TestPyPI** then
       **`0.1.1` on PyPI** (alpha `0.1.1a1` acceptable if that matches current
       cadence)
-- [ ] Wheel exports `gpc.models.TranscriptionRegulation` and
+- [x] Wheel exports `gpc.models.TranscriptionRegulation` and
       `gpc.inference.transcription_mcmc`
-- [ ] manylinux / macOS / Windows cp310–cp313 artifacts as for 0.1.0
-- [ ] Release notes cite CIP-0063 / REQ-0027
-- [ ] Notify notebook CIP-000C backlog to unskip the p53 tutorial
+- [x] manylinux / macOS / Windows cp310–cp313 artifacts as for 0.1.0
+- [x] Release notes cite CIP-0063 / REQ-0027
+- [x] Notify notebook CIP-000C backlog to unskip the p53 tutorial
 
 ## Implementation Notes
 
@@ -80,3 +80,11 @@ macOS arm64, manylinux x86_64, Windows). Smoke install on macOS 3.11 exposes
 `gpc.models.TranscriptionRegulation` and `gpc.inference.transcription_mcmc`.
 Version bumped to `0.1.1` and root `README.md` updated; next is dispatching
 `publish-wheels` with target `pypi`, then notifying the notebook CIP-000C task.
+
+`GPyc==0.1.1` is on PyPI: 12 wheels, cp310-cp313 on macOS arm64, manylinux
+x86_64 and Windows. A clean Python 3.11 venv installing `GPyc==0.1.1` from PyPI
+imports `gpc.models.TranscriptionRegulation` and
+`gpc.inference.transcription_mcmc`. The `python/README.md` lineage entry cites
+CIP-0063 and REQ-0027. The notebook CIP-000C task has moved its pin to
+`GPyc==0.1.1` and dropped the p53 skip (SheffieldML/notebook#67). The default
+sensitivity prior found during that work merged as #276. Completed.

@@ -1,0 +1,3 @@
+kind,N,q,M,sparse_linalg,gpy_version,gpy_sparse_linalg,gpc_ll,gpy_ll,numpy_ll,gpc_median_ms,gpy_median_ms,gpc_over_gpy,gate,gate_notes,gpc_flags,gpc_checks,threads
+dtcvar,10000,2,200,lq,1.20.0.dev0,lq,874.961,874.9595516,,844.3400,433.6447,1.947,pass,gpc_vs_gpy=match,O2-DNDEBUG,off,1
+fitc,10000,2,200,lq,1.20.0.dev0,lq,6997.13,6997.084586,,736.8040,583.5303,1.263,pass,gpc_vs_gpy=match,O2-DNDEBUG,off,1

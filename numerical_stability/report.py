@@ -88,6 +88,8 @@ def default_cell_meta(cell_label: str = "") -> dict[str, str]:
         sparse = "stable"
     elif sparse in {"0"}:
         sparse = "legacy"
+    elif sparse in {"2"}:
+        sparse = "lq"
     base = os.environ.get("GPC_NS_CELL", "local")
     label = cell_label or f"{base}+{sparse}"
     return {
@@ -96,7 +98,7 @@ def default_cell_meta(cell_label: str = "") -> dict[str, str]:
         "blas": os.environ.get("GPC_NS_BLAS", "unknown"),
         "cxx": os.environ.get("CXX", "unknown"),
         "runner": os.environ.get("RUNNER_OS", platform.system()),
-        "sparse_linalg": sparse if sparse in {"stable", "legacy"} else "stable",
+        "sparse_linalg": sparse if sparse in {"stable", "legacy", "lq"} else "stable",
     }
 
 

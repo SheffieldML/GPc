@@ -28,10 +28,10 @@ Optional cell / sparse-algebra labels (CI sets `ubuntu-openblas`):
 ```bash
 export GPC_NS_CELL=local
 export GPC_NS_BLAS=accelerate   # or openblas, etc.
-export GPC_SPARSE_LINALG=stable # or legacy — CIP-0012 path for sparse CGp
+export GPC_SPARSE_LINALG=stable # or legacy | lq — CIP-0012 / CIP-001B path for sparse CGp
 ```
 
-The suite appends the mode to the metric cell (`local+stable` / `local+legacy`).
+The suite appends the mode to the metric cell (`local+stable` / `local+legacy` / `local+lq`).
 Sparse probes cover DTC, DTCVAR, FITC, and PITC. Each also emits an in-process
 Legacy↔StableFactor LL/grad gap (`*_legacy_stable_*`) so a single run already
 shows dual-path agreement; a dual-cell run compares the full metric surface.
@@ -51,6 +51,10 @@ StableFactor can win — better FD under crowded inducing, or Legacy nonfinite.
 python3 numerical_stability/compare_sparse_modes.py
 # → numerical_stability/mode_compare/{stable,legacy}/metrics.json
 # → numerical_stability/mode_compare/trend.md
+
+# StableFactor vs LQ (CIP-0066 gate)
+python3 numerical_stability/compare_sparse_modes.py --modes stable,lq
+# → numerical_stability/mode_compare/trend_lq.md
 ```
 
 Each case prints machine-readable lines:

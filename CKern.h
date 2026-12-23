@@ -3920,6 +3920,81 @@ class CPeriodicMatern52Kern: public CPeriodicSpectralKern {
   double _dBoundaryWeight(double ell, unsigned int m, unsigned int n) const;
 };
 
+// AperiodicMatern32/52 (GPy 1.20, Durrande et al. 2016): K = K_Matern - K_PeriodicMatern, the
+// complement of the periodic sub-RKHS in the Matern RKHS. The two parts share variance and
+// lengthscale. Parameters: variance, lengthscale, period; n_freq, lower, upper are fixed.
+// Note the Matern parameter order is (lengthscale, variance), the reverse of this kernel's.
+class CAperiodicMaternKern: public CKern {
+ public:
+  CAperiodicMaternKern(const CAperiodicMaternKern&);
+  CAperiodicMaternKern& operator=(const CAperiodicMaternKern&) = delete;
+  virtual ~CAperiodicMaternKern();
+  using CKern::compute;
+  using CKern::getGradParams;
+  unsigned int getNFreq() const { return per->getNFreq(); }
+  double getLower() const { return per->getLower(); }
+  double getUpper() const { return per->getUpper(); }
+  double getVariance() const;
+  void setVariance(double val);
+  void setInitParam();
+  double diagComputeElement(const CMatrix& X, unsigned int index) const;
+  void setParam(double val, unsigned int paramNum);
+  double getParam(unsigned int paramNum) const;
+  void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
+  void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
+  double getWhite() const { return 0.0; }
+  double computeElement(const CMatrix& X1, unsigned int index1,
+                        const CMatrix& X2, unsigned int index2) const;
+  void compute(CMatrix& K, const CMatrix& X) const;
+  void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise=true) const;
+  void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise=true) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& covGrad) const;
+  double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& covGrad) const;
+  void writeParamsToStream(ostream& out) const;
+  void readParamsFromStream(istream& in);
+
+ protected:
+  CAperiodicMaternKern(std::unique_ptr<CKern> whole, std::unique_ptr<CPeriodicSpectralKern> per,
+                       const std::string& type, const std::string& name);
+  virtual std::unique_ptr<CPeriodicSpectralKern> _makePeriodic(unsigned int nFreq, double lower, double upper) const = 0;
+
+ private:
+  // The children read the parent's active column; setActiveDims is not virtual, so copy it on use.
+  void _syncDims() const;
+  // Maps this kernel's parameter gradients from the Matern (lengthscale, variance) and periodic
+  // (variance, lengthscale, period) gradients.
+  void _combine(CMatrix& g, const CMatrix& gWhole, const CMatrix& gPer) const;
+  std::unique_ptr<CKern> whole;
+  std::unique_ptr<CPeriodicSpectralKern> per;
+};
+
+class CAperiodicMatern32Kern: public CAperiodicMaternKern {
+ public:
+  CAperiodicMatern32Kern();
+  CAperiodicMatern32Kern(unsigned int inDim, unsigned int nFreq, double lower, double upper);
+  CAperiodicMatern32Kern* clone() const
+  {
+    return new CAperiodicMatern32Kern(*this);
+  }
+
+ protected:
+  std::unique_ptr<CPeriodicSpectralKern> _makePeriodic(unsigned int nFreq, double lower, double upper) const;
+};
+
+class CAperiodicMatern52Kern: public CAperiodicMaternKern {
+ public:
+  CAperiodicMatern52Kern();
+  CAperiodicMatern52Kern(unsigned int inDim, unsigned int nFreq, double lower, double upper);
+  CAperiodicMatern52Kern* clone() const
+  {
+    return new CAperiodicMatern52Kern(*this);
+  }
+
+ protected:
+  std::unique_ptr<CPeriodicSpectralKern> _makePeriodic(unsigned int nFreq, double lower, double upper) const;
+};
+
 // Coregionalize Kernel --- GPy Coregionalize: B = W W' + diag(kappa), K_nm = B_{i_n,i_m}.
 // inputDim is 1; setActiveDims({q}) when X has the index in column q (CIP-000D).
 class CCoregionalizeKern: public CKern {

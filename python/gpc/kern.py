@@ -875,6 +875,77 @@ class PeriodicMatern52(_Atomic):
         )
 
 
+class AperiodicMatern32(_Atomic):
+    """Aperiodic Matern 3/2 kernel (GPy ``AperiodicMatern32``).
+
+    ``Matern32(variance, lengthscale)`` minus ``PeriodicMatern32`` with the same
+    variance and lengthscale, i.e. the part of the Matern 3/2 covariance that the
+    periodic basis does not explain. Requires ``input_dim == 1`` (CIP-0066 Phase 2).
+    """
+
+    _type = "aperiodicmatern32"
+
+    def __init__(
+        self,
+        input_dim: int = 1,
+        variance: float = 1.0,
+        lengthscale: float = 1.0,
+        period: float = 2.0 * math.pi,
+        n_freq: int = 10,
+        lower: float = 0.0,
+        upper: float = 4.0 * math.pi,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        """Create an AperiodicMatern32 descriptor (requires ``input_dim == 1``)."""
+        if int(input_dim) != 1:
+            raise ValueError("AperiodicMatern32 requires input_dim == 1")
+        super().__init__(
+            input_dim,
+            variance=variance,
+            lengthscale=lengthscale,
+            period=period,
+            n_freq=n_freq,
+            lower=lower,
+            upper=upper,
+            active_dims=active_dims,
+        )
+
+
+class AperiodicMatern52(_Atomic):
+    """Aperiodic Matern 5/2 kernel (GPy ``AperiodicMatern52``).
+
+    ``Matern52(variance, lengthscale)`` minus ``PeriodicMatern52`` with the same
+    variance and lengthscale. Requires ``input_dim == 1`` (CIP-0066 Phase 2).
+    """
+
+    _type = "aperiodicmatern52"
+
+    def __init__(
+        self,
+        input_dim: int = 1,
+        variance: float = 1.0,
+        lengthscale: float = 1.0,
+        period: float = 2.0 * math.pi,
+        n_freq: int = 10,
+        lower: float = 0.0,
+        upper: float = 4.0 * math.pi,
+        active_dims: Sequence[int] | None = None,
+    ) -> None:
+        """Create an AperiodicMatern52 descriptor (requires ``input_dim == 1``)."""
+        if int(input_dim) != 1:
+            raise ValueError("AperiodicMatern52 requires input_dim == 1")
+        super().__init__(
+            input_dim,
+            variance=variance,
+            lengthscale=lengthscale,
+            period=period,
+            n_freq=n_freq,
+            lower=lower,
+            upper=upper,
+            active_dims=active_dims,
+        )
+
+
 class Cosine(_Atomic):
     """Cosine stationary kernel (GPy ``Cosine``)."""
 
@@ -2691,6 +2762,8 @@ __all__ = [
     "PeriodicExponential",
     "PeriodicMatern32",
     "PeriodicMatern52",
+    "AperiodicMatern32",
+    "AperiodicMatern52",
     "LinearFull",
     "Spline",
     "TruncLinear",

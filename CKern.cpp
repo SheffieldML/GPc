@@ -130,6 +130,10 @@ bool typesCompatible(const string& type, const string& name)
     return true;
   if(type=="periodicmatern52" && (name=="PeriodicMatern52" || name=="periodic_matern52"))
     return true;
+  if(type=="aperiodicmatern32" && (name=="AperiodicMatern32" || name=="aperiodic_Matern32"))
+    return true;
+  if(type=="aperiodicmatern52" && (name=="AperiodicMatern52" || name=="aperiodic_Matern52"))
+    return true;
   if(type=="spline" && (name=="Spline" || name=="spline"))
     return true;
   if(type=="trunclinear" && (name=="TruncLinear" || name=="trunclinear"))
@@ -204,6 +208,8 @@ string CKern::gpyComponentName() const
   if(t=="periodicexp") return "PeriodicExponential";
   if(t=="periodicmatern32") return "PeriodicMatern32";
   if(t=="periodicmatern52") return "PeriodicMatern52";
+  if(t=="aperiodicmatern32") return "AperiodicMatern32";
+  if(t=="aperiodicmatern52") return "AperiodicMatern52";
   if(t=="linfull") return "LinearFull";
   if(t=="spline") return "Spline";
   if(t=="trunclinear") return "TruncLinear";
@@ -17584,6 +17590,251 @@ double CPeriodicMatern52Kern::_dBoundaryWeight(double ell, unsigned int m, unsig
   return 0.0;
 }
 
+// AperiodicMatern32/52 (GPy 1.20 periodic.py): K = K_Matern - K_PeriodicMatern.
+CAperiodicMaternKern::CAperiodicMaternKern(std::unique_ptr<CKern> wholeIn, std::unique_ptr<CPeriodicSpectralKern> perIn,
+                                           const std::string& type, const std::string& name)
+  : CKern(), whole(std::move(wholeIn)), per(std::move(perIn))
+{
+  nParams = 3;
+  setType(type);
+  setName(name);
+  setStationary(false);
+  paramNames.clear();
+  clearTransforms();
+  setParamName("variance", 0);
+  setParamName("lengthscale", 1);
+  setParamName("period", 2);
+  addTransform(CTransform::defaultPositive(), 0);
+  addTransform(CTransform::defaultPositive(), 1);
+  addTransform(CTransform::defaultPositive(), 2);
+  setInputDim(1);
+  setInitParam();
+}
+CAperiodicMaternKern::CAperiodicMaternKern(const CAperiodicMaternKern& kern)
+  : CKern(kern), whole(kern.whole->clone()),
+    per(static_cast<CPeriodicSpectralKern*>(kern.per->clone()))
+{
+  // CKern's copy does not carry the transforms; restore the three positive transforms.
+  clearTransforms();
+  addTransform(CTransform::defaultPositive(), 0);
+  addTransform(CTransform::defaultPositive(), 1);
+  addTransform(CTransform::defaultPositive(), 2);
+}
+CAperiodicMaternKern::~CAperiodicMaternKern()
+{
+}
+void CAperiodicMaternKern::_syncDims() const
+{
+  if(activeDims.size() != 1)
+    throw ndlexceptions::Error("Aperiodic Matern kernel: expects exactly one active dimension.");
+  if(whole->getActiveDims() != activeDims)
+    whole->setActiveDims(activeDims);
+  if(per->getActiveDims() != activeDims)
+    per->setActiveDims(activeDims);
+}
+double CAperiodicMaternKern::getVariance() const
+{
+  return per->getParam(0);
+}
+void CAperiodicMaternKern::setVariance(double val)
+{
+  setParam(val, 0);
+}
+void CAperiodicMaternKern::setInitParam()
+{
+  setParam(1.0, 0);
+  setParam(1.0, 1);
+  setParam(2.0*M_PI, 2);
+}
+void CAperiodicMaternKern::setParam(double val, unsigned int paramNum)
+{
+  if(paramNum > 2)
+    throw ndlexceptions::Error("Aperiodic Matern kernel: parameter index out of range.");
+  // The periodic part validates positivity before the Matern part changes.
+  per->setParam(val, paramNum);
+  if(paramNum == 0)
+    whole->setParam(val, 1);
+  else if(paramNum == 1)
+    whole->setParam(val, 0);
+}
+double CAperiodicMaternKern::getParam(unsigned int paramNum) const
+{
+  if(paramNum > 2)
+    throw ndlexceptions::Error("Aperiodic Matern kernel: parameter index out of range.");
+  return per->getParam(paramNum);
+}
+double CAperiodicMaternKern::computeElement(const CMatrix& X1, unsigned int index1,
+                                            const CMatrix& X2, unsigned int index2) const
+{
+  _syncDims();
+  return whole->computeElement(X1, index1, X2, index2) - per->computeElement(X1, index1, X2, index2);
+}
+double CAperiodicMaternKern::diagComputeElement(const CMatrix& X, unsigned int index) const
+{
+  _syncDims();
+  return whole->diagComputeElement(X, index) - per->diagComputeElement(X, index);
+}
+void CAperiodicMaternKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  DIMENSIONMATCH(K.getCols()==X2.getRows());
+  _syncDims();
+  whole->compute(K, X, X2);
+  CMatrix Kp(K.getRows(), K.getCols());
+  per->compute(Kp, X, X2);
+  K.axpy(Kp, -1.0);
+}
+void CAperiodicMaternKern::compute(CMatrix& K, const CMatrix& X) const
+{
+  DIMENSIONMATCH(K.rowsMatch(X));
+  MATRIXPROPERTIES(K.isSquare());
+  _syncDims();
+  whole->compute(K, X);
+  CMatrix Kp(K.getRows(), K.getCols());
+  per->compute(Kp, X);
+  K.axpy(Kp, -1.0);
+  K.setSymmetric(true);
+}
+void CAperiodicMaternKern::getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG) const
+{
+  DIMENSIONMATCH(g.getRows()==X2.getRows());
+  DIMENSIONMATCH(g.getCols()==X2.getCols());
+  _syncDims();
+  CMatrix gw(g.getRows(), g.getCols()), gp(g.getRows(), g.getCols());
+  whole->getGradX(gw, X, pointNo, X2, false);
+  per->getGradX(gp, X, pointNo, X2, false);
+  // The Matern gradient fills every column; only the active column depends on this kernel.
+  const unsigned int col = activeDims[0];
+  if(!addG)
+    g.zeros();
+  for(unsigned int k = 0; k < g.getRows(); k++)
+    g.addVal(gw.getVal(k, col) - gp.getVal(k, col), k, col);
+}
+void CAperiodicMaternKern::getDiagGradX(CMatrix& g, const CMatrix& X, bool addG) const
+{
+  DIMENSIONMATCH(g.dimensionsMatch(X));
+  _syncDims();
+  // The Matern diagonal is the constant variance, so only the periodic part contributes.
+  CMatrix gp(X.getRows(), X.getCols());
+  per->getDiagGradX(gp, X, false);
+  if(!addG)
+    g.zeros();
+  g.axpy(gp, -1.0);
+}
+void CAperiodicMaternKern::_combine(CMatrix& g, const CMatrix& gWhole, const CMatrix& gPer) const
+{
+  g.setVal(gWhole.getVal(1) - gPer.getVal(0), 0);
+  g.setVal(gWhole.getVal(0) - gPer.getVal(1), 1);
+  g.setVal(-gPer.getVal(2), 2);
+}
+void CAperiodicMaternKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows()==1);
+  DIMENSIONMATCH(g.getCols()==nParams);
+  _syncDims();
+  CMatrix gw(1, 2), gp(1, 3);
+  whole->getGradParams(gw, X, X2, cvGrd, false);
+  per->getGradParams(gp, X, X2, cvGrd, false);
+  _combine(g, gw, gp);
+  if(regularise)
+    addPriorGrad(g);
+}
+void CAperiodicMaternKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise) const
+{
+  DIMENSIONMATCH(g.getRows()==1);
+  DIMENSIONMATCH(g.getCols()==nParams);
+  _syncDims();
+  CMatrix gw(1, 2), gp(1, 3);
+  whole->getGradParams(gw, X, cvGrd, false);
+  per->getGradParams(gp, X, cvGrd, false);
+  _combine(g, gw, gp);
+  if(regularise)
+    addPriorGrad(g);
+}
+double CAperiodicMaternKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& covGrad) const
+{
+  if(index > 2)
+    throw ndlexceptions::Error("Aperiodic Matern kernel: parameter index out of range.");
+  _syncDims();
+  if(index == 2)
+    return -per->getGradParam(2, X, X2, covGrad);
+  // The Matern kernels implement only the bulk parameter gradient.
+  CMatrix gw(1, 2);
+  whole->getGradParams(gw, X, X2, covGrad, false);
+  return gw.getVal(index == 0 ? 1 : 0) - per->getGradParam(index, X, X2, covGrad);
+}
+double CAperiodicMaternKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& covGrad) const
+{
+  return getGradParam(index, X, X, covGrad);
+}
+void CAperiodicMaternKern::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "inputDim", getInputDim());
+  writeToStream(out, "numParams", getNumParams());
+  CMatrix par(1, getNumParams());
+  getParams(par);
+  par.toStream(out);
+  writeToStream(out, "nFreq", getNFreq());
+  writeToStream(out, "lower", getLower());
+  writeToStream(out, "upper", getUpper());
+  writeToStream(out, "numPriors", getNumPriors());
+  writePriorsToStream(out);
+}
+void CAperiodicMaternKern::readParamsFromStream(istream& in)
+{
+  setInputDim(readIntFromStream(in, "inputDim"));
+  unsigned int nPars = readIntFromStream(in, "numParams");
+  if(nPars != 3)
+    throw ndlexceptions::StreamFormatError("numParams", "Aperiodic Matern kernels have 3 parameters.");
+  CMatrix par(1, nPars);
+  par.fromStream(in);
+  const unsigned int nFreqIn = readIntFromStream(in, "nFreq");
+  const double lowerIn = readDoubleFromStream(in, "lower");
+  const double upperIn = readDoubleFromStream(in, "upper");
+  if(nFreqIn < 1 || !(upperIn > lowerIn))
+    throw ndlexceptions::StreamFormatError("nFreq", "Aperiodic Matern kernels require n_freq >= 1 and upper > lower.");
+  per = _makePeriodic(nFreqIn, lowerIn, upperIn);
+  setParams(par);
+  unsigned int numPriors = readIntFromStream(in, "numPriors");
+  readPriorsFromStream(in, numPriors);
+}
+
+CAperiodicMatern32Kern::CAperiodicMatern32Kern()
+  : CAperiodicMaternKern(std::make_unique<CMatern32Kern>(1),
+                         std::make_unique<CPeriodicMatern32Kern>(1, 10, 0.0, 4.0*M_PI),
+                         "aperiodicmatern32", "AperiodicMatern32")
+{
+}
+CAperiodicMatern32Kern::CAperiodicMatern32Kern(unsigned int inDim, unsigned int nFreqIn, double lowerIn, double upperIn)
+  : CAperiodicMaternKern(std::make_unique<CMatern32Kern>(1),
+                         std::make_unique<CPeriodicMatern32Kern>(inDim, nFreqIn, lowerIn, upperIn),
+                         "aperiodicmatern32", "AperiodicMatern32")
+{
+}
+std::unique_ptr<CPeriodicSpectralKern> CAperiodicMatern32Kern::_makePeriodic(unsigned int nFreqIn, double lowerIn, double upperIn) const
+{
+  return std::make_unique<CPeriodicMatern32Kern>(1, nFreqIn, lowerIn, upperIn);
+}
+
+CAperiodicMatern52Kern::CAperiodicMatern52Kern()
+  : CAperiodicMaternKern(std::make_unique<CMatern52Kern>(1),
+                         std::make_unique<CPeriodicMatern52Kern>(1, 10, 0.0, 4.0*M_PI),
+                         "aperiodicmatern52", "AperiodicMatern52")
+{
+}
+CAperiodicMatern52Kern::CAperiodicMatern52Kern(unsigned int inDim, unsigned int nFreqIn, double lowerIn, double upperIn)
+  : CAperiodicMaternKern(std::make_unique<CMatern52Kern>(1),
+                         std::make_unique<CPeriodicMatern52Kern>(inDim, nFreqIn, lowerIn, upperIn),
+                         "aperiodicmatern52", "AperiodicMatern52")
+{
+}
+std::unique_ptr<CPeriodicSpectralKern> CAperiodicMatern52Kern::_makePeriodic(unsigned int nFreqIn, double lowerIn, double upperIn) const
+{
+  return std::make_unique<CPeriodicMatern52Kern>(1, nFreqIn, lowerIn, upperIn);
+}
+
 CTensorKern* createIcmKern(const CKern& spatial, unsigned int numOutputs, unsigned int rank)
 {
   unsigned int q = spatial.getInputDim();
@@ -17786,6 +18037,10 @@ CKern* readKernFromStream(istream& in)
     pkern = new CPeriodicMatern32Kern();
   else if(type=="periodicmatern52")
     pkern = new CPeriodicMatern52Kern();
+  else if(type=="aperiodicmatern32")
+    pkern = new CAperiodicMatern32Kern();
+  else if(type=="aperiodicmatern52")
+    pkern = new CAperiodicMatern52Kern();
   else if(type=="linfull")
     pkern = new CLinearFullKern();
   else if(type=="spline")

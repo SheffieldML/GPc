@@ -392,7 +392,9 @@ void applyAtomicParams(CKern& k, const py::dict& d)
     return;
   }
   if(isType(type, {"periodicexp", "PeriodicExponential", "periodicmatern32", "PeriodicMatern32",
-                   "periodicmatern52", "PeriodicMatern52"}))
+                   "periodicmatern52", "PeriodicMatern52",
+                   "aperiodicmatern32", "AperiodicMatern32", "aperiodic_Matern32",
+                   "aperiodicmatern52", "AperiodicMatern52", "aperiodic_Matern52"}))
   {
     k.setByPath("variance", dictGet(d, "variance", 1.0));
     k.setByPath("lengthscale", dictGet(d, "lengthscale", 1.0));
@@ -927,6 +929,27 @@ makeAtomicKernFromPart(const CMatrix& X, const py::dict& d)
     {
       k = std::make_unique<CPeriodicExpKern>(inDim, nFreq, lower, upper);
       label = "periodicexp";
+    }
+  }
+  else if(isType(type, {"aperiodicmatern32", "AperiodicMatern32", "aperiodic_Matern32",
+                        "aperiodicmatern52", "AperiodicMatern52", "aperiodic_Matern52"}))
+  {
+    const bool matern52 = isType(type, {"aperiodicmatern52", "AperiodicMatern52", "aperiodic_Matern52"});
+    const char* family = matern52 ? "AperiodicMatern52" : "AperiodicMatern32";
+    if(inDim != 1)
+      throw ndlexceptions::Error(std::string(family) + " requires 1-D inputs (input_dim == 1).");
+    const unsigned int nFreq = dictGetUInt(d, "n_freq", 10);
+    const double lower = dictGet(d, "lower", 0.0);
+    const double upper = dictGet(d, "upper", 4.0 * M_PI);
+    if(matern52)
+    {
+      k = std::make_unique<CAperiodicMatern52Kern>(inDim, nFreq, lower, upper);
+      label = "aperiodicmatern52";
+    }
+    else
+    {
+      k = std::make_unique<CAperiodicMatern32Kern>(inDim, nFreq, lower, upper);
+      label = "aperiodicmatern32";
     }
   }
   else if(isType(type, {"stdperiodic", "std_periodic", "StdPeriodic"}))

@@ -2014,8 +2014,8 @@ class TranscriptionRegulation:
     Observation times ``t_obs`` must lie on even nodes of a uniform time grid
     of odd length ``grid_points`` spanning ``[min(t_obs), max(t_obs)]``. The
     reference gene's sensitivity is pinned by default (``pin_reference_gene``);
-    vague gamma / Gaussian priors are placed on free basal, decay and init
-    parameters so the kinetic target is proper.
+    vague gamma / Gaussian priors are placed on basal, decay and init, and on
+    the sensitivity of every non-reference gene, so the kinetic target is proper.
     """
 
     def __init__(
@@ -2052,6 +2052,8 @@ class TranscriptionRegulation:
                 self._model.add_prior(j, "basal", "gamma:1,1")
                 self._model.add_prior(j, "decay", "gamma:1,1")
                 self._model.add_prior(j, "init", "gaussian:1")
+                if j != pin_reference_gene:
+                    self._model.add_prior(j, "sensitivity", "gamma:1,1")
 
     @property
     def num_genes(self) -> int:

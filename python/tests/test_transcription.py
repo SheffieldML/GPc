@@ -76,3 +76,28 @@ def test_exp_activation_construct():
     m.set_kinetics(0, B=0.08, D=1.0, gamma=0.7, sigma=0.2)
     f = 0.1 * np.sin(np.linspace(0, 2 * np.pi, m.grid_points))
     assert np.isfinite(m.log_lik(f))
+
+
+@pytest.mark.parametrize("responses,link", [("activation", "exp"), ("linear", "identity")])
+def test_multi_gene_default_priors_give_proper_posterior(responses, link):
+    t_obs, Y = _synthetic_course(j=3)
+    m = gpc.models.TranscriptionRegulation(
+        t_obs, Y, grid_points=21, responses=responses, link=link, pin_reference_gene=1
+    )
+    for j in range(m.num_genes):
+        m.set_kinetics(j, B=0.1, D=1.0, sigma=0.2)
+    res = gpc.inference.transcription_mcmc(
+        m, num_samples=10, burn_in=5, thin=1, seed=3, kinetic="rw"
+    )
+    assert res.f.shape[0] == 10
+    assert np.all(np.isfinite(res.kinetics))
+
+
+def test_multi_gene_without_default_priors_is_refused():
+    t_obs, Y = _synthetic_course(j=3)
+    m = gpc.models.TranscriptionRegulation(
+        t_obs, Y, grid_points=21, responses="activation", link="exp",
+        pin_reference_gene=1, add_default_priors=False,
+    )
+    with pytest.raises(gpc.GpcError, match="sensitivity"):
+        gpc.inference.transcription_mcmc(m, num_samples=5, burn_in=2, seed=3, kinetic="rw")

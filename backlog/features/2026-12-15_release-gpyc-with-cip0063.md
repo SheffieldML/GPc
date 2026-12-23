@@ -4,7 +4,7 @@ title: "Cut GPyc wheel including CIP-0063 TranscriptionRegulation"
 status: "In Progress"
 priority: "High"
 created: "2026-12-15"
-last_updated: "2026-12-22"
+last_updated: "2026-12-23"
 category: "features"
 related_cips: ["0063", "0060"]
 owner: "Neil Lawrence"
@@ -72,3 +72,11 @@ Python suite: 536 passed, 1 skipped. Next: merge fix and bump, run
 
 Gap confirmed: `v0.1.0` predates CIP-0063 close; attribute missing from PyPI
 0.1.0 / a13 / a14 wheels; present on `main`.
+
+### 2026-12-23
+
+`0.1.1rc1` published to TestPyPI (workflow run 51189113864; 12 wheels, cp310-cp313 on
+macOS arm64, manylinux x86_64, Windows). Smoke install on macOS 3.11 exposes
+`gpc.models.TranscriptionRegulation` and `gpc.inference.transcription_mcmc`.
+Version bumped to `0.1.1` and root `README.md` updated; next is dispatching
+`publish-wheels` with target `pypi`, then notifying the notebook CIP-000C task.

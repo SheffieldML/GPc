@@ -17,7 +17,7 @@ Gaussian process code in C++ including some implementations of GP-LVM and IVM.
 
 **Verification:** there is a legacy path for reference fixtures which live under `matfiles/` load through **libmatio**. However MATLAB/Octave is not required to build or run the test gate (`make USE_MATIO=1 run-matio-tests`). Object-level MATLAB I/O remains behind `_NDLMATLAB` but is not being maintained.
 
-**Release:** **`GPyc` `0.1.0`** on PyPI (`import gpc`). Install: `pip install GPyc` — see [`python/README.md`](python/README.md). GPy façade notes (path APIs in 0.1.0; ParameterTree post-release): [`docs/python-facade.md`](docs/python-facade.md#gaps-vs-gpy-010). The Status badges above reflect CI on `main`.
+**Release:** **`GPyc` `0.1.1`** on PyPI (`import gpc`). Install: `pip install GPyc` — see [`python/README.md`](python/README.md). GPy façade notes (path APIs from 0.1.0; `ParameterTree` from 0.1.1): [`docs/python-facade.md`](docs/python-facade.md#gaps-vs-gpy-010). The Status badges above reflect CI on `main`.
 
 Maintainer notes (build/CI rationale, numerics policy, planning workflow) live under [`docs/`](docs/). Concurrency (one model / one thread; multi-instance + `thread_local` RNG + BLAS nesting): [`docs/numerics.md`](docs/numerics.md#concurrency-contract-cip-001f--req-0010) ([CIP-001F](cip/cip001F.md) / [REQ-0010](requirements/req0010_documented-concurrency-contract.md)). The target architecture shared with a future JAX-based GPy2 is in [`docs/target-architecture.md`](docs/target-architecture.md).
 

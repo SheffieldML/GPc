@@ -315,6 +315,24 @@ void testSparseLinalgDefaultOmit()
   auto lq = CInterchange::fromJson(withLq);
   expect(lq->gp().getSparseLinalgMode() == CGp::SparseLinalgLQ,
          "explicit sparse_linalg=lq remains opt-in");
+
+  // The .model stream keeps a non-default mode; the default writes no key.
+  const string path = "testInterchange_linalg.model";
+  lq->writeGpModel(path);
+  CGp* g = readGpFromFile(path, 0);
+  expect(g->getSparseLinalgMode() == CGp::SparseLinalgLQ,
+         "sparse_linalg=lq survives a .model write and read");
+  delete g;
+  omit->writeGpModel(path);
+  ifstream in(path.c_str());
+  const string text((istreambuf_iterator<char>(in)), istreambuf_iterator<char>());
+  expect(text.find("sparseLinalgMode") == string::npos,
+         "default sparse_linalg writes no sparseLinalgMode key");
+  g = readGpFromFile(path, 0);
+  expect(g->getSparseLinalgMode() == CGp::SparseLinalgStableFactor,
+         "stream without sparseLinalgMode reads as StableFactor");
+  delete g;
+  remove(path.c_str());
 }
 
 void testModelStreamRoundTrip()

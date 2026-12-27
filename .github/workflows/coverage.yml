@@ -78,9 +78,11 @@ jobs:
 
       - name: Smoke CLIs (coverage for bgplvm / deepgp / svgp mains)
         run: |
-          make run-bgplvm-smoke
-          make run-deepgp-smoke
-          make run-svgp-smoke
+          # Same flags as the build step: .buildflags rebuilds everything when they
+          # change, which would leave the CLIs without --coverage.
+          make USE_MATIO=1 COVERAGE=1 CHECKS=full run-bgplvm-smoke
+          make USE_MATIO=1 COVERAGE=1 CHECKS=full run-deepgp-smoke
+          make USE_MATIO=1 COVERAGE=1 CHECKS=full run-svgp-smoke
 
       - name: Collect lcov report
         run: |

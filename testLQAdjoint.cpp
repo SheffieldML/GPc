@@ -114,6 +114,53 @@ static void testFactorMatchesChol()
   expect(recon < 1e-8, "L Q reconstructs [I|A]");
 }
 
+// General wide W, not only [I|A]: dgelqf then returns diagonals of either sign, so
+// sign normalisation must flip columns of L with rows of Q. ([I|A] gives an
+// all-negative diagonal, for which flipping rows of L happens to be the same.)
+static void testFactorGeneralWide()
+{
+  const unsigned int m = 5;
+  const unsigned int n = 11;
+  double recon = 0.0, gram = 0.0, lazy = 0.0;
+  bool mixedSigns = false;
+  for(unsigned int seed = 0; seed < 20; seed++)
+  {
+    CMatrix W(m, n);
+    for(unsigned int i = 0; i < m; i++)
+      for(unsigned int j = 0; j < n; j++)
+        W.setVal(sin(1.0 + 7.3 * seed + 2.1 * i * i + 3.7 * j * (i + 1)), i, j);
+    CMatrix Whh(W), Lupper, Q, Qlazy;
+    double ld = 0.0;
+    vector<double> tau;
+    lqFactorWide(Lupper, ld, &Q, Whh, &tau);
+    lqFormQ(Qlazy, Whh, tau, Lupper);
+    bool pos = false, neg = false;
+    for(unsigned int i = 0; i < m; i++)
+    {
+      pos = pos || Whh.getVal(i, i) > 0.0;
+      neg = neg || Whh.getVal(i, i) < 0.0;
+    }
+    mixedSigns = mixedSigns || (pos && neg);
+    CMatrix LQ(m, n), LLt(m, m), WWt(m, m);
+    LQ.gemm(Lupper, Q, 1.0, 0.0, "t", "n");
+    LLt.gemm(Lupper, Lupper, 1.0, 0.0, "t", "n");
+    WWt.gemm(W, W, 1.0, 0.0, "n", "t");
+    LQ.axpy(W, -1.0);
+    LLt.axpy(WWt, -1.0);
+    Qlazy.axpy(Q, -1.0);
+    for(unsigned int i = 0; i < LQ.getNumElements(); i++)
+      recon = max(recon, fabs(LQ.getVal(i)));
+    for(unsigned int i = 0; i < LLt.getNumElements(); i++)
+      gram = max(gram, fabs(LLt.getVal(i)));
+    for(unsigned int i = 0; i < Qlazy.getNumElements(); i++)
+      lazy = max(lazy, fabs(Qlazy.getVal(i)));
+  }
+  expect(mixedSigns, "general W: Householder diagonal has mixed signs");
+  expect(recon < 1e-12, "general W: L Q reconstructs W");
+  expect(gram < 1e-12, "general W: L L^T matches W W^T");
+  expect(lazy < 1e-12, "general W: lazy Q matches eager Q");
+}
+
 // Gradient correctness for the LQ factorisation node itself — the piece hit on
 // every sparse-GP training step that differentiates through log|C| (and, with
 // y-augmentation, the Woodbury data-fit) w.r.t. whitened features A.
@@ -351,6 +398,7 @@ int main()
 {
   cout << "==== testLQAdjoint (CIP-001B) ====" << endl;
   testFactorMatchesChol();
+  testFactorGeneralWide();
   testAdjointFD();
   testIllConditionedKufKfu();
   if(fails)

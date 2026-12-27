@@ -16,6 +16,7 @@
 #include "CNoise.h"
 #include "CSparsePpa.h"
 #include "CSvgp.h"
+#include "lapack.h"
 #include "ndlexceptions.h"
 #include <cmath>
 #include <exception>
@@ -75,6 +76,154 @@ static CMatrix precisionOf(const CMatrix& S)
   P.setSymmetric(true);
   P.pdinv(U);
   return P;
+}
+
+// LQ natural-gradient step (CSvgp::NatGradLQ) against the Gram form.
+static void testNatGradLQ()
+{
+  const unsigned int N = 30, M = 6, d = 2;
+  CMatrix X(N, 1), y(N, d), ypm(N, d), Z(M, 1);
+  for(unsigned int i = 0; i < N; i++)
+    {
+      const double x = -3.0 + 6.0 * i / (N - 1.0);
+      X.setVal(x, i, 0);
+      y.setVal(sin(x) + 0.1 * cos(17.0 * i), i, 0);
+      y.setVal(cos(2.0 * x) + 0.1 * sin(13.0 * i), i, 1);
+      for(unsigned int j = 0; j < d; j++)
+        ypm.setVal(y.getVal(i, j) > 0.0 ? 1.0 : -1.0, i, j);
+    }
+  for(unsigned int k = 0; k < M; k++)
+    Z.setVal(-2.8 + 5.6 * k / (M - 1.0), k, 0);
+  vector<unsigned int> batch;
+  for(unsigned int i = 0; i < N; i += 3)
+    batch.push_back(i);
+  CMatrix XB;
+  XB.gatherRowsFrom(X, batch);
+
+  const char* likName[] = {"Gaussian", "probit"};
+  const char* qName[] = {"CVI", "Cholesky"};
+  for(int lik = 0; lik < 2; lik++)
+    for(int qm = 0; qm < 2; qm++)
+      {
+        CCmpndKern kern(X);
+        makeKern(kern, X, false);
+        CProbitNoise noise(&ypm);
+        CMatrix mean[2];
+        vector<CMatrix> cov[2];
+        double elbo[2];
+        for(int mode = 0; mode < 2; mode++)
+          {
+            CSvgp sv(&kern, &X, lik ? &ypm : &y, Z, 20.0, 0);
+            if(lik)
+              sv.setLikelihood(&noise);
+            sv.setQParamMode(qm ? CSvgp::QModeCholesky : CSvgp::QModeCvi);
+            sv.setNatGradLinalgMode(mode);
+            sv.naturalGradientStep(1.0);                     // full batch, prior dropped
+            sv.naturalGradientStep(0.3, batch);              // keeps part of old q
+            sv.naturalGradientStepAt(0.6, XB, batch, 3.0);   // explicit inputs
+            mean[mode] = sv.getWhitenedMean();
+            for(unsigned int j = 0; j < d; j++)
+              cov[mode].push_back(sv.getWhitenedCov(j));
+            elbo[mode] = sv.elbo();
+          }
+        const string tag = string("LQ natgrad (") + likName[lik] + ", " + qName[qm] + "): ";
+        expect(maxAbsDiff(mean[0], mean[1]) < 1e-10, tag + "mean matches Gram");
+        expect(max(maxAbsDiff(cov[0][0], cov[1][0]), maxAbsDiff(cov[0][1], cov[1][1])) < 1e-11,
+               tag + "covariance matches Gram");
+        expect(fabs(elbo[0] - elbo[1]) < 1e-8 * fabs(elbo[0]), tag + "ELBO matches Gram");
+      }
+
+  // Low noise with smooth features: P = I + beta A A^T has eigenvalues from beta N
+  // down to order 1, and forming it loses the small ones. Compare log|S| = -log|P|
+  // with the singular values of [I | beta^{1/2} A]. (The ELBO itself is no use here:
+  // it cancels terms of order beta y'y, so its rounding hides the difference.)
+  {
+    const unsigned int Nh = 1000, Mh = 20;
+    const double beta = 1e10;
+    CMatrix Xh(Nh, 1), y0(Nh, 1), Zh(Mh, 1);
+    for(unsigned int i = 0; i < Nh; i++)
+      {
+        Xh.setVal(-3.0 + 6.0 * i / (Nh - 1.0), i, 0);
+        y0.setVal(sin(Xh.getVal(i, 0)), i, 0);
+      }
+    for(unsigned int k = 0; k < Mh; k++)
+      Zh.setVal(-2.9 + 5.8 * k / (Mh - 1.0), k, 0);
+    CRbfKern kern(Xh);
+    double err[2];
+    for(int mode = 0; mode < 2; mode++)
+      {
+        CSvgp sv(&kern, &Xh, &y0, Zh, beta, 0);
+        sv.setQParamMode(CSvgp::QModeCholesky);
+        sv.setNatGradLinalgMode(mode);
+
+        // Column m of A^T is f = A^T v at v = e_m.
+        CMatrix W(Nh + Mh, Mh, 0.0);
+        for(unsigned int m = 0; m < Mh; m++)
+          {
+            CMatrix e(Mh, 1, 0.0), f(Nh, 1);
+            e.setVal(1.0, m, 0);
+            sv.applyWhitenedAt(Xh, e, f);
+            W.setVal(1.0, m, m);
+            for(unsigned int i = 0; i < Nh; i++)
+              W.setVal(sqrt(beta) * f.getVal(i, 0), Mh + i, m);
+          }
+        vector<double> sing(Mh), work(20 * (Nh + Mh));
+        int info = 0;
+        double dummy = 0.0;
+        dgesvd_("N", "N", (int)(Nh + Mh), (int)Mh, W.getVals(), (int)(Nh + Mh), &sing[0],
+                &dummy, 1, &dummy, 1, &work[0], (int)work.size(), info);
+        double logDetP = 0.0;
+        for(unsigned int m = 0; m < Mh; m++)
+          logDetP += 2.0 * log(sing[m]);
+
+        err[mode] = HUGE_VAL;
+        try
+          {
+            sv.naturalGradientStep(1.0);
+            const CMatrix& mq = sv.getWhitenedMean();
+            const double logDetS = sv.getWhitenedCov(0).trace() + mq.dotColCol(0, mq, 0)
+                                   - (double)Mh - 2.0 * sv.klDivergence(0);
+            if(info == 0)
+              err[mode] = fabs(logDetS + logDetP);
+          }
+        catch(ndlexceptions::Error& e)
+          {
+            cout << "  mode " << mode << ": " << e.getMessage() << endl;
+          }
+      }
+    cout << "  low noise: log|S| error Gram " << err[0] << " LQ " << err[1] << endl;
+    expect(err[1] < 1e-9, "LQ natgrad: low-noise log|S| matches SVD");
+    expect(err[1] < 0.01 * err[0], "LQ natgrad: more accurate than Gram at low noise");
+  }
+
+  // The mode survives a .model round-trip; bad values are refused.
+  {
+    CCmpndKern kern(X);
+    makeKern(kern, X, false);
+    for(int mode = 0; mode < 2; mode++)
+      {
+        CSvgp sv(&kern, &X, &y, Z, 20.0, 0);
+        sv.setNatGradLinalgMode(mode);
+        sv.toFile("crap_svgp_natgrad", "testSvgp natGradLinalgMode");
+        CMatrix one(1, 1, 0.0), z1(1, 1, 0.0);
+        CRbfKern ktmp(1);
+        CSvgp loaded(&ktmp, &one, &one, z1, 1.0, 0);
+        loaded.setNatGradLinalgMode(1 - mode);
+        loaded.fromFile("crap_svgp_natgrad");
+        expect(loaded.getNatGradLinalgMode() == mode, "natGradLinalgMode stream round-trip");
+      }
+    bool threw = false;
+    try
+      {
+        CSvgp sv(&kern, &X, &y, Z, 20.0, 0);
+        sv.setNatGradLinalgMode(2);
+      }
+    catch(ndlexceptions::Error&)
+      {
+        threw = true;
+      }
+    expect(threw, "setNatGradLinalgMode refuses unknown modes");
+  }
 }
 
 // Exact log N(y | 0, K + I/beta) summed over output columns.
@@ -1867,6 +2016,8 @@ int main()
         expect(std::isfinite(kl) && gKl.getCols() == sv.getQParamNum(),
                "CIP-005B: klGradPackedQ finite");
       }
+
+      testNatGradLQ();
 
       // CIP-002A Phase 5: .model stream round-trip preserves kernel, Z, β, q.
       {

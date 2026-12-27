@@ -1041,6 +1041,10 @@ class CSvgp(_CSvgp):
     same uncollapsed model; ``CSvgp`` has a stricter string-only kernel API
     while ``SVGP`` accepts the GPy ``(X,Y,Z,kernel,...)`` signature.
     Use :class:`SparseGPRegression` for collapsed DTCVAR.
+
+    ``natgrad_linalg`` sets the factorisation for the natural-gradient step:
+    ``'gram'`` (default) or ``'lq'``, which is more accurate at very low noise
+    (large ``beta``). It can also be changed later through the property.
     """
 
     def __init__(
@@ -1053,6 +1057,7 @@ class CSvgp(_CSvgp):
         inducing: str = "points",
         verbosity: int = 0,
         name: str = "CSvgp",
+        natgrad_linalg: str = "gram",
         **kwargs: Any,
     ) -> None:
         if kwargs:
@@ -1069,6 +1074,7 @@ class CSvgp(_CSvgp):
             kern,
             inducing,
             int(verbosity),
+            natgrad_linalg,
         )
 
     def __str__(self) -> str:  # noqa: D105
@@ -1086,6 +1092,8 @@ class SVGP(CSvgp):
     ``SVGP(X, Y, Z, kernel=..., beta=..., ...)`` mirrors GPy's
     ``GPy.core.SVGP`` — uncollapsed stochastic variational GP with explicit
     ``q(u)`` via Adam + CVI natural gradients.
+
+    ``natgrad_linalg`` (``'gram'`` or ``'lq'``) is as for :class:`CSvgp`.
 
     For the **collapsed** DTCVAR model use :class:`SparseGPRegression`.
 
@@ -1110,6 +1118,7 @@ class SVGP(CSvgp):
         beta: float = 100.0,
         inducing: str = "points",
         verbosity: int = 0,
+        natgrad_linalg: str = "gram",
         **kwargs: Any,
     ) -> None:
         if kwargs.get("approx") in ("dtcvar", "dtc", "fitc", "pitc"):
@@ -1134,6 +1143,7 @@ class SVGP(CSvgp):
             beta=float(beta),
             inducing=inducing,
             verbosity=int(verbosity),
+            natgrad_linalg=natgrad_linalg,
         )
         # Override name after super().__init__ (which sets name='CSvgp').
         self.name = str(name)

@@ -31,6 +31,11 @@ mu, var = m.predict(Xtest)
 m.save("sinc_svgp.model")
 ```
 
+At very low noise (large \(\beta\)) the default natural-gradient step loses
+accuracy, because it forms a Gram matrix. Use the LQ step instead with
+`--natgrad-linalg lq` on the CLI or `natgrad_linalg="lq"` in Python. See
+[numerics.md](../numerics.md).
+
 ## Oracle (Phase 1)
 
 With Gaussian noise, the full batch and step size \(\gamma=1\), one natural-gradient

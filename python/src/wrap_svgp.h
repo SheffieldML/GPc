@@ -27,7 +27,8 @@ public:
           double beta = 100.0,
           const std::string& kernel = "rbf",
           const std::string& inducing = "points",
-          int verbosity = 0);
+          int verbosity = 0,
+          const std::string& natgrad_linalg = "gram");
 
   void optimize(unsigned int iters = 100,
                 int batch_size = -1,
@@ -53,6 +54,8 @@ public:
   unsigned int num_inducing() const { return Z.getRows(); }
   const std::string& kernel_type() const { return kernelType; }
   double beta() const { return model->getBeta(); }
+  std::string natgrad_linalg() const;
+  void set_natgrad_linalg(const std::string& mode);
 
 private:
   CMatrix X;

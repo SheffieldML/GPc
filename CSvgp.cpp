@@ -1,6 +1,7 @@
 #include "CSvgp.h"
 #include "CCholAdjoint.h"
 #include "CInducing.h"
+#include "CLQAdjoint.h"
 #include "ndlassert.h"
 #include "ndlexceptions.h"
 #include "ndlutil.h"
@@ -14,7 +15,7 @@ CSvgp::CSvgp(CKern* kernel, const CMatrix* X, const CMatrix* y, const CMatrix& Z
     Z(Zin), pInducing(0), beta(betaVal), verbosity(verbos),
     betaTransform(CTransform::defaultPositive()), natGradGamma(0.0),
     dropResidual(false), qParamMode(QModeCvi), lazyFullData(true), fullDataValid(false),
-    legacyPaths(false)
+    legacyPaths(false), natGradLinalgMode(NatGradGram)
 {
   if(X->getRows() != y->getRows())
     throw ndlexceptions::Error("CSvgp: X and y must have the same number of rows");
@@ -680,6 +681,13 @@ double CSvgp::elbo(const vector<unsigned int>& batch) const
   return dataTerm(batch) + klPlusPrior();
 }
 
+void CSvgp::setNatGradLinalgMode(int mode)
+{
+  if(mode != NatGradGram && mode != NatGradLQ)
+    throw ndlexceptions::Error("CSvgp::setNatGradLinalgMode: expected 0 (Gram) or 1 (LQ)");
+  natGradLinalgMode = mode;
+}
+
 void CSvgp::naturalGradientStep(double gamma)
 {
   naturalGradientStep(gamma, allIndices());
@@ -694,6 +702,27 @@ void CSvgp::naturalGradientOutputs(double gamma, const CMatrix& AB, double c)
   const unsigned int B = AB.getCols();
   for(unsigned int j = 0; j < outputDim; j++)
   {
+    // Sites: precision weights alpha_k = -2 c gVar_k and linear terms.
+    wsCoeffs.resize(B, 1);
+    CMatrix alphas(B, 1);
+    double gMu = 0.0, gVar = 0.0;
+    bool allNonNeg = true;
+    for(unsigned int k = 0; k < B; k++)
+    {
+      const double mu = centredMu(k, j);
+      gMu = wsGMu.getVal(k, j); gVar = wsGVar.getVal(k, j);
+      wsCoeffs.setVal(c * (gMu - 2.0 * gVar * mu), k);
+      const double alpha = -2.0 * c * gVar;
+      alphas.setVal(alpha, k);
+      if(!(alpha >= 0.0))
+        allNonNeg = false;
+    }
+    if(natGradLinalgMode == NatGradLQ && allNonNeg)
+    {
+      naturalGradientOutputLQ(j, gamma, AB, alphas, wsCoeffs);
+      continue;
+    }
+
     // Current natural parameters.
     CMatrix Scopy(qCov[j]);
     Scopy.setSymmetric(true);
@@ -710,20 +739,6 @@ void CSvgp::naturalGradientOutputs(double gamma, const CMatrix& AB, double c)
     // otherwise fall back to per-column ger (probit sites can flip sign).
     CMatrix Pstar(M, M, 0.0);
     Pstar.setSymmetric(true);
-    wsCoeffs.resize(B, 1);
-    CMatrix alphas(B, 1);
-    double gMu = 0.0, gVar = 0.0;
-    bool allNonNeg = true;
-    for(unsigned int k = 0; k < B; k++)
-    {
-      const double mu = centredMu(k, j);
-      gMu = wsGMu.getVal(k, j); gVar = wsGVar.getVal(k, j);
-      wsCoeffs.setVal(c * (gMu - 2.0 * gVar * mu), k);
-      const double alpha = -2.0 * c * gVar;
-      alphas.setVal(alpha, k);
-      if(alpha < 0.0)
-        allNonNeg = false;
-    }
     if(allNonNeg)
     {
       wsABS.deepCopy(AB);
@@ -788,9 +803,107 @@ void CSvgp::naturalGradientOutputs(double gamma, const CMatrix& AB, double c)
     mNew.gemv(Snew, theta1, 1.0, 0.0, "n");
     qCov[j] = Snew;
     qMean.copyColCol(j, mNew, 0);
+    if(qParamMode == QModeCholesky)
+      syncCholFromCov(j);
   }
+}
+
+// LQ form of the same update, for sites with non-negative weights. The new
+// precision is W W^T with
+//   W = [ sqrt(1-gamma) R^{-1} | sqrt(gamma) I | sqrt(gamma) A_B diag(alpha)^{1/2} ],
+// where S = R^T R is the current covariance, so LQ of W gives its Cholesky factor
+// without forming I + A_B diag(alpha) A_B^T (Seeger et al. arXiv:1710.08717 S3.3,
+// as CGp's SparseLinalgLQ). The precision is positive definite by construction, so
+// no step halving is needed.
+//   Gaussian sites have alpha_k > 0, and the linear term is W t^T for a known row t.
+// Appending t to W makes the last row of the factor the whitened mean L^T m, which
+// avoids solving the normal equations. Other likelihoods can have alpha_k -> 0,
+// where t is unbounded, so they solve with the factor instead.
+void CSvgp::naturalGradientOutputLQ(unsigned int j, double gamma, const CMatrix& AB,
+                                    const CMatrix& alphas, const CMatrix& coeffs)
+{
+  const unsigned int M = numInducing;
+  const unsigned int B = AB.getCols();
+  const bool keepOld = gamma < 1.0;
+  const bool augment = pnoise == 0;
+  const unsigned int off = keepOld ? M : 0;  // first column of the identity block
+  const double g0 = sqrt(1.0 - gamma), g1 = sqrt(gamma);
+
+  CMatrix W(augment ? M + 1 : M, off + M + B, 0.0);
+  CMatrix rhs(M, 1, 0.0);
+  if(keepOld)
+  {
+    CMatrix cholS;
+    upperCholOfS(j, cholS);
+    CMatrix Rinv(M, M);
+    Rinv.eye();
+    Rinv.setSymmetric(false);
+    Rinv.trsm(cholS, g0, "L", "U", "N", "N");
+    CMatrix t0(M, 1);
+    t0.copyColCol(0, qMean, j);
+    t0.trsm(cholS, g0, "L", "U", "T", "N");  // sqrt(1-gamma) R^{-T} m
+    W.setMatrix(0, 0, Rinv);
+    if(augment)
+    {
+      t0.trans();
+      W.setMatrix(M, 0, t0);
+    }
+    else
+      rhs.gemv(Rinv, t0, 1.0, 0.0, "n");
+  }
+  for(unsigned int r = 0; r < M; r++)
+    W.setVal(g1, r, off + r);
+  wsABS.deepCopy(AB);
+  for(unsigned int k = 0; k < B; k++)
+  {
+    const double root = sqrt(alphas.getVal(k));
+    wsABS.scaleCol(k, g1 * root);
+    if(augment)
+      W.setVal(g1 * coeffs.getVal(k) / root, M, off + M + k);
+  }
+  W.setMatrix(0, off + M, wsABS);
+
+  CMatrix F;
+  double logDetF = 0.0;
+  lqFactorWide(F, logDetF, 0, W);  // F upper, W W^T = F^T F
+  CMatrix R(M, M);                 // upper: new precision = R^T R
+  F.getMatrix(R, 0, M - 1, 0, M - 1);
+  R.setTriangular(true);
+  CMatrix mNew(M, 1);
+  if(augment)
+    F.getMatrix(mNew, 0, M - 1, M, M);
+  else
+  {
+    mNew.gemv(AB, coeffs, gamma, 0.0, "n");
+    mNew.axpy(rhs, 1.0);
+    mNew.trsm(R, 1.0, "L", "U", "T", "N");
+  }
+  mNew.trsm(R, 1.0, "L", "U", "N", "N");
+
   if(qParamMode == QModeCholesky)
-    syncCholFromCov();
+  {
+    // S = V V^T with V = R^{-1}; LQ of V gives the lower factor of S directly.
+    CMatrix V(M, M);
+    V.eye();
+    V.setSymmetric(false);
+    V.trsm(R, 1.0, "L", "U", "N", "N");
+    CMatrix U;
+    double logDetS = 0.0;
+    lqFactorWide(U, logDetS, 0, V);
+    ensureCholStorage();
+    for(unsigned int col = 0; col < M; col++)
+      for(unsigned int r = 0; r < M; r++)
+        qChol[j].setVal(r >= col ? U.getVal(col, r) : 0.0, r, col);
+    syncCovFromChol(j);
+  }
+  else
+  {
+    CMatrix Snew(M, M);
+    Snew.setSymmetric(true);
+    Snew.pdinv(R);
+    qCov[j] = Snew;
+  }
+  qMean.copyColCol(j, mNew, 0);
 }
 
 // CVI-form natural-gradient step.  With natural parameters
@@ -1420,37 +1533,43 @@ void CSvgp::ensureCholStorage()
 void CSvgp::syncCovFromChol()
 {
   ensureCholStorage();
-  const unsigned int M = numInducing;
   for(unsigned int j = 0; j < outputDim; j++)
-  {
-    CMatrix& S = qCov[j];
-    S.resize(M, M);
-    S.zeros();
-    // S = L L^T via syrk on lower L (trans = "n" => A A^T).
-    S.syrk(qChol[j], 1.0, 0.0, "l", "n");
-    for(unsigned int r = 0; r < M; r++)
-      for(unsigned int c = 0; c < r; c++)
-        S.setVal(S.getVal(r, c), c, r);
-    S.setSymmetric(true);
-  }
+    syncCovFromChol(j);
+}
+
+void CSvgp::syncCovFromChol(unsigned int j)
+{
+  const unsigned int M = numInducing;
+  CMatrix& S = qCov[j];
+  S.resize(M, M);
+  S.zeros();
+  // S = L L^T via syrk on lower L (trans = "n" => A A^T).
+  S.syrk(qChol[j], 1.0, 0.0, "l", "n");
+  for(unsigned int r = 0; r < M; r++)
+    for(unsigned int c = 0; c < r; c++)
+      S.setVal(S.getVal(r, c), c, r);
+  S.setSymmetric(true);
 }
 
 void CSvgp::syncCholFromCov()
 {
   ensureCholStorage();
-  const unsigned int M = numInducing;
   for(unsigned int j = 0; j < outputDim; j++)
-  {
-    CMatrix Scopy(qCov[j]);
-    Scopy.setSymmetric(true);
-    // chol() returns upper by default; request lower.
-    Scopy.chol("L");
-    qChol[j].resize(M, M);
-    qChol[j].zeros();
-    for(unsigned int r = 0; r < M; r++)
-      for(unsigned int c = 0; c <= r; c++)
-        qChol[j].setVal(Scopy.getVal(r, c), r, c);
-  }
+    syncCholFromCov(j);
+}
+
+void CSvgp::syncCholFromCov(unsigned int j)
+{
+  const unsigned int M = numInducing;
+  CMatrix Scopy(qCov[j]);
+  Scopy.setSymmetric(true);
+  // chol() returns upper by default; request lower.
+  Scopy.chol("L");
+  qChol[j].resize(M, M);
+  qChol[j].zeros();
+  for(unsigned int r = 0; r < M; r++)
+    for(unsigned int c = 0; c <= r; c++)
+      qChol[j].setVal(Scopy.getVal(r, c), r, c);
 }
 
 void CSvgp::setQParamMode(QParamMode mode)
@@ -1895,6 +2014,9 @@ void CSvgp::writeParamsToStream(ostream& os) const
   for(unsigned int j = 0; j < outputDim; j++)
     getWhitenedCov(j).toStream(os);
   pkern->toStream(os);
+  // Optional trailing key, absent for the Gram default (as sparseLinalgMode in CGp).
+  if(natGradLinalgMode != NatGradGram)
+    writeToStream(os, "natGradLinalgMode", natGradLinalgMode);
 }
 
 void CSvgp::readParamsFromStream(istream& is)
@@ -1946,6 +2068,23 @@ void CSvgp::readParamsFromStream(istream& is)
   }
 
   CKern* loaded = readKernFromStream(is);
+  int linalgMode = NatGradGram;
+  if(is.good() && !is.eof())
+  {
+    const streampos pos = is.tellg();
+    string line;
+    vector<string> tokens;
+    if(getline(is, line))
+      ndlstrutil::tokenise(tokens, line, "=");
+    if(tokens.size() == 2 && tokens[0] == "natGradLinalgMode")
+      linalgMode = atoi(tokens[1].c_str());
+    else
+    {
+      is.clear();
+      is.seekg(pos);
+    }
+  }
+  setNatGradLinalgMode(linalgMode);
   if(ownKern)
     delete pkern;
   pkern = loaded;

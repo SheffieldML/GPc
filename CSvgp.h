@@ -121,6 +121,16 @@ class CSvgp : public CStochasticOptimisable, public CStreamInterface {
   void naturalGradientStep(double gamma);
   void naturalGradientStep(double gamma, const vector<unsigned int>& batch);
 
+  // Linear algebra of the natural-gradient step. Gram (default) forms
+  // I + A diag(alpha) A^T and factorises it; LQ factorises [I, A diag(alpha)^{1/2}]
+  // (CIP-001B), which stays accurate when beta * N makes the Gram matrix
+  // ill-conditioned. LQ needs non-negative site weights: outputs with any negative
+  // weight (robust-max, some probit steps) use Gram for that step. With
+  // QModeCholesky the LQ step also sets the factor of S without forming S first.
+  enum NatGradLinalgMode { NatGradGram = 0, NatGradLQ = 1 };
+  void setNatGradLinalgMode(int mode);
+  int getNatGradLinalgMode() const { return natGradLinalgMode; }
+
   // CIP-0031: latent = p(f_*); predictive adds 1/β for Gaussian observation noise.
   void latentMeanVar(CMatrix& mu, CMatrix& varSigma, const CMatrix& Xs) const;
   void predictiveMeanVar(CMatrix& mu, CMatrix& varSigma, const CMatrix& Xs) const;
@@ -253,6 +263,8 @@ class CSvgp : public CStochasticOptimisable, public CStreamInterface {
   void requireNoMean(const char* what) const;
   // Update q(v_j) for every output from the site gradients at AB (M x B).
   void naturalGradientOutputs(double gamma, const CMatrix& AB, double c);
+  void naturalGradientOutputLQ(unsigned int j, double gamma, const CMatrix& AB,
+                               const CMatrix& alphas, const CMatrix& coeffs);
   // mu_f - mu(x): marginal mean of the whitened part a^T m~ (site linearisation).
   double centredMu(unsigned int k, unsigned int j) const
   { return pmean ? wsMu.getVal(k, j) - wsMean.getVal(k, j) : wsMu.getVal(k, j); }
@@ -261,7 +273,9 @@ class CSvgp : public CStochasticOptimisable, public CStreamInterface {
   void packInducingGrad(CMatrix& gFlat, unsigned int offset, const CMatrix& gZ) const;
   void gatherXB(const vector<unsigned int>& batch, CMatrix& XB) const;
   void syncCovFromChol();
+  void syncCovFromChol(unsigned int j);
   void syncCholFromCov();
+  void syncCholFromCov(unsigned int j);
   void ensureCholStorage();
   void upperCholOfS(unsigned int j, CMatrix& U) const;
   // Accumulate ∂dataTerm/∂m (M x d) and symmetric ∂dataTerm/∂S_j into gM / gS.
@@ -334,6 +348,7 @@ class CSvgp : public CStochasticOptimisable, public CStreamInterface {
   bool lazyFullData;        // default true (CIP-003F A1); false = eager
   mutable bool fullDataValid;
   bool legacyPaths;         // CIP-003F oracle switch (see setLegacyPaths)
+  int natGradLinalgMode;    // NatGradLinalgMode
 
   // Whitened variational parameters q(v_j) = N(qMean(:,j), qCov[j]).
   CMatrix qMean;         // M x d

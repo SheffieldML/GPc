@@ -33,7 +33,8 @@ void lqSignNormaliseLower(CMatrix& Llower, CMatrix* Q, vector<char>* rowFlipped)
       continue;
     if(rowFlipped != 0)
       (*rowFlipped)[i] = 1;
-    Llower.scaleRow(i, -1.0);
+    // W = (L D)(D Q): D scales columns of L and rows of Q.
+    Llower.scaleCol(i, -1.0);
     if(Q != 0)
     {
       DIMENSIONMATCH(Q->getRows() == m);

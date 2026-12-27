@@ -39,8 +39,9 @@ void lqFactorIA(CMatrix& Lupper, double& logAbsDetL,
 void lqFormQ(CMatrix& Qout, const CMatrix& Whh, const std::vector<double>& tau,
              const CMatrix& Lupper);
 
-// Flip signs so diag(Llower) > 0; apply the same flips to rows of Q if non-null.
-// If rowFlipped non-null, rowFlipped[i]=true iff row i was negated.
+// Flip signs so diag(Llower) > 0: negate column i of L and, if non-null, row i of
+// Q, which leaves the product L Q unchanged.
+// If rowFlipped non-null, rowFlipped[i]=true iff row i of Q was negated.
 void lqSignNormaliseLower(CMatrix& Llower, CMatrix* Q,
                           std::vector<char>* rowFlipped = 0);
 

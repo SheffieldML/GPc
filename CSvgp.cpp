@@ -1970,7 +1970,8 @@ void CSvgp::display(ostream& os) const
      << " d=" << outputDim
      << " beta=" << beta
      << " inducing=" << (pInducing ? pInducing->typeName() : "?")
-     << " natgrad_gamma=" << natGradGamma << endl;
+     << " natgrad_gamma=" << natGradGamma
+     << " natgrad_linalg=" << (natGradLinalgMode == NatGradLQ ? "lq" : "gram") << endl;
   os << "  ELBO=" << elbo() << endl;
   if(pkern != 0)
     pkern->display(os);

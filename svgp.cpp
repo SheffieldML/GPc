@@ -141,6 +141,7 @@ void CClsvgp::learn()
   int iters = 100;
   int batchSize = -1;
   double natGradGamma = 0.5;
+  string natGradLinalg = "gram";
   double adamLr = 1e-2;
   double beta = 100.0;
   string kernelType = "rbf";
@@ -171,6 +172,11 @@ void CClsvgp::learn()
       {
         incrementArgument();
         natGradGamma = getDoubleFromCurrentArgument();
+      }
+      else if(isCurrentArg("--natgrad-linalg", "--natgrad-linalg"))
+      {
+        incrementArgument();
+        natGradLinalg = getCurrentArgument();
       }
       else if(isCurrentArg("--adam-lr", "--adam-lr"))
       {
@@ -224,6 +230,8 @@ void CClsvgp::learn()
     exitError("--beta must be positive.");
   if(natGradGamma < 0.0 || natGradGamma > 1.0)
     exitError("--natgrad-gamma must be in [0,1].");
+  if(natGradLinalg != "gram" && natGradLinalg != "lq")
+    exitError("Unknown --natgrad-linalg mode (use gram or lq): " + natGradLinalg);
   if(!(adamLr > 0.0))
     exitError("--adam-lr must be positive.");
 
@@ -243,6 +251,7 @@ void CClsvgp::learn()
   if(inducingType != "points")
     model.setInducingType(inducingType);
   model.setNatGradGamma(natGradGamma);
+  model.setNatGradLinalgMode(natGradLinalg == "lq" ? CSvgp::NatGradLQ : CSvgp::NatGradGram);
 
   CAdam adam(adamLr);
   adam.setSeed(static_cast<uint64_t>(getSeed()));
@@ -321,6 +330,7 @@ void CClsvgp::helpInfo()
   helpArgument("-a/-M int", "Number of inducing points (default 10).");
   helpArgument("--batch int", "Adam minibatch size (default N = full batch).");
   helpArgument("--natgrad-gamma float", "CVI natural-gradient step in [0,1] after each Adam step (default 0.5).");
+  helpArgument("--natgrad-linalg gram|lq", "Factorisation for the natural-gradient step (default gram). lq is more accurate at very low noise.");
   helpArgument("--adam-lr float", "Adam learning rate (default 1e-2).");
   helpArgument("--beta float", "Gaussian likelihood precision (default 100).");
   helpArgument("--inducing points|whitenoise|weightspace|greens", "Inducing family (default points).");

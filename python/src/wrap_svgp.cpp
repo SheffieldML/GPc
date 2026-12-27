@@ -47,7 +47,8 @@ PyCSvgp::PyCSvgp(py::array_t<double, py::array::c_style | py::array::forcecast> 
                  double beta,
                  const std::string& kernel,
                  const std::string& inducing,
-                 int verbosity)
+                 int verbosity,
+                 const std::string& natgrad_linalg)
   : X(matrixFromNumpy(Xin)),
     Y(matrixFromNumpy(Yin)),
     Z(matrixFromNumpy(Zin)),
@@ -67,6 +68,23 @@ PyCSvgp::PyCSvgp(py::array_t<double, py::array::c_style | py::array::forcecast> 
   model = std::make_unique<CSvgp>(kern.get(), &X, &Y, Z, beta, verbosity);
   if(inducing != "points" && inducing != "point")
     model->setInducingType(inducing);
+  set_natgrad_linalg(natgrad_linalg);
+}
+
+std::string PyCSvgp::natgrad_linalg() const
+{
+  return model->getNatGradLinalgMode() == CSvgp::NatGradLQ ? "lq" : "gram";
+}
+
+void PyCSvgp::set_natgrad_linalg(const std::string& mode)
+{
+  if(mode == "gram")
+    model->setNatGradLinalgMode(CSvgp::NatGradGram);
+  else if(mode == "lq")
+    model->setNatGradLinalgMode(CSvgp::NatGradLQ);
+  else
+    throw ndlexceptions::Error(
+        "natgrad_linalg='" + mode + "' is not supported. Use 'gram' (default) or 'lq'.");
 }
 
 void PyCSvgp::optimize(unsigned int iters, int batch_size, double adam_lr,
@@ -141,12 +159,13 @@ void bind_svgp(py::module_& m)
       .def(py::init<py::array_t<double, py::array::c_style | py::array::forcecast>,
                     py::array_t<double, py::array::c_style | py::array::forcecast>,
                     py::array_t<double, py::array::c_style | py::array::forcecast>,
-                    double, const std::string&, const std::string&, int>(),
+                    double, const std::string&, const std::string&, int, const std::string&>(),
            py::arg("X"), py::arg("Y"), py::arg("Z"),
            py::arg("beta") = 100.0,
            py::arg("kernel") = "rbf",
            py::arg("inducing") = "points",
-           py::arg("verbosity") = 0)
+           py::arg("verbosity") = 0,
+           py::arg("natgrad_linalg") = "gram")
       .def("optimize", &PyCSvgp::optimize,
            py::arg("iters") = 100,
            py::arg("batch_size") = -1,
@@ -168,5 +187,7 @@ void bind_svgp(py::module_& m)
       .def_property_readonly("output_dim", &PyCSvgp::output_dim)
       .def_property_readonly("num_inducing", &PyCSvgp::num_inducing)
       .def_property_readonly("kernel_type", &PyCSvgp::kernel_type)
-      .def_property_readonly("beta", &PyCSvgp::beta);
+      .def_property_readonly("beta", &PyCSvgp::beta)
+      .def_property("natgrad_linalg", &PyCSvgp::natgrad_linalg, &PyCSvgp::set_natgrad_linalg,
+                    "Factorisation for the natural-gradient step: 'gram' (default) or 'lq'.");
 }

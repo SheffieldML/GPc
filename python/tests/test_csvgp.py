@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 import gpc
 
@@ -57,3 +58,51 @@ def test_distinct_from_svgp_alias():
     assert gpc.models.CSvgp is not gpc.models.SVGP
     assert issubclass(gpc.models.SVGP, gpc.models.CSvgp)
     assert not issubclass(gpc.models.SVGP, gpc.models.SparseGPRegression)
+
+
+@pytest.mark.parametrize("cls", [gpc.models.CSvgp, gpc.models.SVGP])
+def test_natgrad_linalg_option(cls):
+    X, Y, Z = _toy()
+    assert cls(X, Y, Z).natgrad_linalg == "gram"
+    m = cls(X, Y, Z, natgrad_linalg="lq")
+    assert m.natgrad_linalg == "lq"
+    m.natgrad_linalg = "gram"
+    assert m.natgrad_linalg == "gram"
+    with pytest.raises(Exception, match="'gram' .*'lq'"):
+        m.natgrad_linalg = "qr"
+    assert m.natgrad_linalg == "gram"
+    with pytest.raises(Exception, match="'gram' .*'lq'"):
+        cls(X, Y, Z, natgrad_linalg="qr")
+
+
+def test_natgrad_linalg_lq_matches_gram():
+    X, Y, Z = _toy()
+    fits = {}
+    for mode in ("gram", "lq"):
+        m = gpc.models.CSvgp(X, Y, Z, beta=25.0, natgrad_linalg=mode)
+        m.optimize(iters=5, adam_lr=0.01, natgrad_gamma=0.5, seed=7)
+        fits[mode] = (m.elbo(), *m.predict(X))
+    for gram, lq in zip(fits["gram"], fits["lq"]):
+        np.testing.assert_allclose(lq, gram, rtol=1e-6, atol=1e-8)
+
+
+def test_natgrad_linalg_reaches_the_step():
+    # With very low noise the two factorisations round differently, so identical
+    # results would mean the option is ignored. Accuracy is tested in testSvgp.
+    X, Y, Z = _toy(n=200, m=15)
+    mu = {}
+    for mode in ("gram", "lq"):
+        m = gpc.models.CSvgp(X, Y, Z, beta=1e8, natgrad_linalg=mode)
+        m.optimize(iters=1, adam_lr=1e-6, natgrad_gamma=1.0, seed=7)
+        mu[mode] = m.predict(X)[0]
+        assert np.all(np.isfinite(mu[mode]))
+    assert not np.array_equal(mu["gram"], mu["lq"])
+
+
+def test_natgrad_linalg_save_load(tmp_path: Path):
+    X, Y, Z = _toy()
+    path = tmp_path / "csvgp_lq.model"
+    gpc.models.CSvgp(X, Y, Z, natgrad_linalg="lq").save(str(path))
+    m = gpc.models.CSvgp(X[:2], Y[:2], Z[:2])
+    m.load(str(path))
+    assert m.natgrad_linalg == "lq"

@@ -251,6 +251,8 @@ class CSvgp : public CStochasticOptimisable, public CStreamInterface {
   // Add mu(X) to muOut (B x d), remembering it in wsMean for the CVI sites.
   void addMeanAt(const CMatrix& X, CMatrix& muOut) const;
   void requireNoMean(const char* what) const;
+  // Update q(v_j) for every output from the site gradients at AB (M x B).
+  void naturalGradientOutputs(double gamma, const CMatrix& AB, double c);
   // mu_f - mu(x): marginal mean of the whitened part a^T m~ (site linearisation).
   double centredMu(unsigned int k, unsigned int j) const
   { return pmean ? wsMu.getVal(k, j) - wsMean.getVal(k, j) : wsMu.getVal(k, j); }

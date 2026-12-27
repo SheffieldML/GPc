@@ -685,34 +685,13 @@ void CSvgp::naturalGradientStep(double gamma)
   naturalGradientStep(gamma, allIndices());
 }
 
-// CVI-form natural-gradient step.  With natural parameters
-// theta = (S^{-1} m, S^{-1}) the ELBO's natural gradient is
-// (prior + likelihood natural parameters) - theta, so a step of size gamma is
-//   theta <- (1 - gamma) theta + gamma (theta_prior + lambda_lik),
-//   lambda_lik.mean      = c sum_i a_i (gMu_i - 2 gVar_i mu_i),
-//   lambda_lik.precision = -2 c sum_i gVar_i a_i a_i^T,
-// where (gMu, gVar) are derivatives of E_q[log p(y_i|f_i)] w.r.t. the
-// marginal mean / variance of q(f_i), c = N/|batch|.  In whitened coordinates
-// theta_prior = (0, I) and a_i = L^{-1} k_u(x_i).
-void CSvgp::naturalGradientStep(double gamma, const vector<unsigned int>& batch)
+// Per-output update shared by naturalGradientStep and naturalGradientStepAt.
+// AB is the M x B whitened projection of the batch and c = N/B (or the caller's
+// weight); the site gradients are in wsGMu, wsGVar and the marginals in wsMu.
+void CSvgp::naturalGradientOutputs(double gamma, const CMatrix& AB, double c)
 {
-  if(!(gamma > 0.0 && gamma <= 1.0))
-    throw ndlexceptions::Error("CSvgp::naturalGradientStep: gamma must be in (0, 1]");
-  if(batch.empty())
-    throw ndlexceptions::Error("CSvgp: empty batch");
   const unsigned int M = numInducing;
-  const unsigned int B = batch.size();
-  const double c = (double)nData / (double)B;
-
-  fillMarginals(batch, wsMu, wsVar);
-  const CMatrix* pA = &A;
-  if(!isFullOrderedBatch(batch))
-  {
-    formAB(batch, wsAB, wsDK, wsDQ);
-    pA = &wsAB;
-  }
-
-  expectedLogLikBatch(batch, wsMu, wsVar, 1.0, wsGMu, wsGVar);
+  const unsigned int B = AB.getCols();
   for(unsigned int j = 0; j < outputDim; j++)
   {
     // Current natural parameters.
@@ -737,7 +716,6 @@ void CSvgp::naturalGradientStep(double gamma, const vector<unsigned int>& batch)
     bool allNonNeg = true;
     for(unsigned int k = 0; k < B; k++)
     {
-      const unsigned int i = batch[k];
       const double mu = centredMu(k, j);
       gMu = wsGMu.getVal(k, j); gVar = wsGVar.getVal(k, j);
       wsCoeffs.setVal(c * (gMu - 2.0 * gVar * mu), k);
@@ -748,7 +726,7 @@ void CSvgp::naturalGradientStep(double gamma, const vector<unsigned int>& batch)
     }
     if(allNonNeg)
     {
-      wsABS.deepCopy(*pA);
+      wsABS.deepCopy(AB);
       for(unsigned int k = 0; k < B; k++)
         wsABS.scaleCol(k, sqrt(alphas.getVal(k)));
       // beta=0 so syrk may start from a non-flagged matrix; then add I.
@@ -765,12 +743,12 @@ void CSvgp::naturalGradientStep(double gamma, const vector<unsigned int>& batch)
       CMatrix a(M, 1);
       for(unsigned int k = 0; k < B; k++)
       {
-        a.copyColCol(0, *pA, k);
+        a.copyColCol(0, AB, k);
         Pstar.ger(a, a, alphas.getVal(k));
       }
     }
     CMatrix theta1star(M, 1);
-    theta1star.gemv(*pA, wsCoeffs, 1.0, 0.0, "n");
+    theta1star.gemv(AB, wsCoeffs, 1.0, 0.0, "n");
 
     // Interpolate in natural-parameter space. With sites of either sign (probit,
     // robust-max) the full target can be indefinite, so the step is halved until
@@ -813,6 +791,36 @@ void CSvgp::naturalGradientStep(double gamma, const vector<unsigned int>& batch)
   }
   if(qParamMode == QModeCholesky)
     syncCholFromCov();
+}
+
+// CVI-form natural-gradient step.  With natural parameters
+// theta = (S^{-1} m, S^{-1}) the ELBO's natural gradient is
+// (prior + likelihood natural parameters) - theta, so a step of size gamma is
+//   theta <- (1 - gamma) theta + gamma (theta_prior + lambda_lik),
+//   lambda_lik.mean      = c sum_i a_i (gMu_i - 2 gVar_i mu_i),
+//   lambda_lik.precision = -2 c sum_i gVar_i a_i a_i^T,
+// where (gMu, gVar) are derivatives of E_q[log p(y_i|f_i)] w.r.t. the
+// marginal mean / variance of q(f_i), c = N/|batch|.  In whitened coordinates
+// theta_prior = (0, I) and a_i = L^{-1} k_u(x_i).
+void CSvgp::naturalGradientStep(double gamma, const vector<unsigned int>& batch)
+{
+  if(!(gamma > 0.0 && gamma <= 1.0))
+    throw ndlexceptions::Error("CSvgp::naturalGradientStep: gamma must be in (0, 1]");
+  if(batch.empty())
+    throw ndlexceptions::Error("CSvgp: empty batch");
+  const unsigned int B = batch.size();
+  const double c = (double)nData / (double)B;
+
+  fillMarginals(batch, wsMu, wsVar);
+  const CMatrix* pA = &A;
+  if(!isFullOrderedBatch(batch))
+  {
+    formAB(batch, wsAB, wsDK, wsDQ);
+    pA = &wsAB;
+  }
+
+  expectedLogLikBatch(batch, wsMu, wsVar, 1.0, wsGMu, wsGVar);
+  naturalGradientOutputs(gamma, *pA, c);
 }
 
 void CSvgp::latentMeanVar(CMatrix& mu, CMatrix& varSigma, const CMatrix& Xs) const
@@ -1143,104 +1151,11 @@ void CSvgp::naturalGradientStepAt(double gamma, const CMatrix& XB,
     throw ndlexceptions::Error("CSvgp::naturalGradientStepAt: XB rows must match yRows");
   if(!(c > 0.0))
     throw ndlexceptions::Error("CSvgp::naturalGradientStepAt: c must be positive");
-  const unsigned int M = numInducing;
-  const unsigned int B = yRows.size();
 
   fillMarginalsFromX(XB, wsMu, wsVar);
-  const CMatrix& AB = wsAB;
 
   expectedLogLikBatch(yRows, wsMu, wsVar, 1.0, wsGMu, wsGVar);
-  for(unsigned int j = 0; j < outputDim; j++)
-  {
-    CMatrix Scopy(qCov[j]);
-    Scopy.setSymmetric(true);
-    CMatrix cholS(Scopy);
-    cholS.chol();
-    CMatrix P(M, M);
-    P.setSymmetric(true);
-    P.pdinv(cholS);
-    CMatrix theta1(M, 1);
-    theta1.gemvColCol(0, P, qMean, j, 1.0, 0.0, "n");
-
-    CMatrix Pstar(M, M, 0.0);
-    Pstar.setSymmetric(true);
-    wsCoeffs.resize(B, 1);
-    CMatrix alphas(B, 1);
-    double gMu = 0.0, gVar = 0.0;
-    bool allNonNeg = true;
-    for(unsigned int k = 0; k < B; k++)
-    {
-      const unsigned int i = yRows[k];
-      const double mu = centredMu(k, j);
-      gMu = wsGMu.getVal(k, j); gVar = wsGVar.getVal(k, j);
-      wsCoeffs.setVal(c * (gMu - 2.0 * gVar * mu), k);
-      const double alpha = -2.0 * c * gVar;
-      alphas.setVal(alpha, k);
-      if(alpha < 0.0)
-        allNonNeg = false;
-    }
-    if(allNonNeg)
-    {
-      wsABS.deepCopy(AB);
-      for(unsigned int k = 0; k < B; k++)
-        wsABS.scaleCol(k, sqrt(alphas.getVal(k)));
-      Pstar.syrk(wsABS, 1.0, 0.0, "u", "n");
-      for(unsigned int r = 0; r < M; r++)
-        for(unsigned int s = 0; s < r; s++)
-          Pstar.setVal(Pstar.getVal(s, r), r, s);
-      Pstar.setSymmetric(true);
-      Pstar.addDiag(1.0);
-    }
-    else
-    {
-      Pstar.addDiag(1.0);
-      CMatrix a(M, 1);
-      for(unsigned int k = 0; k < B; k++)
-      {
-        a.copyColCol(0, AB, k);
-        Pstar.ger(a, a, alphas.getVal(k));
-      }
-    }
-    CMatrix theta1star(M, 1);
-    theta1star.gemv(AB, wsCoeffs, 1.0, 0.0, "n");
-
-    // Step halving as in naturalGradientStep (indefinite targets).
-    CMatrix P0(P), theta0(theta1), cholP(M, M);
-    bool pd = false;
-    double stepG = gamma;
-    for(unsigned int tries = 0; tries < 40 && !pd; tries++)
-    {
-      P.deepCopy(P0);
-      theta1.deepCopy(theta0);
-      P.scale(1.0 - stepG);
-      P.axpy(Pstar, stepG);
-      theta1.scale(1.0 - stepG);
-      theta1.axpy(theta1star, stepG);
-      // Symmetrise against round-off before factorising.
-      for(unsigned int r = 0; r < M; r++)
-        for(unsigned int s = 0; s < r; s++)
-        {
-          const double v = 0.5 * (P.getVal(r, s) + P.getVal(s, r));
-          P.setVal(v, r, s);
-          P.setVal(v, s, r);
-        }
-      P.setSymmetric(true);
-      cholP.deepCopy(P);
-      try { cholP.chol(); pd = true; }
-      catch(ndlexceptions::Error&) { stepG *= 0.5; }
-    }
-    if(!pd)
-      continue;
-    CMatrix Snew(M, M);
-    Snew.setSymmetric(true);
-    Snew.pdinv(cholP);
-    CMatrix mNew(M, 1);
-    mNew.gemv(Snew, theta1, 1.0, 0.0, "n");
-    qCov[j] = Snew;
-    qMean.copyColCol(j, mNew, 0);
-  }
-  if(qParamMode == QModeCholesky)
-    syncCholFromCov();
+  naturalGradientOutputs(gamma, wsAB, c);
 }
 
 unsigned int CSvgp::getOptNumParams() const

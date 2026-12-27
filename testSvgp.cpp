@@ -16,6 +16,7 @@
 #include "CNoise.h"
 #include "CSparsePpa.h"
 #include "CSvgp.h"
+#include "lapack.h"
 #include "ndlexceptions.h"
 #include <cmath>
 #include <exception>
@@ -132,9 +133,10 @@ static void testNatGradLQ()
         expect(fabs(elbo[0] - elbo[1]) < 1e-8 * fabs(elbo[0]), tag + "ELBO matches Gram");
       }
 
-  // Low noise with smooth features: I + beta A A^T has eigenvalues from beta N down
-  // to order 1, and forming it loses the small ones.
-  // Reference: collapsed DTCVAR bound with the LQ factorisation.
+  // Low noise with smooth features: P = I + beta A A^T has eigenvalues from beta N
+  // down to order 1, and forming it loses the small ones. Compare log|S| = -log|P|
+  // with the singular values of [I | beta^{1/2} A]. (The ELBO itself is no use here:
+  // it cancels terms of order beta y'y, so its rounding hides the difference.)
   {
     const unsigned int Nh = 1000, Mh = 20;
     const double beta = 1e10;
@@ -146,35 +148,52 @@ static void testNatGradLQ()
       }
     for(unsigned int k = 0; k < Mh; k++)
       Zh.setVal(-2.9 + 5.8 * k / (Mh - 1.0), k, 0);
-    double err[2];
-    CGaussianNoise noise(&y0);
-    noise.setBias(0.0);
     CRbfKern kern(Xh);
-    CGp ref(&kern, &noise, &Xh, CGp::DTCVAR, Mh, 0);
-    ref.setActiveSet(Zh);
-    ref.setBetaVals(beta);
-    ref.setSparseLinalgMode(CGp::SparseLinalgLQ);
-    const double bound = ref.logLikelihood();
+    double err[2];
     for(int mode = 0; mode < 2; mode++)
       {
+        CSvgp sv(&kern, &Xh, &y0, Zh, beta, 0);
+        sv.setQParamMode(CSvgp::QModeCholesky);
+        sv.setNatGradLinalgMode(mode);
+
+        // Column m of A^T is f = A^T v at v = e_m.
+        CMatrix W(Nh + Mh, Mh, 0.0);
+        for(unsigned int m = 0; m < Mh; m++)
+          {
+            CMatrix e(Mh, 1, 0.0), f(Nh, 1);
+            e.setVal(1.0, m, 0);
+            sv.applyWhitenedAt(Xh, e, f);
+            W.setVal(1.0, m, m);
+            for(unsigned int i = 0; i < Nh; i++)
+              W.setVal(sqrt(beta) * f.getVal(i, 0), Mh + i, m);
+          }
+        vector<double> sing(Mh), work(20 * (Nh + Mh));
+        int info = 0;
+        double dummy = 0.0;
+        dgesvd_("N", "N", (int)(Nh + Mh), (int)Mh, W.getVals(), (int)(Nh + Mh), &sing[0],
+                &dummy, 1, &dummy, 1, &work[0], (int)work.size(), info);
+        double logDetP = 0.0;
+        for(unsigned int m = 0; m < Mh; m++)
+          logDetP += 2.0 * log(sing[m]);
+
         err[mode] = HUGE_VAL;
         try
           {
-            CSvgp sv(&kern, &Xh, &y0, Zh, beta, 0);
-            sv.setQParamMode(CSvgp::QModeCholesky);
-            sv.setNatGradLinalgMode(mode);
             sv.naturalGradientStep(1.0);
-            err[mode] = fabs(sv.elbo() - bound);
+            const CMatrix& mq = sv.getWhitenedMean();
+            const double logDetS = sv.getWhitenedCov(0).trace() + mq.dotColCol(0, mq, 0)
+                                   - (double)Mh - 2.0 * sv.klDivergence(0);
+            if(info == 0)
+              err[mode] = fabs(logDetS + logDetP);
           }
         catch(ndlexceptions::Error& e)
           {
             cout << "  mode " << mode << ": " << e.getMessage() << endl;
           }
       }
-    cout << "  low noise, bound " << bound << ": ELBO error Gram " << err[0]
-         << " LQ " << err[1] << endl;
-    expect(err[1] < 1e-2, "LQ natgrad: low-noise step matches DTCVAR (LQ) bound");
-    expect(err[1] < 0.1 * err[0], "LQ natgrad: more accurate than Gram at low noise");
+    cout << "  low noise: log|S| error Gram " << err[0] << " LQ " << err[1] << endl;
+    expect(err[1] < 1e-9, "LQ natgrad: low-noise log|S| matches SVD");
+    expect(err[1] < 0.01 * err[0], "LQ natgrad: more accurate than Gram at low noise");
   }
 
   // The mode survives a .model round-trip; bad values are refused.

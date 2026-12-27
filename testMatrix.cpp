@@ -1018,6 +1018,31 @@ int testTranspose()
   fail += checkOneTranspose(5, 8, "wide-coprime");  // (m-1,n-1)=(4,7) gcd=1
   fail += checkOneTranspose(8, 5, "tall-coprime");  // (7,4) gcd=1
 
+  // Values with full double mantissas must move exactly. (The integer fills above
+  // are representable in single precision, so they cannot detect rounding.)
+  const unsigned int shapes[3][2] = {{6, 6}, {5, 8}, {8, 5}};
+  for(unsigned int s = 0; s < 3; s++)
+    {
+      const unsigned int r = shapes[s][0], c = shapes[s][1];
+      CMatrix F(r, c);
+      for(unsigned int i = 0; i < r; i++)
+        for(unsigned int j = 0; j < c; j++)
+          F.setVal(1.0 / (3.0 + i + 10.0 * j), i, j);
+      CMatrix Ft(F);
+      Ft.trans();
+      bool exact = Ft.getRows() == c && Ft.getCols() == r;
+      for(unsigned int i = 0; exact && i < r; i++)
+        for(unsigned int j = 0; exact && j < c; j++)
+          exact = Ft.getVal(j, i) == F.getVal(i, j);
+      if(!exact)
+        {
+          cout << "FAILURE: transpose rounds values (" << r << "x" << c << ")." << endl;
+          fail++;
+        }
+      else
+        cout << "transpose keeps double precision (" << r << "x" << c << ")." << endl;
+    }
+
   // Symmetric flag: values unchanged under transpose for a symmetric fill.
   CMatrix S(3, 3);
   S.setVal(2.0, 0, 0); S.setVal(1.0, 0, 1); S.setVal(0.5, 0, 2);

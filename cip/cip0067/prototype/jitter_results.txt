@@ -1,0 +1,175 @@
+# CIP-0067: active set against jitter. One machine, four single-threaded jobs at once,
+# so times are only a rough guide. Rows for exact and sod<n> are in sod_results.txt.
+
+# sod_comparison.py --kuu pivoted --starts 'sod300>svgp' --coords u v
+grow sd=0.1 ds0 sod300>svgp-u    gap     0.04  kl     1.062  l=0.286  sec 3.98
+grow sd=0.1 ds0 sod300>svgp-v    gap     2.37  kl     1.335  l=0.324  sec 3.76
+grow sd=0.1 ds1 sod300>svgp-u    gap     0.06  kl     1.311  l=0.268  sec 4.52
+grow sd=0.1 ds1 sod300>svgp-v    gap     0.80  kl     1.430  l=0.300  sec 3.59
+grow sd=0.1 ds2 sod300>svgp-u    gap     0.04  kl     0.685  l=0.231  sec 4.08
+grow sd=0.1 ds2 sod300>svgp-v    gap     0.14  kl     0.442  l=0.251  sec 3.54
+grow sd=1 ds0 sod300>svgp-u    gap     0.13  kl     0.802  l=0.286  sec 4.43
+grow sd=1 ds0 sod300>svgp-v    gap     0.99  kl     1.282  l=0.460  sec 3.06
+grow sd=1 ds1 sod300>svgp-u    gap     0.08  kl     0.949  l=0.288  sec 4.18
+grow sd=1 ds1 sod300>svgp-v    gap     0.14  kl     0.891  l=0.306  sec 3.37
+grow sd=1 ds2 sod300>svgp-u    gap    19.87  kl    16.830  l=810.893  sec 2.68
+grow sd=1 ds2 sod300>svgp-v    gap     0.46  kl     0.585  l=0.498  sec 3.03
+grow sd=5 ds0 sod300>svgp-u    gap     0.10  kl     0.267  l=0.486  sec 16.37
+grow sd=5 ds0 sod300>svgp-v    gap     0.32  kl     0.379  l=0.573  sec 12.06
+grow sd=5 ds1 sod300>svgp-u    gap     3.72  kl     3.621  l=234.797  sec 10.92
+grow sd=5 ds1 sod300>svgp-v    gap     3.73  kl     3.630  l=1669.106  sec 7.66
+grow sd=5 ds2 sod300>svgp-u    gap     0.28  kl     1.570  l=0.006  sec 43.45
+grow sd=5 ds2 sod300>svgp-v    gap     0.28  kl     1.570  l=0.015  sec 27.76
+shrink sd=0.1 ds0 sod300>svgp-u    gap     0.09  kl     5.560  l=0.048  sec 56.87
+shrink sd=0.1 ds0 sod300>svgp-v    gap     0.46  kl     5.579  l=0.048  sec 35.88
+shrink sd=0.1 ds1 sod300>svgp-u    gap     0.51  kl     4.895  l=0.051  sec 62.20
+shrink sd=0.1 ds1 sod300>svgp-v    gap     0.27  kl     5.693  l=0.053  sec 45.28
+shrink sd=0.1 ds2 sod300>svgp-u    gap     0.06  kl     5.513  l=0.048  sec 77.06
+shrink sd=0.1 ds2 sod300>svgp-v    gap     3.57  kl     6.896  l=0.052  sec 53.81
+shrink sd=1 ds0 sod300>svgp-u    gap     0.33  kl     4.343  l=0.043  sec 69.42
+shrink sd=1 ds0 sod300>svgp-v    gap     2.44  kl     3.731  l=0.049  sec 59.63
+shrink sd=1 ds1 sod300>svgp-u    gap     0.42  kl     3.408  l=0.047  sec 56.91
+shrink sd=1 ds1 sod300>svgp-v    gap     1.66  kl     3.165  l=0.050  sec 59.55
+shrink sd=1 ds2 sod300>svgp-u    gap     0.50  kl     3.549  l=0.040  sec 54.38
+shrink sd=1 ds2 sod300>svgp-v    gap     1.46  kl     2.606  l=0.042  sec 49.93
+shrink sd=5 ds0 sod300>svgp-u    gap     2.52  kl     3.451  l=0.024  sec 47.93
+shrink sd=5 ds0 sod300>svgp-v    gap     0.80  kl     2.072  l=0.046  sec 25.00
+shrink sd=5 ds1 sod300>svgp-u    gap    13.48  kl    12.061  l=1.220  sec 8.33
+shrink sd=5 ds1 sod300>svgp-v    gap     0.80  kl     1.692  l=0.032  sec 39.82
+shrink sd=5 ds2 sod300>svgp-u    gap     1.07  kl     1.159  l=0.065  sec 15.17
+shrink sd=5 ds2 sod300>svgp-v    gap     0.49  kl     0.839  l=0.040  sec 51.62
+
+# sod_comparison.py --kuu jitter --coords u v
+grow sd=0.1 ds0 svgp-u           gap     0.03  kl     1.062  l=0.286  sec 22.78
+grow sd=0.1 ds0 svgp-v           gap    17.18  kl     2.291  l=0.113  sec 20.87
+grow sd=0.1 ds0 sod300>svgp-u    gap     0.03  kl     1.062  l=0.286  sec 24.13
+grow sd=0.1 ds0 sod300>svgp-v    gap     0.10  kl     1.142  l=0.276  sec 21.24
+grow sd=0.1 ds1 svgp-u           gap     0.07  kl     1.309  l=0.269  sec 41.67
+grow sd=0.1 ds1 svgp-v           gap    20.11  kl     3.051  l=0.108  sec 22.66
+grow sd=0.1 ds1 sod300>svgp-u    gap     0.07  kl     1.311  l=0.269  sec 25.76
+grow sd=0.1 ds1 sod300>svgp-v    gap     0.58  kl     1.567  l=0.286  sec 25.11
+grow sd=0.1 ds2 svgp-u           gap     0.03  kl     0.680  l=0.230  sec 26.77
+grow sd=0.1 ds2 svgp-v           gap     7.42  kl     3.826  l=0.168  sec 20.71
+grow sd=0.1 ds2 sod300>svgp-u    gap     0.03  kl     0.678  l=0.231  sec 21.32
+grow sd=0.1 ds2 sod300>svgp-v    gap     0.07  kl     1.461  l=0.229  sec 15.32
+grow sd=1 ds0 svgp-u           gap     3.06  kl     1.465  l=0.157  sec 25.73
+grow sd=1 ds0 svgp-v           gap     0.87  kl     0.610  l=0.302  sec 22.69
+grow sd=1 ds0 sod300>svgp-u    gap     0.13  kl     0.802  l=0.286  sec 23.67
+grow sd=1 ds0 sod300>svgp-v    gap     1.04  kl     1.673  l=0.517  sec 20.88
+grow sd=1 ds1 svgp-u           gap    11.22  kl     3.236  l=0.078  sec 22.63
+grow sd=1 ds1 svgp-v           gap     0.38  kl     1.248  l=0.253  sec 22.50
+grow sd=1 ds1 sod300>svgp-u    gap     0.07  kl     0.948  l=0.289  sec 24.15
+grow sd=1 ds1 sod300>svgp-v    gap     0.18  kl     1.114  l=0.279  sec 38.53
+grow sd=1 ds2 svgp-u           gap    17.36  kl     6.201  l=0.029  sec 24.52
+grow sd=1 ds2 svgp-v           gap     0.30  kl     0.252  l=0.345  sec 25.95
+grow sd=1 ds2 sod300>svgp-u    gap    19.87  kl    16.830  l=821.443  sec 27.58
+grow sd=1 ds2 sod300>svgp-v    gap     0.26  kl     0.270  l=0.356  sec 22.91
+grow sd=5 ds0 svgp-u           gap     5.22  kl     2.513  l=0.029  sec 87.10
+grow sd=5 ds0 svgp-v           gap     0.92  kl     0.350  l=0.268  sec 72.68
+grow sd=5 ds0 sod300>svgp-u    gap     0.17  kl     0.254  l=0.443  sec 61.07
+grow sd=5 ds0 sod300>svgp-v    gap     0.29  kl     0.356  l=0.509  sec 26.41
+grow sd=5 ds1 svgp-u           gap     5.45  kl     4.304  l=0.026  sec 28.45
+grow sd=5 ds1 svgp-v           gap     0.23  kl     1.019  l=0.184  sec 23.56
+grow sd=5 ds1 sod300>svgp-u    gap     3.72  kl     3.621  l=235.830  sec 25.46
+grow sd=5 ds1 sod300>svgp-v    gap     3.73  kl     3.630  l=1302.671  sec 21.27
+grow sd=5 ds2 svgp-u           gap     2.10  kl     2.452  l=0.018  sec 23.18
+grow sd=5 ds2 svgp-v           gap     0.18  kl     1.228  l=0.049  sec 21.34
+grow sd=5 ds2 sod300>svgp-u    gap     0.28  kl     1.570  l=0.006  sec 23.91
+grow sd=5 ds2 sod300>svgp-v    gap     0.28  kl     1.570  l=0.015  sec 27.17
+shrink sd=0.1 ds0 svgp-u           gap     0.15  kl     5.617  l=0.048  sec 106.86
+shrink sd=0.1 ds0 svgp-v           gap    44.74  kl    22.863  l=0.068  sec 83.20
+shrink sd=0.1 ds0 sod300>svgp-u    gap     0.09  kl     5.556  l=0.048  sec 75.42
+shrink sd=0.1 ds0 sod300>svgp-v    gap     0.32  kl     5.149  l=0.048  sec 95.43
+shrink sd=0.1 ds1 svgp-u           gap     0.36  kl     4.742  l=0.051  sec 95.77
+shrink sd=0.1 ds1 svgp-v           gap   540.55  kl   357.367  l=0.085  sec 100.04
+shrink sd=0.1 ds1 sod300>svgp-u    gap     0.51  kl     4.903  l=0.051  sec 136.96
+shrink sd=0.1 ds1 sod300>svgp-v    gap     0.33  kl     6.155  l=0.053  sec 74.98
+shrink sd=0.1 ds2 svgp-u           gap     0.03  kl     5.488  l=0.048  sec 78.83
+shrink sd=0.1 ds2 svgp-v           gap   906.33  kl   597.785  l=0.094  sec 44.53
+shrink sd=0.1 ds2 sod300>svgp-u    gap     0.07  kl     5.512  l=0.048  sec 27.96
+shrink sd=0.1 ds2 sod300>svgp-v    gap     1.62  kl     6.703  l=0.050  sec 25.68
+shrink sd=1 ds0 svgp-u           gap     0.33  kl     4.347  l=0.043  sec 60.70
+shrink sd=1 ds0 svgp-v           gap     1.30  kl     3.690  l=0.050  sec 70.10
+shrink sd=1 ds0 sod300>svgp-u    gap     0.33  kl     4.351  l=0.043  sec 129.50
+shrink sd=1 ds0 sod300>svgp-v    gap     1.76  kl     3.725  l=0.048  sec 82.28
+shrink sd=1 ds1 svgp-u           gap     0.42  kl     3.410  l=0.047  sec 94.11
+shrink sd=1 ds1 svgp-v           gap     3.39  kl     4.225  l=0.063  sec 105.38
+shrink sd=1 ds1 sod300>svgp-u    gap     0.42  kl     3.412  l=0.047  sec 101.08
+shrink sd=1 ds1 sod300>svgp-v    gap     1.58  kl     3.651  l=0.045  sec 77.90
+shrink sd=1 ds2 svgp-u           gap     0.52  kl     3.588  l=0.040  sec 99.66
+shrink sd=1 ds2 svgp-v           gap   261.18  kl   184.234  l=0.247  sec 80.07
+shrink sd=1 ds2 sod300>svgp-u    gap     0.56  kl     3.643  l=0.040  sec 114.63
+shrink sd=1 ds2 sod300>svgp-v    gap     3.86  kl     3.469  l=0.064  sec 122.27
+shrink sd=5 ds0 svgp-u           gap    11.86  kl    10.895  l=0.484  sec 42.66
+shrink sd=5 ds0 svgp-v           gap    11.86  kl    10.947  l=0.414  sec 43.80
+shrink sd=5 ds0 sod300>svgp-u    gap     2.52  kl     3.451  l=0.024  sec 60.52
+shrink sd=5 ds0 sod300>svgp-v    gap     0.90  kl     2.082  l=0.043  sec 79.83
+shrink sd=5 ds1 svgp-u           gap    13.25  kl    11.095  l=0.458  sec 110.88
+shrink sd=5 ds1 svgp-v           gap    13.17  kl    11.433  l=0.363  sec 89.19
+shrink sd=5 ds1 sod300>svgp-u    gap    13.43  kl    11.738  l=0.833  sec 92.09
+shrink sd=5 ds1 sod300>svgp-v    gap     0.93  kl     1.930  l=0.028  sec 102.79
+shrink sd=5 ds2 svgp-u           gap     9.30  kl     9.361  l=0.627  sec 97.56
+shrink sd=5 ds2 svgp-v           gap     9.21  kl     9.851  l=1.007  sec 75.21
+shrink sd=5 ds2 sod300>svgp-u    gap     1.43  kl     1.244  l=0.070  sec 96.82
+shrink sd=5 ds2 sod300>svgp-v    gap     0.54  kl     0.896  l=0.036  sec 78.85
+
+# sod_comparison.py --kuu pivoted --gamma 0.5 --starts 'sod300>svgp' --coords v
+grow sd=0.1 ds0 sod300>svgp-v    gap    13.19  kl    15.606  l=0.365  sec 7.25
+grow sd=0.1 ds1 sod300>svgp-v    gap     1.50  kl    12.649  l=0.318  sec 4.05
+grow sd=0.1 ds2 sod300>svgp-v    gap     1.20  kl    16.492  l=0.264  sec 3.77
+grow sd=1 ds0 sod300>svgp-v    gap     5.24  kl     4.966  l=0.624  sec 3.30
+grow sd=1 ds1 sod300>svgp-v    gap     3.50  kl     9.398  l=0.303  sec 3.58
+grow sd=1 ds2 sod300>svgp-v    gap     3.05  kl     3.109  l=0.406  sec 2.72
+grow sd=5 ds0 sod300>svgp-v    gap     2.74  kl     3.375  l=0.368  sec 4.37
+grow sd=5 ds1 sod300>svgp-v    gap     4.70  kl     3.630  l=736.037  sec 2.31
+grow sd=5 ds2 sod300>svgp-v    gap     0.28  kl     1.570  l=0.015  sec 27.03
+shrink sd=0.1 ds0 sod300>svgp-v    gap    30.59  kl    37.853  l=0.055  sec 67.83
+shrink sd=0.1 ds1 sod300>svgp-v    gap    16.48  kl    32.292  l=0.054  sec 58.67
+shrink sd=0.1 ds2 sod300>svgp-v    gap    36.18  kl    48.990  l=0.051  sec 42.65
+shrink sd=1 ds0 sod300>svgp-v    gap    24.26  kl    23.396  l=0.046  sec 42.14
+shrink sd=1 ds1 sod300>svgp-v    gap    22.86  kl    20.284  l=0.044  sec 58.48
+shrink sd=1 ds2 sod300>svgp-v    gap    19.02  kl    23.176  l=0.041  sec 50.05
+shrink sd=5 ds0 sod300>svgp-v    gap     5.57  kl     7.857  l=0.046  sec 28.37
+shrink sd=5 ds1 sod300>svgp-v    gap     5.81  kl     6.696  l=0.027  sec 24.36
+shrink sd=5 ds2 sod300>svgp-v    gap     9.11  kl     9.389  l=0.129  sec 5.70
+
+# sod_comparison.py --kuu jitter --gamma 0.5 --starts 'sod300>svgp' --coords v
+grow sd=0.1 ds0 sod300>svgp-v    gap     3.65  kl    11.770  l=0.319  sec 27.24
+grow sd=0.1 ds1 sod300>svgp-v    gap     0.68  kl    12.721  l=0.289  sec 29.22
+grow sd=0.1 ds2 sod300>svgp-v    gap     2.96  kl    16.836  l=0.268  sec 22.33
+grow sd=1 ds0 sod300>svgp-v    gap     5.01  kl     4.977  l=0.623  sec 22.73
+grow sd=1 ds1 sod300>svgp-v    gap     4.13  kl     9.587  l=0.284  sec 21.08
+grow sd=1 ds2 sod300>svgp-v    gap     4.48  kl     3.267  l=0.331  sec 21.36
+grow sd=5 ds0 sod300>svgp-v    gap     3.11  kl     3.539  l=0.332  sec 70.86
+grow sd=5 ds1 sod300>svgp-v    gap     4.70  kl     3.630  l=802.903  sec 38.99
+grow sd=5 ds2 sod300>svgp-v    gap     0.28  kl     1.570  l=0.015  sec 25.75
+shrink sd=0.1 ds0 sod300>svgp-v    gap    20.49  kl    36.637  l=0.051  sec 106.49
+shrink sd=0.1 ds1 sod300>svgp-v    gap    15.98  kl    34.764  l=0.053  sec 127.02
+shrink sd=0.1 ds2 sod300>svgp-v    gap    47.74  kl    48.506  l=0.051  sec 75.63
+shrink sd=1 ds0 sod300>svgp-v    gap    25.77  kl    23.617  l=0.044  sec 110.06
+shrink sd=1 ds1 sod300>svgp-v    gap    21.98  kl    20.652  l=0.043  sec 87.10
+shrink sd=1 ds2 sod300>svgp-v    gap    23.17  kl    22.761  l=0.049  sec 79.21
+shrink sd=5 ds0 sod300>svgp-v    gap     5.62  kl     7.955  l=0.043  sec 39.71
+shrink sd=5 ds1 sod300>svgp-v    gap     5.70  kl     6.689  l=0.031  sec 46.57
+shrink sd=5 ds2 sod300>svgp-v    gap     9.33  kl     9.769  l=0.364  sec 54.84
+
+# active_set_svgp.py --gamma 0.5 --hold u v  (shrink: --noise 0.1, grow: --noise 1)
+grow sd=1 ds0 hold=u   gap 59.9/59.3/57.5  l=0.017 (ML 0.325)  r 60->60
+grow sd=1 ds0 hold=v   gap 3.5/12.5/6.7  l=0.487 (ML 0.325)  r 60->7
+grow sd=1 ds1 hold=u   gap 46.4/44.6/49.0  l=0.015 (ML 0.300)  r 60->60
+grow sd=1 ds1 hold=v   gap 3.6/3.4/3.9  l=0.297 (ML 0.300)  r 60->9
+grow sd=1 ds2 hold=u   gap 42.0/38.2/37.6  l=0.013 (ML 0.368)  r 60->60
+grow sd=1 ds2 hold=v   gap 1.7/3.7/3.4  l=0.359 (ML 0.368)  r 60->9
+shrink sd=0.1 ds0 hold=u   gap 712.8/10.4/9.0  l=0.041 (ML 0.048)  r 5->47
+shrink sd=0.1 ds0 hold=v   gap 2896.7/2815.7/2814.3  l=0.965 (ML 0.048)  r 5->5
+shrink sd=0.1 ds1 hold=u   gap 810.4/95.6/6.8  l=0.048 (ML 0.053)  r 5->41
+shrink sd=0.1 ds1 hold=v   gap 3877.6/3367.1/3363.0  l=1.119 (ML 0.053)  r 5->5
+shrink sd=0.1 ds2 hold=u   gap 873.6/14.4/16.9  l=0.034 (ML 0.049)  r 5->57
+shrink sd=0.1 ds2 hold=v   gap 2899.2/2811.7/12.9  l=0.056 (ML 0.049)  r 5->36
+
+# singular_check.py
+explicit inverses, no jitter         r=20  l=0.80 -3.56  l=0.79 1.93  l=0.81 -2.59  l=0.70 -13  l=0.90 -709
+triangular solves, no jitter         r=20  l=0.80 -1.79e-06  l=0.79 -0.493  l=0.81 - (200 failed)  l=0.70 -13  l=0.90 - (200 failed)
+explicit inverses, jitter 1e-6       r=20  l=0.80 -5.75e-05  l=0.79 -0.0354  l=0.81 -0.0387  l=0.70 -2.54  l=0.90 -6.02
+triangular solves, jitter 1e-6       r=20  l=0.80 -5.75e-05  l=0.79 -0.0354  l=0.81 -0.0387  l=0.70 -2.54  l=0.90 -6.02
+triangular solves, active set 1e-6   r=12  l=0.80 -8.24e-06  l=0.79 -0.0345  l=0.81 -0.0397  l=0.70 -2.03  l=0.90 -8.58

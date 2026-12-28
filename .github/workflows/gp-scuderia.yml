@@ -1,5 +1,6 @@
 # CIP-0066: compares GPyc built from this tree with stored GPy 1.16.0 numbers, using gp-scuderia:
-# log likelihoods and predictions for exact, sparse, coregionalised, Laplace and deep GP models.
+# log likelihoods and predictions for exact, sparse, coregionalised, Laplace and deep GP models, and
+# the Bayesian GP-LVM bound and psi statistics.
 # CIP-002E tier 2: path-triggered + workflow_dispatch.
 #
 # gp-scuderia is a CI tool, never a GPyc dependency. Its goldens and tolerances ship with it, so
@@ -33,7 +34,7 @@ permissions:
   contents: read
 
 env:
-  GP_SCUDERIA_REF: 30858c7b7b35fd7710de786cb7ddbaf8ead29f5c
+  GP_SCUDERIA_REF: b09b86d393cc37628eba47a92afed1bf784cf7f7
   OPENBLAS_NUM_THREADS: "1"
 
 jobs:
@@ -82,15 +83,13 @@ jobs:
           cd "$RUNNER_TEMP"
           gpc/bin/gp-scuderia compare gpc --mode tree --against gpy@1.16.0 --json parity/compare.json
 
-      # Exact GPs only. At this pin the sparse benchmarks are labelled models.gp_regression, which
-      # GPc rightly refuses, and GPc adds no Kuu jitter where GPy adds 1e-6. The stored models above
-      # do cover DTCVar and FITC. See backlog/infrastructure/2026-12-28_cip0066-gp-scuderia-parity.md.
+      # Some sparse cases are reported as "known", not "match". The references add 1e-6 to the diagonal
+      # of Kuu; GPc adds jitter only when Kuu does not factorise. gp-scuderia lists the cases.
       - name: Compare with 1.16.0 at benchmark sizes
         if: always()
         run: |
           cd "$RUNNER_TEMP"
           base/bin/gp-scuderia benchmarks generate --out bench --tier pr
-          rm bench/size_accuracy__{dtcvar,fitc}_* bench/sparse_properties__{dtcvar,fitc}_*
           gpc/bin/gp-scuderia benchmarks run gpc --mode tree --data bench --json parity/benchmarks.json
 
       - name: Upload results

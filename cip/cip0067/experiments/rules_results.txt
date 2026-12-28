@@ -1,0 +1,122 @@
+# phase0_rules.py --part bound
+grow1d sd=0.01 loss in nats | jitter 1e-04: 3.17e+03 | jitter 1e-05: 350 | jitter 1e-06: 38.1 | jitter 1e-08: 0.422 | jitter 1e-10: 0.00442 | tol 1e-04: 913 (r=8) | tol 1e-06: 29.7 (r=9) | tol 1e-08: 0.2 (r=11) | tol 1e-10: 0.000188 (r=13)
+grow1d sd=0.1 loss in nats | jitter 1e-04: 32.4 | jitter 1e-05: 3.55 | jitter 1e-06: 0.368 | jitter 1e-08: 0.00379 | jitter 1e-10: 4.01e-05 | tol 1e-04: 7.62 (r=8) | tol 1e-06: 0.16 (r=9) | tol 1e-08: 0.000929 (r=11) | tol 1e-10: 1.4e-06 (r=13)
+grow1d sd=1 loss in nats | jitter 1e-04: 0.281 | jitter 1e-05: 0.0289 | jitter 1e-06: 0.00294 | jitter 1e-08: 3e-05 | jitter 1e-10: 3.21e-07 | tol 1e-04: 0.0392 (r=8) | tol 1e-06: 0.00161 (r=9) | tol 1e-08: 6.12e-06 (r=11) | tol 1e-10: 1.13e-08 (r=13)
+grow1d sd=5 loss in nats | jitter 1e-04: 0.0128 | jitter 1e-05: 0.00129 | jitter 1e-06: 0.000132 | jitter 1e-08: 1.35e-06 | jitter 1e-10: 1.46e-08 | tol 1e-04: 0.00256 (r=8) | tol 1e-06: 0.00014 (r=9) | tol 1e-08: 5.07e-07 (r=11) | tol 1e-10: 2.62e-10 (r=13)
+shrink1d sd=0.01 loss in nats | jitter 1e-04: 1.33e+04 | jitter 1e-05: 1.48e+03 | jitter 1e-06: 165 | jitter 1e-08: 2.23 | jitter 1e-10: 0.0751 | tol 1e-04: 4.83e+03 (r=33) | tol 1e-06: 59.3 (r=38) | tol 1e-08: 0.576 (r=44) | tol 1e-10: 0.033 (r=49)
+shrink1d sd=0.1 loss in nats | jitter 1e-04: 134 | jitter 1e-05: 14.7 | jitter 1e-06: 1.59 | jitter 1e-08: 0.0212 | jitter 1e-10: 0.000753 | tol 1e-04: 40.2 (r=33) | tol 1e-06: 0.404 (r=38) | tol 1e-08: 0.00875 (r=44) | tol 1e-10: 0.000308 (r=49)
+shrink1d sd=1 loss in nats | jitter 1e-04: 1.18 | jitter 1e-05: 0.124 | jitter 1e-06: 0.0132 | jitter 1e-08: 0.000184 | jitter 1e-10: 7.24e-06 | tol 1e-04: 0.152 (r=33) | tol 1e-06: 0.00273 (r=38) | tol 1e-08: 6.96e-05 (r=44) | tol 1e-10: 3.01e-06 (r=49)
+shrink1d sd=5 loss in nats | jitter 1e-04: 0.0485 | jitter 1e-05: 0.00519 | jitter 1e-06: 0.000558 | jitter 1e-08: 7.16e-06 | jitter 1e-10: 1.83e-07 | tol 1e-04: 0.00866 (r=33) | tol 1e-06: 0.000131 (r=38) | tol 1e-08: 1.01e-06 (r=44) | tol 1e-10: 7.6e-08 (r=49)
+grow2d sd=0.01 loss in nats | jitter 1e-04: 4.94e+03 | jitter 1e-05: 616 | jitter 1e-06: 75.5 | jitter 1e-08: 1.16 | jitter 1e-10: 0.0277 | tol 1e-04: 7.03e+03 (r=33) | tol 1e-06: 35 (r=50) | tol 1e-08: 0.47 (r=68) | tol 1e-10: 0.00756 (r=85)
+grow2d sd=0.1 loss in nats | jitter 1e-04: 49.4 | jitter 1e-05: 6.07 | jitter 1e-06: 0.731 | jitter 1e-08: 0.0113 | jitter 1e-10: 0.000273 | tol 1e-04: 66.4 (r=33) | tol 1e-06: 0.289 (r=50) | tol 1e-08: 0.00454 (r=68) | tol 1e-10: 6.72e-05 (r=85)
+grow2d sd=1 loss in nats | jitter 1e-04: 0.486 | jitter 1e-05: 0.0597 | jitter 1e-06: 0.00731 | jitter 1e-08: 0.00011 | jitter 1e-10: 2.58e-06 | tol 1e-04: 0.54 (r=33) | tol 1e-06: 0.00206 (r=50) | tol 1e-08: 2.92e-05 (r=68) | tol 1e-10: 6.46e-07 (r=85)
+grow2d sd=5 loss in nats | jitter 1e-04: 0.0209 | jitter 1e-05: 0.00251 | jitter 1e-06: 0.000302 | jitter 1e-08: 4.34e-06 | jitter 1e-10: 9.95e-08 | tol 1e-04: 0.019 (r=33) | tol 1e-06: 8e-05 (r=50) | tol 1e-08: 8.03e-07 (r=68) | tol 1e-10: 2.37e-08 (r=85)
+# phase0_rules.py --part train
+grow1d sd=0.1 ds0 B100-g0.5            gap     30.23 kl    16.827 l=0.349 sec    0.2
+grow1d sd=0.1 ds0 B100-g0.1            gap      0.59 kl     3.873 l=0.266 sec    0.3
+grow1d sd=0.1 ds0 B100-g0.02           gap      0.67 kl     1.742 l=0.261 sec    0.3
+grow1d sd=0.1 ds0 B100-g0.1-0.01       gap      0.62 kl     1.300 l=0.262 sec    0.3
+grow1d sd=0.1 ds0 B1000-g0.5           gap      0.14 kl     3.066 l=0.281 sec    2.7
+grow1d sd=0.1 ds0 B1000-g0.1           gap      0.67 kl     0.364 l=0.261 sec    2.8
+grow1d sd=0.1 ds0 B1000-g0.02          gap      0.70 kl     0.009 l=0.261 sec    2.7
+grow1d sd=0.1 ds0 B1000-g0.1-0.01      gap      0.69 kl     0.013 l=0.261 sec    2.5
+grow1d sd=0.1 ds0 vario-piv        gap     22.73 kl     0.348 l=0.118 sec    5.1
+grow1d sd=0.1 ds0 vario-piv-half   gap     22.52 kl     0.332 l=0.119 sec   11.1
+grow1d sd=0.1 ds0 active-u             gap      0.00 kl     0.124 l=0.297 sec    8.9
+grow1d sd=0.1 ds0 active-v             gap      0.95 kl     0.166 l=0.265 sec    9.5
+grow1d sd=1 ds0 B100-g0.5            gap    288.54 kl    14.431 l=0.253 sec    0.4
+grow1d sd=1 ds0 B100-g0.1            gap     24.53 kl     2.782 l=0.267 sec    0.4
+grow1d sd=1 ds0 B100-g0.02           gap      3.31 kl     0.605 l=0.202 sec    0.4
+grow1d sd=1 ds0 B100-g0.1-0.01       gap      7.36 kl     0.199 l=0.236 sec    0.4
+grow1d sd=1 ds0 B1000-g0.5           gap     30.80 kl     2.872 l=0.267 sec    3.5
+grow1d sd=1 ds0 B1000-g0.1           gap      2.90 kl     0.240 l=0.215 sec    3.5
+grow1d sd=1 ds0 B1000-g0.02          gap      2.78 kl     0.016 l=0.182 sec    3.6
+grow1d sd=1 ds0 B1000-g0.1-0.01      gap      2.41 kl     0.014 l=0.196 sec    3.6
+grow1d sd=1 ds0 vario-piv        gap      8.02 kl     0.276 l=0.188 sec    5.2
+grow1d sd=1 ds0 vario-piv-half   gap      7.94 kl     0.274 l=0.184 sec    9.9
+grow1d sd=1 ds0 active-u             gap      0.00 kl     0.079 l=0.251 sec   11.0
+grow1d sd=1 ds0 active-v             gap      2.72 kl     0.109 l=0.210 sec    9.9
+grow1d sd=5 ds0 B100-g0.5            gap    152.70 kl     1.806 l=0.630 sec    0.1
+grow1d sd=5 ds0 B100-g0.1            gap     50.62 kl     0.838 l=0.557 sec    0.1
+grow1d sd=5 ds0 B100-g0.02           gap     32.27 kl     0.687 l=0.547 sec    0.1
+grow1d sd=5 ds0 B100-g0.1-0.01       gap     37.09 kl     0.594 l=0.545 sec    0.1
+grow1d sd=5 ds0 B1000-g0.5           gap     46.18 kl     2.089 l=0.403 sec    1.4
+grow1d sd=5 ds0 B1000-g0.1           gap     26.26 kl     0.530 l=0.463 sec    1.2
+grow1d sd=5 ds0 B1000-g0.02          gap     25.83 kl     0.417 l=0.498 sec    1.2
+grow1d sd=5 ds0 B1000-g0.1-0.01      gap     24.52 kl     0.373 l=0.464 sec    1.2
+grow1d sd=5 ds0 vario-piv        gap      2.66 kl     0.196 l=0.192 sec    3.9
+grow1d sd=5 ds0 vario-piv-half   gap      2.55 kl     0.195 l=0.196 sec    8.6
+grow1d sd=5 ds0 active-u             gap      0.40 kl     0.061 l=0.137 sec   11.0
+grow1d sd=5 ds0 active-v             gap      1.49 kl     0.068 l=0.277 sec    5.3
+shrink1d sd=0.1 ds0 B100-g0.5            gap    997.91 kl    60.866 l=0.078 sec    1.0
+shrink1d sd=0.1 ds0 B100-g0.1            gap     76.63 kl    15.253 l=0.061 sec    0.9
+shrink1d sd=0.1 ds0 B100-g0.02           gap     34.95 kl     4.095 l=0.058 sec    0.9
+shrink1d sd=0.1 ds0 B100-g0.1-0.01       gap     43.42 kl     3.024 l=0.059 sec    0.9
+shrink1d sd=0.1 ds0 B1000-g0.5           gap    109.68 kl     4.790 l=0.063 sec    8.2
+shrink1d sd=0.1 ds0 B1000-g0.1           gap     18.22 kl     0.621 l=0.056 sec   10.2
+shrink1d sd=0.1 ds0 B1000-g0.02          gap     18.54 kl     0.226 l=0.057 sec   10.7
+shrink1d sd=0.1 ds0 B1000-g0.1-0.01      gap     18.41 kl     0.222 l=0.057 sec   10.2
+shrink1d sd=0.1 ds0 vario-piv        gap      1.95 kl     0.464 l=0.053 sec   11.3
+shrink1d sd=0.1 ds0 vario-piv-half   gap      3.58 kl     0.549 l=0.054 sec   20.5
+shrink1d sd=0.1 ds0 active-u             gap      1.82 kl     0.727 l=0.051 sec   46.8
+shrink1d sd=0.1 ds0 active-v             gap     14.65 kl     0.703 l=0.056 sec   43.8
+shrink1d sd=1 ds0 B100-g0.5            gap    859.52 kl    37.008 l=0.086 sec    1.1
+shrink1d sd=1 ds0 B100-g0.1            gap    143.00 kl    10.557 l=0.084 sec    1.1
+shrink1d sd=1 ds0 B100-g0.02           gap     15.86 kl     1.518 l=0.067 sec    1.1
+shrink1d sd=1 ds0 B100-g0.1-0.01       gap     59.08 kl     1.335 l=0.076 sec    0.9
+shrink1d sd=1 ds0 B1000-g0.5           gap    101.78 kl     2.583 l=0.077 sec    9.2
+shrink1d sd=1 ds0 B1000-g0.1           gap      5.28 kl     0.428 l=0.063 sec    8.9
+shrink1d sd=1 ds0 B1000-g0.02          gap      0.00 kl     0.026 l=0.061 sec    9.7
+shrink1d sd=1 ds0 B1000-g0.1-0.01      gap      0.84 kl     0.027 l=0.061 sec    8.1
+shrink1d sd=1 ds0 vario-piv        gap      3.87 kl     0.420 l=0.062 sec   10.8
+shrink1d sd=1 ds0 vario-piv-half   gap      4.72 kl     0.444 l=0.063 sec   20.4
+shrink1d sd=1 ds0 active-u             gap      1.57 kl     0.576 l=0.055 sec   47.4
+shrink1d sd=1 ds0 active-v             gap     15.92 kl     0.652 l=0.065 sec   35.4
+shrink1d sd=5 ds0 B100-g0.5            gap    583.16 kl    14.162 l=0.063 sec    0.9
+shrink1d sd=5 ds0 B100-g0.1            gap     91.00 kl     6.117 l=0.079 sec    0.9
+shrink1d sd=5 ds0 B100-g0.02           gap     11.05 kl     0.953 l=0.080 sec    0.9
+shrink1d sd=5 ds0 B100-g0.1-0.01       gap     26.35 kl     0.467 l=0.079 sec    0.9
+shrink1d sd=5 ds0 B1000-g0.5           gap     81.09 kl     1.067 l=0.064 sec    8.0
+shrink1d sd=5 ds0 B1000-g0.1           gap      6.95 kl     0.272 l=0.073 sec    8.2
+shrink1d sd=5 ds0 B1000-g0.02          gap      0.00 kl     0.042 l=0.068 sec    7.6
+shrink1d sd=5 ds0 B1000-g0.1-0.01      gap      0.94 kl     0.047 l=0.068 sec    7.3
+shrink1d sd=5 ds0 vario-piv        gap      7.94 kl     0.253 l=0.069 sec   10.7
+shrink1d sd=5 ds0 vario-piv-half   gap      7.82 kl     0.254 l=0.069 sec   20.9
+shrink1d sd=5 ds0 active-u             gap      7.02 kl     0.535 l=0.043 sec   55.9
+shrink1d sd=5 ds0 active-v             gap     12.32 kl     0.471 l=0.074 sec   24.5
+grow2d sd=0.1 ds0 B100-g0.5            gap   1445.65 kl    51.589 l=0.675 sec    2.0
+grow2d sd=0.1 ds0 B100-g0.1            gap      8.48 kl     9.046 l=0.417 sec    1.7
+grow2d sd=0.1 ds0 B100-g0.02           gap      1.53 kl     1.899 l=0.389 sec    2.1
+grow2d sd=0.1 ds0 B100-g0.1-0.01       gap      1.24 kl     1.083 l=0.394 sec    2.2
+grow2d sd=0.1 ds0 B1000-g0.5           gap     53.41 kl     4.652 l=0.485 sec   16.0
+grow2d sd=0.1 ds0 B1000-g0.1           gap      0.21 kl     0.772 l=0.399 sec   15.0
+grow2d sd=0.1 ds0 B1000-g0.02          gap      0.05 kl     0.149 l=0.395 sec   13.3
+grow2d sd=0.1 ds0 B1000-g0.1-0.01      gap      0.00 kl     0.143 l=0.396 sec   16.8
+grow2d sd=0.1 ds0 vario-piv        gap     26.15 kl     1.020 l=0.297 sec   27.7
+grow2d sd=0.1 ds0 vario-piv-half  gap     22.05 kl     1.042 l=0.305 sec   67.8
+grow2d sd=0.1 ds0 active-u             gap      0.63 kl     1.179 l=0.400 sec   79.6
+grow2d sd=0.1 ds0 active-v             gap      0.44 kl     1.608 l=0.400 sec   74.5
+grow2d sd=1 ds0 B100-g0.5            gap    921.71 kl    18.241 l=0.734 sec    2.4
+grow2d sd=1 ds0 B100-g0.1            gap    108.09 kl     2.896 l=0.544 sec    2.0
+grow2d sd=1 ds0 B100-g0.02           gap      2.75 kl     0.463 l=0.417 sec    2.6
+grow2d sd=1 ds0 B100-g0.1-0.01       gap     27.36 kl     0.276 l=0.478 sec    2.5
+grow2d sd=1 ds0 B1000-g0.5           gap     69.05 kl     2.509 l=0.505 sec   18.6
+grow2d sd=1 ds0 B1000-g0.1           gap      6.50 kl     0.486 l=0.436 sec   19.2
+grow2d sd=1 ds0 B1000-g0.02          gap      0.00 kl     0.038 l=0.386 sec   18.4
+grow2d sd=1 ds0 B1000-g0.1-0.01      gap      0.90 kl     0.020 l=0.404 sec   18.8
+grow2d sd=1 ds0 vario-piv        gap      8.14 kl     0.487 l=0.386 sec   32.6
+grow2d sd=1 ds0 vario-piv-half  gap      8.89 kl     0.485 l=0.401 sec   67.2
+grow2d sd=1 ds0 active-u             gap      5.10 kl     1.105 l=0.329 sec  106.9
+grow2d sd=1 ds0 active-v             gap      8.21 kl     0.734 l=0.453 sec   53.6
+grow2d sd=5 ds0 B100-g0.5            gap    415.90 kl     8.807 l=1.062 sec    1.9
+grow2d sd=5 ds0 B100-g0.1            gap     78.71 kl     1.603 l=0.613 sec    1.9
+grow2d sd=5 ds0 B100-g0.02           gap     10.95 kl     0.284 l=0.469 sec    1.9
+grow2d sd=5 ds0 B100-g0.1-0.01       gap     27.65 kl     0.221 l=0.514 sec    1.9
+grow2d sd=5 ds0 B1000-g0.5           gap     53.07 kl     1.429 l=0.461 sec   14.1
+grow2d sd=5 ds0 B1000-g0.1           gap      5.87 kl     0.320 l=0.429 sec   15.0
+grow2d sd=5 ds0 B1000-g0.02          gap      0.00 kl     0.019 l=0.399 sec   14.9
+grow2d sd=5 ds0 B1000-g0.1-0.01      gap      0.51 kl     0.010 l=0.397 sec   14.5
+grow2d sd=5 ds0 vario-piv       gap      8.23 kl     0.328 l=0.360 sec   50.5
+grow2d sd=5 ds0 vario-piv-half  gap      8.13 kl     0.326 l=0.367 sec   67.4
+grow2d sd=5 ds0 active-u             gap     14.83 kl     1.253 l=0.203 sec  213.5
+grow2d sd=5 ds0 active-v             gap      6.77 kl     0.516 l=0.446 sec   53.0

@@ -1,0 +1,272 @@
+# phase0_baseline.py, N=50000, batch 100
+grow1d sd=0.1 ds0 sod500             gap     45.71 kl     6.853 l=0.260 sec    0.3 res 6e-10 
+grow1d sd=0.1 ds0 sod1000            gap     14.31 kl     3.465 l=0.266 sec    1.3 res 4e-10 
+grow1d sd=0.1 ds0 sod2000            gap      0.00 kl     1.539 l=0.285 sec   10.0 res 1e-09 
+grow1d sd=0.1 ds0 sod1000+pass       gap     14.31 kl     0.242 l=0.266 sec    1.3 res 4e-10 M 11
+grow1d sd=0.1 ds0 poor>csvgp         gap     77.16 kl     7.474 l=0.061 sec    3.0 res 2e-10 M 60 jitter 1618/3000 (max 7.5e-07) cond inf
+grow1d sd=0.1 ds0 sod>csvgp-gram     gap      0.59 kl     3.342 l=0.270 sec    3.4 res 3e-10 M 60 jitter 3000/3000 (max 1.1e-06) cond inf
+grow1d sd=0.1 ds0 sod>csvgp-lq       gap      0.59 kl     3.342 l=0.270 sec    4.3 res 3e-10 M 60 jitter 3000/3000 (max 1.1e-06) cond inf
+grow1d sd=0.1 ds0 sod>csvgp-piv      gap      0.79 kl     3.873 l=0.266 sec    1.6 res 4e-10 M 11 jitter 0/3000 (max 0.0e+00) cond 1.1e+07
+grow1d sd=0.1 ds0 sod>csvgp-piv+pass gap      0.79 kl     0.003 l=0.266 sec    1.6 res 4e-10 M 11
+grow1d sd=0.1 ds0 sod>active-v       gap      4.79 kl     3.950 l=0.254 sec    4.4 res 1e-09 r 11
+grow1d sd=0.1 ds1 sod500             gap     25.36 kl     4.489 l=0.290 sec    0.2 res 3e-10 
+grow1d sd=0.1 ds1 sod1000            gap     11.81 kl     4.273 l=0.302 sec    1.4 res 2e-10 
+grow1d sd=0.1 ds1 sod2000            gap      0.00 kl     2.648 l=0.301 sec    9.0 res 2e-10 
+grow1d sd=0.1 ds1 sod1000+pass       gap     11.81 kl     0.312 l=0.302 sec    1.4 res 2e-10 M 9
+grow1d sd=0.1 ds1 poor>csvgp         gap     96.46 kl     8.053 l=0.055 sec    3.0 res 5e-10 M 60 jitter 1551/3000 (max 9.4e-07) cond inf
+grow1d sd=0.1 ds1 sod>csvgp-gram     gap      0.52 kl     3.498 l=0.314 sec    3.6 res 1e-10 M 60 jitter 3000/3000 (max 6.1e-07) cond inf
+grow1d sd=0.1 ds1 sod>csvgp-lq       gap      0.52 kl     3.498 l=0.314 sec    4.4 res 1e-10 M 60 jitter 3000/3000 (max 6.1e-07) cond inf
+grow1d sd=0.1 ds1 sod>csvgp-piv      gap      2.15 kl     3.503 l=0.339 sec    1.7 res 3e-10 M 9 jitter 0/3000 (max 0.0e+00) cond 1.0e+07
+grow1d sd=0.1 ds1 sod>csvgp-piv+pass gap      2.15 kl     0.016 l=0.339 sec    1.7 res 3e-10 M 9
+grow1d sd=0.1 ds1 sod>active-v       gap      5.63 kl     1.023 l=0.294 sec    4.5 res 2e-10 r 10
+grow1d sd=1 ds0 sod500             gap     48.34 kl     6.377 l=0.163 sec    0.3 res 2e-12 
+grow1d sd=1 ds0 sod1000            gap     16.91 kl     3.037 l=0.173 sec    1.7 res 3e-12 
+grow1d sd=1 ds0 sod2000            gap      0.00 kl     1.384 l=0.232 sec   13.7 res 3e-12 
+grow1d sd=1 ds0 sod1000+pass       gap     16.91 kl     0.254 l=0.173 sec    1.7 res 3e-12 M 14
+grow1d sd=1 ds0 poor>csvgp         gap      3.29 kl     3.408 l=0.185 sec    3.3 res 7e-13 M 60 jitter 2818/3000 (max 4.1e-07) cond inf
+grow1d sd=1 ds0 sod>csvgp-gram     gap     31.65 kl     2.812 l=0.264 sec    3.5 res 4e-13 M 60 jitter 3000/3000 (max 2.8e-07) cond inf
+grow1d sd=1 ds0 sod>csvgp-lq       gap     31.65 kl     2.812 l=0.264 sec    4.7 res 4e-13 M 60 jitter 3000/3000 (max 2.8e-07) cond inf
+grow1d sd=1 ds0 sod>csvgp-piv      gap     24.48 kl     2.782 l=0.267 sec    2.1 res 4e-13 M 14 jitter 0/3000 (max 0.0e+00) cond 1.2e+11
+grow1d sd=1 ds0 sod>csvgp-piv+pass gap     24.48 kl     0.056 l=0.267 sec    2.1 res 4e-13 M 11
+grow1d sd=1 ds0 sod>active-v       gap     12.49 kl     2.861 l=0.234 sec    4.9 res 6e-13 r 11
+grow1d sd=1 ds1 sod500             gap     83.98 kl     2.651 l=0.876 sec    0.3 res 3e-12 
+grow1d sd=1 ds1 sod1000            gap     12.76 kl     3.024 l=0.264 sec    1.5 res 3e-12 
+grow1d sd=1 ds1 sod2000            gap      0.91 kl     1.791 l=0.244 sec    9.7 res 1e-12 
+grow1d sd=1 ds1 sod1000+pass       gap     12.76 kl     0.331 l=0.264 sec    1.5 res 3e-12 M 11
+grow1d sd=1 ds1 poor>csvgp         gap      5.64 kl     3.406 l=0.206 sec    2.7 res 2e-12 M 60 jitter 2737/3000 (max 1.0e-06) cond inf
+grow1d sd=1 ds1 sod>csvgp-gram     gap     11.52 kl     2.087 l=0.381 sec    3.8 res 3e-12 M 60 jitter 3000/3000 (max 6.3e-07) cond inf
+grow1d sd=1 ds1 sod>csvgp-lq       gap     11.52 kl     2.087 l=0.381 sec    4.0 res 3e-12 M 60 jitter 3000/3000 (max 6.3e-07) cond inf
+grow1d sd=1 ds1 sod>csvgp-piv      gap     38.04 kl     1.912 l=0.497 sec    1.8 res 1e-12 M 11 jitter 0/3000 (max 0.0e+00) cond 1.7e+12
+grow1d sd=1 ds1 sod>csvgp-piv+pass gap     38.04 kl     0.681 l=0.497 sec    1.8 res 1e-12 M 7
+grow1d sd=1 ds1 sod>active-v       gap     46.90 kl     1.527 l=0.548 sec    4.2 res 2e-12 r 7
+grow1d sd=5 ds0 sod500             gap     49.51 kl     5.016 l=0.035 sec    0.2 res 1e-13 
+grow1d sd=5 ds0 sod1000            gap     43.13 kl     2.093 l=0.620 sec    1.9 res 2e-14 
+grow1d sd=5 ds0 sod2000            gap     27.60 kl     1.700 l=0.449 sec   14.6 res 1e-14 
+grow1d sd=5 ds0 sod1000+pass       gap     43.13 kl     0.701 l=0.620 sec    1.9 res 2e-14 M 6
+grow1d sd=5 ds0 poor>csvgp         gap     21.01 kl     2.733 l=0.081 sec    2.9 res 6e-15 M 60 jitter 2443/3000 (max 5.2e-08) cond inf
+grow1d sd=5 ds0 sod>csvgp-gram     gap     51.09 kl     0.796 l=0.606 sec    4.1 res 5e-15 M 60 jitter 3000/3000 (max 3.1e-07) cond inf
+grow1d sd=5 ds0 sod>csvgp-lq       gap     51.09 kl     0.796 l=0.606 sec    4.9 res 5e-15 M 60 jitter 3000/3000 (max 3.1e-07) cond inf
+grow1d sd=5 ds0 sod>csvgp-piv      gap     50.62 kl     0.838 l=0.557 sec    2.1 res 8e-15 M 6 jitter 0/3000 (max 0.0e+00) cond 1.9e+06
+grow1d sd=5 ds0 sod>csvgp-piv+pass gap     50.62 kl     0.678 l=0.557 sec    2.1 res 8e-15 M 7
+grow1d sd=5 ds0 sod>active-v       gap     44.47 kl     0.937 l=0.414 sec    5.0 res 4e-15 r 8
+grow1d sd=5 ds1 sod500             gap     61.83 kl     8.245 l=0.022 sec    0.3 res 1e-13 
+grow1d sd=5 ds1 sod1000            gap     65.53 kl     7.492 l=0.021 sec    1.9 res 2e-13 
+grow1d sd=5 ds1 sod2000            gap      2.87 kl     1.442 l=0.169 sec   11.0 res 8e-14 
+grow1d sd=5 ds1 sod1000+pass       gap     65.53 kl     0.690 l=0.021 sec    1.9 res 2e-13 M 60
+grow1d sd=5 ds1 poor>csvgp         gap    101.10 kl     1.854 l=0.070 sec    2.2 res 4e-15 M 60 jitter 1879/3000 (max 2.6e-08) cond inf
+grow1d sd=5 ds1 sod>csvgp-gram     gap     88.99 kl     2.247 l=0.056 sec    4.2 res 6e-15 M 60 jitter 837/3000 (max 2.9e-08) cond inf
+grow1d sd=5 ds1 sod>csvgp-lq       gap    109.09 kl     1.990 l=0.057 sec    4.8 res 3e-15 M 60 jitter 860/3000 (max 2.6e-08) cond inf
+grow1d sd=5 ds1 sod>csvgp-piv      gap     59.63 kl     1.810 l=0.117 sec    5.0 res 4e-15 M 60 jitter 2354/3000 (max 4.2e-08) cond inf
+grow1d sd=5 ds1 sod>csvgp-piv+pass gap     59.63 kl     0.163 l=0.117 sec    5.0 res 4e-15 M 19
+grow1d sd=5 ds1 sod>active-v       gap     38.33 kl     0.486 l=0.404 sec    5.9 res 4e-15 r 8
+shrink1d sd=0.1 ds0 sod500             gap     26.22 kl    22.636 l=0.056 sec    0.6 res 6e-10 
+shrink1d sd=0.1 ds0 sod1000            gap     17.24 kl    12.912 l=0.057 sec    2.8 res 7e-10 
+shrink1d sd=0.1 ds0 sod2000            gap      1.97 kl     8.457 l=0.053 sec   26.9 res 6e-10 
+shrink1d sd=0.1 ds0 sod1000+pass       gap     17.24 kl     0.174 l=0.057 sec    2.8 res 7e-10 M 35
+shrink1d sd=0.1 ds0 poor>csvgp         gap  74951.79 kl  1437.694 l=0.189 sec    3.0 res 2e-11 M 60 jitter 3000/3000 (max 2.6e-06) cond inf
+shrink1d sd=0.1 ds0 sod>csvgp-gram     gap     36.99 kl    15.182 l=0.058 sec    5.0 res 8e-10 M 60 jitter 3000/3000 (max 1.6e-06) cond inf
+shrink1d sd=0.1 ds0 sod>csvgp-lq       gap     36.99 kl    15.182 l=0.058 sec    5.8 res 8e-10 M 60 jitter 3000/3000 (max 1.6e-06) cond inf
+shrink1d sd=0.1 ds0 sod>csvgp-piv      gap     76.63 kl    15.253 l=0.061 sec    4.0 res 1e-09 M 35 jitter 0/3000 (max 0.0e+00) cond 8.4e+07
+shrink1d sd=0.1 ds0 sod>csvgp-piv+pass gap     76.63 kl     0.991 l=0.061 sec    4.1 res 1e-09 M 33
+shrink1d sd=0.1 ds0 sod>active-v       gap     78.32 kl     5.616 l=0.062 sec    9.9 res 1e-09 r 33
+shrink1d sd=0.1 ds1 sod500             gap     50.91 kl    46.053 l=0.048 sec    0.6 res 9e-10 
+shrink1d sd=0.1 ds1 sod1000            gap      2.89 kl    15.932 l=0.052 sec    3.3 res 9e-10 
+shrink1d sd=0.1 ds1 sod2000            gap      9.13 kl     5.354 l=0.054 sec   18.2 res 6e-10 
+shrink1d sd=0.1 ds1 sod1000+pass       gap      2.89 kl     0.142 l=0.052 sec    3.3 res 9e-10 M 37
+shrink1d sd=0.1 ds1 poor>csvgp         gap 103493.11 kl  2072.832 l=0.576 sec    3.0 res 5e-12 M 60 jitter 3000/3000 (max 1.1e-06) cond inf
+shrink1d sd=0.1 ds1 sod>csvgp-gram     gap      2.74 kl     7.309 l=0.053 sec    5.5 res 5e-10 M 60 jitter 3000/3000 (max 1.3e-06) cond inf
+shrink1d sd=0.1 ds1 sod>csvgp-lq       gap      2.74 kl     7.309 l=0.053 sec    6.1 res 5e-10 M 60 jitter 3000/3000 (max 1.3e-06) cond inf
+shrink1d sd=0.1 ds1 sod>csvgp-piv      gap      4.98 kl     6.045 l=0.056 sec    4.3 res 8e-10 M 37 jitter 0/3000 (max 0.0e+00) cond 4.7e+07
+shrink1d sd=0.1 ds1 sod>csvgp-piv+pass gap      4.98 kl     0.085 l=0.056 sec    4.3 res 8e-10 M 36
+shrink1d sd=0.1 ds1 sod>active-v       gap      7.36 kl     8.852 l=0.059 sec    9.6 res 5e-10 r 35
+shrink1d sd=1 ds0 sod500             gap     14.50 kl    12.235 l=0.059 sec    0.3 res 5e-12 
+shrink1d sd=1 ds0 sod1000            gap      2.09 kl     7.442 l=0.062 sec    1.5 res 1e-11 
+shrink1d sd=1 ds0 sod2000            gap      0.00 kl     5.219 l=0.058 sec   14.1 res 9e-12 
+shrink1d sd=1 ds0 sod1000+pass       gap      2.09 kl     0.050 l=0.062 sec    1.5 res 1e-11 M 33
+shrink1d sd=1 ds0 poor>csvgp         gap   4003.58 kl    70.249 l=0.176 sec    3.0 res 3e-11 M 60 jitter 3000/3000 (max 5.2e-06) cond inf
+shrink1d sd=1 ds0 sod>csvgp-gram     gap    112.57 kl    10.374 l=0.079 sec    3.6 res 4e-12 M 60 jitter 3000/3000 (max 1.7e-06) cond inf
+shrink1d sd=1 ds0 sod>csvgp-lq       gap    112.57 kl    10.374 l=0.079 sec    3.9 res 4e-12 M 60 jitter 3000/3000 (max 1.7e-06) cond inf
+shrink1d sd=1 ds0 sod>csvgp-piv      gap    144.01 kl    10.557 l=0.084 sec    2.3 res 3e-12 M 33 jitter 0/3000 (max 0.0e+00) cond 1.8e+12
+shrink1d sd=1 ds0 sod>csvgp-piv+pass gap    144.01 kl     1.670 l=0.084 sec    2.3 res 3e-12 M 25
+shrink1d sd=1 ds0 sod>active-v       gap    104.11 kl     3.923 l=0.080 sec    5.4 res 4e-12 r 26
+shrink1d sd=1 ds1 sod500             gap     64.81 kl    35.259 l=0.033 sec    0.2 res 4e-12 
+shrink1d sd=1 ds1 sod1000            gap      7.12 kl    12.431 l=0.044 sec    1.9 res 6e-12 
+shrink1d sd=1 ds1 sod2000            gap      9.53 kl     3.856 l=0.050 sec   16.3 res 8e-12 
+shrink1d sd=1 ds1 sod1000+pass       gap      7.12 kl     0.155 l=0.044 sec    1.9 res 6e-12 M 45
+shrink1d sd=1 ds1 poor>csvgp         gap  11641.40 kl   235.155 l=0.355 sec    3.0 res 2e-12 M 60 jitter 3000/3000 (max 1.3e-06) cond inf
+shrink1d sd=1 ds1 sod>csvgp-gram     gap     29.80 kl     5.260 l=0.063 sec    4.1 res 5e-12 M 60 jitter 2050/3000 (max 7.7e-07) cond inf
+shrink1d sd=1 ds1 sod>csvgp-lq       gap     65.34 kl     5.254 l=0.059 sec    4.9 res 7e-13 M 60 jitter 2052/3000 (max 3.2e-07) cond inf
+shrink1d sd=1 ds1 sod>csvgp-piv      gap    120.78 kl     5.330 l=0.067 sec    3.7 res 1e-12 M 45 jitter 0/3000 (max 0.0e+00) cond 1.0e+15
+shrink1d sd=1 ds1 sod>csvgp-piv+pass gap    120.78 kl     0.530 l=0.067 sec    3.8 res 1e-12 M 31
+shrink1d sd=1 ds1 sod>active-v       gap    160.14 kl     5.560 l=0.071 sec    7.8 res 1e-12 r 28
+shrink1d sd=5 ds0 sod500             gap   1217.98 kl    27.032 l=1.671 sec    0.2 res 4e-14 
+shrink1d sd=5 ds0 sod1000            gap      1.91 kl     4.820 l=0.071 sec    2.6 res 3e-13 
+shrink1d sd=5 ds0 sod2000            gap      0.00 kl     3.070 l=0.068 sec   14.5 res 4e-13 
+shrink1d sd=5 ds0 sod1000+pass       gap      1.91 kl     0.098 l=0.071 sec    2.6 res 3e-13 M 28
+shrink1d sd=5 ds0 poor>csvgp         gap    865.27 kl    18.023 l=0.438 sec    2.9 res 3e-14 M 60 jitter 3000/3000 (max 9.8e-07) cond inf
+shrink1d sd=5 ds0 sod>csvgp-gram     gap     92.34 kl     6.107 l=0.080 sec    4.8 res 3e-14 M 60 jitter 3000/3000 (max 1.9e-06) cond inf
+shrink1d sd=5 ds0 sod>csvgp-lq       gap     92.34 kl     6.107 l=0.080 sec    5.6 res 3e-14 M 60 jitter 3000/3000 (max 1.9e-06) cond inf
+shrink1d sd=5 ds0 sod>csvgp-piv      gap     91.24 kl     6.117 l=0.079 sec    3.5 res 3e-14 M 28 jitter 0/3000 (max 0.0e+00) cond 1.2e+11
+shrink1d sd=5 ds0 sod>csvgp-piv+pass gap     91.24 kl     0.508 l=0.079 sec    3.5 res 3e-14 M 26
+shrink1d sd=5 ds0 sod>active-v       gap    108.28 kl     1.800 l=0.064 sec    8.3 res 2e-14 r 32
+shrink1d sd=5 ds1 sod500             gap     88.81 kl    18.668 l=0.017 sec    0.9 res 5e-13 
+shrink1d sd=5 ds1 sod1000            gap    839.10 kl    16.764 l=1.962 sec    2.1 res 8e-18 
+shrink1d sd=5 ds1 sod2000            gap      9.23 kl     2.148 l=0.040 sec   14.2 res 4e-13 
+shrink1d sd=5 ds1 sod1000+pass       gap    839.10 kl    16.763 l=1.962 sec    2.1 res 8e-18 M 4
+shrink1d sd=5 ds1 poor>csvgp         gap    671.81 kl    13.224 l=0.364 sec    2.7 res 1e-13 M 60 jitter 3000/3000 (max 9.8e-07) cond inf
+shrink1d sd=5 ds1 sod>csvgp-gram     gap    427.34 kl     7.479 l=0.068 sec    3.8 res 3e-15 M 60 jitter 3000/3000 (max 1.5e-08) cond inf
+shrink1d sd=5 ds1 sod>csvgp-lq       gap    427.34 kl     7.479 l=0.068 sec    4.6 res 3e-15 M 60 jitter 3000/3000 (max 1.5e-08) cond inf
+shrink1d sd=5 ds1 sod>csvgp-piv      gap    598.64 kl    13.267 l=0.098 sec    2.3 res 4e-15 M 4 jitter 0/3000 (max 0.0e+00) cond 9.2e+05
+shrink1d sd=5 ds1 sod>csvgp-piv+pass gap    598.64 kl    10.273 l=0.098 sec    2.3 res 4e-15 M 22
+shrink1d sd=5 ds1 sod>active-v       gap    178.39 kl     2.698 l=0.033 sec   14.4 res 7e-15 r 60
+grow2d sd=0.1 ds0 sod500             gap      1.71 kl    35.154 l=0.379 sec    0.2 res 2e-09 
+grow2d sd=0.1 ds0 sod1000            gap      0.00 kl    12.542 l=0.390 sec    1.5 res 2e-09 
+grow2d sd=0.1 ds0 sod2000            gap      3.57 kl     6.584 l=0.411 sec    9.2 res 2e-09 
+grow2d sd=0.1 ds0 sod1000+pass       gap      0.00 kl     0.005 l=0.390 sec    1.5 res 2e-09 M 51
+grow2d sd=0.1 ds0 poor>csvgp         gap    229.37 kl    22.602 l=0.159 sec   16.1 res 2e-10 M 144 jitter 0/3000 (max 0.0e+00) cond 8.2e+09
+grow2d sd=0.1 ds0 sod>csvgp-gram     gap      6.86 kl     9.242 l=0.406 sec   13.4 res 2e-09 M 144 jitter 3000/3000 (max 1.3e-06) cond inf
+grow2d sd=0.1 ds0 sod>csvgp-lq       gap      6.86 kl     9.242 l=0.406 sec   16.8 res 2e-09 M 144 jitter 3000/3000 (max 1.3e-06) cond inf
+grow2d sd=0.1 ds0 sod>csvgp-piv      gap      7.78 kl     9.046 l=0.417 sec    3.7 res 2e-09 M 51 jitter 0/3000 (max 0.0e+00) cond 2.7e+08
+grow2d sd=0.1 ds0 sod>csvgp-piv+pass gap      7.78 kl     0.259 l=0.417 sec    3.7 res 2e-09 M 48
+grow2d sd=0.1 ds0 sod>active-v       gap     13.79 kl     7.904 l=0.415 sec   14.6 res 2e-09 r 48
+grow2d sd=0.1 ds1 sod500             gap      0.00 kl    18.552 l=0.370 sec    0.2 res 9e-10 
+grow2d sd=0.1 ds1 sod1000            gap      0.95 kl    12.819 l=0.377 sec    1.4 res 9e-10 
+grow2d sd=0.1 ds1 sod2000            gap      0.62 kl     6.716 l=0.367 sec    9.8 res 9e-10 
+grow2d sd=0.1 ds1 sod1000+pass       gap      0.95 kl     0.070 l=0.377 sec    1.5 res 9e-10 M 54
+grow2d sd=0.1 ds1 poor>csvgp         gap     85.34 kl    16.866 l=0.212 sec   16.2 res 3e-10 M 144 jitter 0/3000 (max 0.0e+00) cond 5.3e+14
+grow2d sd=0.1 ds1 sod>csvgp-gram     gap     23.85 kl     8.757 l=0.420 sec   14.3 res 7e-10 M 144 jitter 3000/3000 (max 5.4e-07) cond inf
+grow2d sd=0.1 ds1 sod>csvgp-lq       gap     23.85 kl     8.757 l=0.420 sec   17.2 res 7e-10 M 144 jitter 3000/3000 (max 5.4e-07) cond inf
+grow2d sd=0.1 ds1 sod>csvgp-piv      gap     90.26 kl     7.581 l=0.468 sec    3.7 res 7e-10 M 54 jitter 0/3000 (max 0.0e+00) cond 4.7e+09
+grow2d sd=0.1 ds1 sod>csvgp-piv+pass gap     90.26 kl     0.557 l=0.468 sec    3.7 res 7e-10 M 41
+grow2d sd=0.1 ds1 sod>active-v       gap    117.01 kl     8.471 l=0.488 sec   11.4 res 1e-09 r 40
+grow2d sd=1 ds0 sod500             gap     13.28 kl    14.944 l=0.287 sec    0.2 res 1e-11 
+grow2d sd=1 ds0 sod1000            gap      0.00 kl     5.904 l=0.372 sec    1.3 res 2e-11 
+grow2d sd=1 ds0 sod2000            gap      3.90 kl     3.160 l=0.389 sec    7.2 res 2e-11 
+grow2d sd=1 ds0 sod1000+pass       gap      0.00 kl     0.016 l=0.372 sec    1.4 res 2e-11 M 55
+grow2d sd=1 ds0 poor>csvgp         gap    135.32 kl     3.430 l=0.302 sec   16.2 res 7e-13 M 144 jitter 1958/3000 (max 7.2e-08) cond inf
+grow2d sd=1 ds0 sod>csvgp-gram     gap     82.29 kl     2.868 l=0.515 sec   13.8 res 1e-11 M 144 jitter 3000/3000 (max 1.4e-06) cond inf
+grow2d sd=1 ds0 sod>csvgp-lq       gap     82.29 kl     2.868 l=0.515 sec   14.7 res 1e-11 M 144 jitter 3000/3000 (max 1.4e-06) cond inf
+grow2d sd=1 ds0 sod>csvgp-piv      gap    107.31 kl     2.896 l=0.544 sec    3.8 res 1e-11 M 55 jitter 0/3000 (max 0.0e+00) cond 1.3e+11
+grow2d sd=1 ds0 sod>csvgp-piv+pass gap    107.31 kl     0.688 l=0.544 sec    3.9 res 1e-11 M 36
+grow2d sd=1 ds0 sod>active-v       gap     73.99 kl     3.644 l=0.484 sec   10.4 res 5e-12 r 40
+grow2d sd=1 ds1 sod500             gap      6.24 kl     5.885 l=0.428 sec    0.2 res 9e-12 
+grow2d sd=1 ds1 sod1000            gap      0.38 kl     4.544 l=0.394 sec    1.3 res 1e-11 
+grow2d sd=1 ds1 sod2000            gap      0.00 kl     2.939 l=0.387 sec    8.6 res 1e-11 
+grow2d sd=1 ds1 sod1000+pass       gap      0.38 kl     0.046 l=0.394 sec    1.3 res 1e-11 M 51
+grow2d sd=1 ds1 poor>csvgp         gap     95.85 kl     2.404 l=0.393 sec   16.3 res 6e-13 M 144 jitter 2529/3000 (max 1.1e-07) cond inf
+grow2d sd=1 ds1 sod>csvgp-gram     gap    117.71 kl     2.723 l=0.578 sec   13.6 res 4e-12 M 144 jitter 3000/3000 (max 6.5e-07) cond inf
+grow2d sd=1 ds1 sod>csvgp-lq       gap    117.71 kl     2.723 l=0.578 sec   17.1 res 4e-12 M 144 jitter 3000/3000 (max 6.5e-07) cond inf
+grow2d sd=1 ds1 sod>csvgp-piv      gap    129.73 kl     2.853 l=0.609 sec    3.1 res 4e-12 M 51 jitter 0/3000 (max 0.0e+00) cond 3.9e+11
+grow2d sd=1 ds1 sod>csvgp-piv+pass gap    129.73 kl     1.603 l=0.609 sec    3.2 res 4e-12 M 32
+grow2d sd=1 ds1 sod>active-v       gap    102.83 kl     7.205 l=0.604 sec    8.5 res 7e-12 r 32
+grow2d sd=5 ds0 sod500             gap     60.04 kl    12.613 l=0.129 sec    0.3 res 1e-12 
+grow2d sd=5 ds0 sod1000            gap      0.00 kl     2.399 l=0.422 sec    1.6 res 9e-13 
+grow2d sd=5 ds0 sod2000            gap      4.56 kl     1.373 l=0.451 sec   10.4 res 2e-12 
+grow2d sd=5 ds0 sod1000+pass       gap      0.00 kl     0.003 l=0.422 sec    1.6 res 9e-13 M 46
+grow2d sd=5 ds0 poor>csvgp         gap    107.80 kl     1.635 l=0.270 sec   15.5 res 3e-14 M 144 jitter 1238/3000 (max 4.4e-08) cond inf
+grow2d sd=5 ds0 sod>csvgp-gram     gap     77.95 kl     1.598 l=0.603 sec   12.4 res 2e-13 M 144 jitter 3000/3000 (max 1.6e-06) cond inf
+grow2d sd=5 ds0 sod>csvgp-lq       gap     77.95 kl     1.598 l=0.603 sec   16.8 res 2e-13 M 144 jitter 3000/3000 (max 1.6e-06) cond inf
+grow2d sd=5 ds0 sod>csvgp-piv      gap     77.59 kl     1.603 l=0.613 sec    3.5 res 1e-13 M 46 jitter 0/3000 (max 0.0e+00) cond 1.2e+11
+grow2d sd=5 ds0 sod>csvgp-piv+pass gap     77.59 kl     0.673 l=0.613 sec    3.5 res 1e-13 M 32
+grow2d sd=5 ds0 sod>active-v       gap     70.74 kl     1.236 l=0.540 sec    8.6 res 2e-13 r 37
+grow2d sd=5 ds1 sod500             gap     12.35 kl     1.313 l=0.715 sec    0.3 res 4e-13 
+grow2d sd=5 ds1 sod1000            gap      1.93 kl     1.784 l=0.501 sec    1.7 res 9e-13 
+grow2d sd=5 ds1 sod2000            gap      5.36 kl     1.744 l=0.554 sec   12.0 res 4e-13 
+grow2d sd=5 ds1 sod1000+pass       gap      1.93 kl     0.071 l=0.501 sec    1.7 res 9e-13 M 40
+grow2d sd=5 ds1 poor>csvgp         gap     81.15 kl     1.855 l=0.220 sec   15.6 res 1e-14 M 144 jitter 0/3000 (max 0.0e+00) cond 2.2e+15
+grow2d sd=5 ds1 sod>csvgp-gram     gap     56.51 kl     1.861 l=0.792 sec   14.3 res 3e-14 M 144 jitter 3000/3000 (max 9.5e-07) cond inf
+grow2d sd=5 ds1 sod>csvgp-lq       gap     56.51 kl     1.861 l=0.792 sec   17.6 res 3e-14 M 144 jitter 3000/3000 (max 9.5e-07) cond inf
+grow2d sd=5 ds1 sod>csvgp-piv      gap     53.41 kl     1.784 l=0.754 sec    3.3 res 3e-14 M 40 jitter 0/3000 (max 0.0e+00) cond 9.6e+10
+grow2d sd=5 ds1 sod>csvgp-piv+pass gap     53.41 kl     0.854 l=0.754 sec    3.3 res 3e-14 M 26
+grow2d sd=5 ds1 sod>active-v       gap     47.34 kl     2.964 l=0.797 sec    7.1 res 5e-14 r 25
+# batch 1000, one dataset per noise level
+grow1d sd=0.1 ds0 sod500             gap     45.71 kl     6.853 l=0.260 sec    0.3 res 6e-10 
+grow1d sd=0.1 ds0 sod1000            gap     14.31 kl     3.465 l=0.266 sec    1.2 res 4e-10 
+grow1d sd=0.1 ds0 sod2000            gap      0.00 kl     1.539 l=0.285 sec   10.7 res 1e-09 
+grow1d sd=0.1 ds0 sod1000+pass       gap     14.31 kl     0.242 l=0.266 sec    1.2 res 4e-10 M 11
+grow1d sd=0.1 ds0 poor>csvgp         gap    121.02 kl     0.890 l=0.040 sec   21.0 res 4e-10 M 60 jitter 0/3000 (max 0.0e+00) cond 3.3e+11
+grow1d sd=0.1 ds0 sod>csvgp-gram     gap      0.78 kl     0.441 l=0.263 sec   17.4 res 5e-10 M 60 jitter 3000/3000 (max 1.1e-06) cond inf
+grow1d sd=0.1 ds0 sod>csvgp-lq       gap      0.78 kl     0.441 l=0.263 sec   21.1 res 5e-10 M 60 jitter 3000/3000 (max 1.1e-06) cond inf
+grow1d sd=0.1 ds0 sod>csvgp-piv      gap      0.87 kl     0.364 l=0.261 sec    4.1 res 6e-10 M 11 jitter 0/3000 (max 0.0e+00) cond 1.1e+07
+grow1d sd=0.1 ds0 sod>csvgp-piv+pass gap      0.87 kl     0.004 l=0.261 sec    4.1 res 6e-10 M 11
+grow1d sd=0.1 ds0 sod>active-v       gap      1.15 kl     0.166 l=0.265 sec   10.6 res 5e-10 r 11
+grow1d sd=1 ds0 sod500             gap     48.34 kl     6.377 l=0.163 sec    0.2 res 2e-12 
+grow1d sd=1 ds0 sod1000            gap     16.91 kl     3.037 l=0.173 sec    1.4 res 3e-12 
+grow1d sd=1 ds0 sod2000            gap      0.00 kl     1.384 l=0.232 sec   13.4 res 3e-12 
+grow1d sd=1 ds0 sod1000+pass       gap     16.91 kl     0.254 l=0.173 sec    1.4 res 3e-12 M 14
+grow1d sd=1 ds0 poor>csvgp         gap     10.81 kl     0.262 l=0.116 sec   17.1 res 2e-12 M 60 jitter 2610/3000 (max 6.7e-07) cond inf
+grow1d sd=1 ds0 sod>csvgp-gram     gap      3.63 kl     0.264 l=0.204 sec   17.3 res 6e-13 M 60 jitter 3000/3000 (max 2.8e-07) cond inf
+grow1d sd=1 ds0 sod>csvgp-lq       gap      3.63 kl     0.264 l=0.204 sec   22.0 res 6e-13 M 60 jitter 3000/3000 (max 2.8e-07) cond inf
+grow1d sd=1 ds0 sod>csvgp-piv      gap      2.86 kl     0.240 l=0.215 sec    5.0 res 4e-13 M 14 jitter 0/3000 (max 0.0e+00) cond 5.9e+08
+grow1d sd=1 ds0 sod>csvgp-piv+pass gap      2.86 kl     0.012 l=0.215 sec    5.0 res 4e-13 M 12
+grow1d sd=1 ds0 sod>active-v       gap      2.67 kl     0.109 l=0.210 sec   11.7 res 5e-13 r 12
+grow1d sd=5 ds0 sod500             gap     49.51 kl     5.016 l=0.035 sec    0.2 res 1e-13 
+grow1d sd=5 ds0 sod1000            gap     43.13 kl     2.093 l=0.620 sec    1.9 res 2e-14 
+grow1d sd=5 ds0 sod2000            gap     27.60 kl     1.700 l=0.449 sec   15.0 res 1e-14 
+grow1d sd=5 ds0 sod1000+pass       gap     43.13 kl     0.701 l=0.620 sec    1.9 res 2e-14 M 6
+grow1d sd=5 ds0 poor>csvgp         gap      2.14 kl     0.188 l=0.151 sec   21.1 res 1e-14 M 60 jitter 2839/3000 (max 3.8e-07) cond inf
+grow1d sd=5 ds0 sod>csvgp-gram     gap     27.99 kl     0.537 l=0.538 sec   18.6 res 1e-13 M 60 jitter 3000/3000 (max 4.1e-07) cond inf
+grow1d sd=5 ds0 sod>csvgp-lq       gap     27.99 kl     0.537 l=0.538 sec   23.1 res 1e-13 M 60 jitter 3000/3000 (max 4.1e-07) cond inf
+grow1d sd=5 ds0 sod>csvgp-piv      gap     26.26 kl     0.530 l=0.463 sec    3.4 res 1e-13 M 6 jitter 0/3000 (max 0.0e+00) cond 1.2e+06
+grow1d sd=5 ds0 sod>csvgp-piv+pass gap     26.26 kl     0.407 l=0.463 sec    3.4 res 1e-13 M 7
+grow1d sd=5 ds0 sod>active-v       gap      1.49 kl     0.068 l=0.277 sec    7.5 res 2e-13 r 11
+shrink1d sd=0.1 ds0 sod500             gap     26.22 kl    22.636 l=0.056 sec    0.5 res 6e-10 
+shrink1d sd=0.1 ds0 sod1000            gap     17.24 kl    12.912 l=0.057 sec    2.5 res 7e-10 
+shrink1d sd=0.1 ds0 sod2000            gap      1.97 kl     8.457 l=0.053 sec   26.2 res 6e-10 
+shrink1d sd=0.1 ds0 sod1000+pass       gap     17.24 kl     0.174 l=0.057 sec    2.5 res 7e-10 M 35
+shrink1d sd=0.1 ds0 poor>csvgp         gap  37983.23 kl   748.650 l=0.128 sec   18.1 res 3e-10 M 60 jitter 3000/3000 (max 4.4e-06) cond inf
+shrink1d sd=0.1 ds0 sod>csvgp-gram     gap     19.92 kl     0.672 l=0.057 sec   19.2 res 7e-10 M 60 jitter 3000/3000 (max 1.6e-06) cond inf
+shrink1d sd=0.1 ds0 sod>csvgp-lq       gap     19.92 kl     0.672 l=0.057 sec   23.3 res 7e-10 M 60 jitter 3000/3000 (max 1.6e-06) cond inf
+shrink1d sd=0.1 ds0 sod>csvgp-piv      gap     18.22 kl     0.621 l=0.056 sec   13.2 res 7e-10 M 35 jitter 0/3000 (max 0.0e+00) cond 1.2e+07
+shrink1d sd=0.1 ds0 sod>csvgp-piv+pass gap     18.22 kl     0.171 l=0.056 sec   13.2 res 7e-10 M 36
+shrink1d sd=0.1 ds0 sod>active-v       gap     14.65 kl     0.703 l=0.056 sec   40.2 res 1e-09 r 36
+shrink1d sd=1 ds0 sod500             gap     14.50 kl    12.235 l=0.059 sec    0.2 res 5e-12 
+shrink1d sd=1 ds0 sod1000            gap      2.09 kl     7.442 l=0.062 sec    1.2 res 1e-11 
+shrink1d sd=1 ds0 sod2000            gap      0.00 kl     5.219 l=0.058 sec   14.5 res 9e-12 
+shrink1d sd=1 ds0 sod1000+pass       gap      2.09 kl     0.050 l=0.062 sec    1.2 res 1e-11 M 33
+shrink1d sd=1 ds0 poor>csvgp         gap    423.53 kl     7.797 l=0.127 sec   20.1 res 2e-10 M 60 jitter 3000/3000 (max 2.3e-05) cond inf
+shrink1d sd=1 ds0 sod>csvgp-gram     gap      5.57 kl     0.414 l=0.063 sec   17.8 res 5e-12 M 60 jitter 3000/3000 (max 1.7e-06) cond inf
+shrink1d sd=1 ds0 sod>csvgp-lq       gap      5.57 kl     0.414 l=0.063 sec   20.2 res 5e-12 M 60 jitter 3000/3000 (max 1.7e-06) cond inf
+shrink1d sd=1 ds0 sod>csvgp-piv      gap      6.29 kl     0.428 l=0.063 sec    9.3 res 4e-12 M 33 jitter 0/3000 (max 0.0e+00) cond 6.3e+07
+shrink1d sd=1 ds0 sod>csvgp-piv+pass gap      6.29 kl     0.065 l=0.063 sec    9.3 res 4e-12 M 32
+shrink1d sd=1 ds0 sod>active-v       gap     16.92 kl     0.652 l=0.065 sec   36.7 res 4e-12 r 31
+shrink1d sd=5 ds0 sod500             gap   1217.98 kl    27.032 l=1.671 sec    0.2 res 4e-14 
+shrink1d sd=5 ds0 sod1000            gap      1.91 kl     4.820 l=0.071 sec    2.6 res 3e-13 
+shrink1d sd=5 ds0 sod2000            gap      0.00 kl     3.070 l=0.068 sec   14.2 res 4e-13 
+shrink1d sd=5 ds0 sod1000+pass       gap      1.91 kl     0.098 l=0.071 sec    2.7 res 3e-13 M 28
+shrink1d sd=5 ds0 poor>csvgp         gap     13.28 kl     0.413 l=0.105 sec   20.8 res 2e-12 M 60 jitter 3000/3000 (max 8.1e-06) cond inf
+shrink1d sd=5 ds0 sod>csvgp-gram     gap      7.78 kl     0.277 l=0.074 sec   19.3 res 1e-13 M 60 jitter 3000/3000 (max 1.9e-06) cond inf
+shrink1d sd=5 ds0 sod>csvgp-lq       gap      7.78 kl     0.277 l=0.074 sec   23.3 res 1e-13 M 60 jitter 3000/3000 (max 1.9e-06) cond inf
+shrink1d sd=5 ds0 sod>csvgp-piv      gap      7.19 kl     0.272 l=0.073 sec   10.2 res 1e-13 M 28 jitter 0/3000 (max 0.0e+00) cond 7.3e+07
+shrink1d sd=5 ds0 sod>csvgp-piv+pass gap      7.19 kl     0.099 l=0.073 sec   10.2 res 1e-13 M 29
+shrink1d sd=5 ds0 sod>active-v       gap     12.56 kl     0.471 l=0.074 sec   31.0 res 8e-14 r 29
+grow2d sd=0.1 ds0 sod500             gap      2.21 kl    35.154 l=0.379 sec    0.2 res 2e-09 
+grow2d sd=0.1 ds0 sod1000            gap      0.50 kl    12.542 l=0.390 sec    1.4 res 2e-09 
+grow2d sd=0.1 ds0 sod2000            gap      4.07 kl     6.584 l=0.411 sec   10.3 res 2e-09 
+grow2d sd=0.1 ds0 sod1000+pass       gap      0.50 kl     0.005 l=0.390 sec    1.4 res 2e-09 M 51
+grow2d sd=0.1 ds0 poor>csvgp         gap    275.76 kl     3.457 l=0.134 sec   73.6 res 3e-10 M 144 jitter 0/3000 (max 0.0e+00) cond 2.7e+07
+grow2d sd=0.1 ds0 sod>csvgp-gram     gap      0.10 kl     0.831 l=0.396 sec   60.2 res 2e-09 M 144 jitter 3000/3000 (max 1.3e-06) cond inf
+grow2d sd=0.1 ds0 sod>csvgp-lq       gap      0.10 kl     0.831 l=0.396 sec   73.7 res 2e-09 M 144 jitter 3000/3000 (max 1.3e-06) cond inf
+grow2d sd=0.1 ds0 sod>csvgp-piv      gap      0.00 kl     0.772 l=0.399 sec   18.2 res 2e-09 M 51 jitter 0/3000 (max 0.0e+00) cond 1.2e+08
+grow2d sd=0.1 ds0 sod>csvgp-piv+pass gap      0.00 kl     0.063 l=0.399 sec   18.3 res 2e-09 M 50
+grow2d sd=0.1 ds0 sod>active-v       gap      0.23 kl     1.608 l=0.400 sec   75.2 res 2e-09 r 49
+grow2d sd=1 ds0 sod500             gap     13.28 kl    14.944 l=0.287 sec    0.2 res 1e-11 
+grow2d sd=1 ds0 sod1000            gap      0.00 kl     5.904 l=0.372 sec    1.3 res 2e-11 
+grow2d sd=1 ds0 sod2000            gap      3.90 kl     3.160 l=0.389 sec    8.1 res 2e-11 
+grow2d sd=1 ds0 sod1000+pass       gap      0.00 kl     0.016 l=0.372 sec    1.4 res 2e-11 M 55
+grow2d sd=1 ds0 poor>csvgp         gap     54.46 kl     0.922 l=0.219 sec   73.1 res 2e-12 M 144 jitter 0/3000 (max 0.0e+00) cond 2.1e+15
+grow2d sd=1 ds0 sod>csvgp-gram     gap      2.13 kl     0.503 l=0.415 sec   57.8 res 1e-11 M 144 jitter 3000/3000 (max 1.4e-06) cond inf
+grow2d sd=1 ds0 sod>csvgp-lq       gap      2.13 kl     0.503 l=0.415 sec   73.1 res 1e-11 M 144 jitter 3000/3000 (max 1.4e-06) cond inf
+grow2d sd=1 ds0 sod>csvgp-piv      gap      5.72 kl     0.486 l=0.436 sec   20.8 res 1e-11 M 55 jitter 0/3000 (max 0.0e+00) cond 1.7e+09
+grow2d sd=1 ds0 sod>csvgp-piv+pass gap      5.72 kl     0.027 l=0.436 sec   20.8 res 1e-11 M 44
+grow2d sd=1 ds0 sod>active-v       gap      7.42 kl     0.734 l=0.453 sec   59.1 res 2e-11 r 44
+grow2d sd=5 ds0 sod500             gap     60.04 kl    12.613 l=0.129 sec    0.3 res 1e-12 
+grow2d sd=5 ds0 sod1000            gap      0.00 kl     2.399 l=0.422 sec    1.6 res 9e-13 
+grow2d sd=5 ds0 sod2000            gap      4.56 kl     1.373 l=0.451 sec   11.5 res 2e-12 
+grow2d sd=5 ds0 sod1000+pass       gap      0.00 kl     0.003 l=0.422 sec    1.6 res 9e-13 M 46
+grow2d sd=5 ds0 poor>csvgp         gap     12.58 kl     0.378 l=0.303 sec   73.7 res 1e-13 M 144 jitter 2046/3000 (max 2.3e-07) cond inf
+grow2d sd=5 ds0 sod>csvgp-gram     gap      5.38 kl     0.324 l=0.435 sec   59.1 res 5e-13 M 144 jitter 3000/3000 (max 1.6e-06) cond inf
+grow2d sd=5 ds0 sod>csvgp-lq       gap      5.38 kl     0.324 l=0.435 sec   70.1 res 5e-13 M 144 jitter 3000/3000 (max 1.6e-06) cond inf
+grow2d sd=5 ds0 sod>csvgp-piv      gap      4.75 kl     0.320 l=0.429 sec   15.6 res 4e-13 M 46 jitter 0/3000 (max 0.0e+00) cond 2.1e+08
+grow2d sd=5 ds0 sod>csvgp-piv+pass gap      4.75 kl     0.023 l=0.429 sec   15.6 res 4e-13 M 44
+grow2d sd=5 ds0 sod>active-v       gap      5.65 kl     0.516 l=0.446 sec   54.6 res 6e-13 r 44

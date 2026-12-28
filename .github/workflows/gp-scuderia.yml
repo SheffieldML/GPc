@@ -34,7 +34,7 @@ permissions:
   contents: read
 
 env:
-  GP_SCUDERIA_REF: b09b86d393cc37628eba47a92afed1bf784cf7f7
+  GP_SCUDERIA_REF: 77ad333f86776e97316058cf6a91eb25d4bc01be
   OPENBLAS_NUM_THREADS: "1"
 
 jobs:

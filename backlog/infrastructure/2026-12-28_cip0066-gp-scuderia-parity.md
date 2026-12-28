@@ -40,7 +40,7 @@ gp-scuderia is pinned to a commit and is a CI tool only, not a GPyc dependency.
 
 ## Implementation Notes
 
-- **Known sparse differences.** Some sparse benchmarks differ from the GPy 1.16.0 references by more than the tolerance, because of the jitter added to the diagonal of Kuu. The references use 1e-6, which gp-scuderia's GPy adapter sets (GPy 1.16.0's own default is 1e-8). GPc adds none while Kuu factorises, and 1e-6 scaled by Kuu's mean diagonal when it does not. Each sparse case was checked against a dense NumPy calculation, and gp-scuderia records these cases as `known`, so they do not fail the job. A `known` case has no size limit: a new GPc error inside one would only be caught by the other cases and the goldens.
+- **Known sparse differences.** Some sparse benchmarks differ from the GPy 1.16.0 references by more than the tolerance, because of the jitter added to the diagonal of Kuu. The references use 1e-6, which gp-scuderia's GPy adapter sets (GPy 1.16.0's own default is 1e-8). GPc adds none while Kuu factorises, and 1e-6 scaled by Kuu's mean diagonal when it does not. Each sparse case was checked against a dense NumPy calculation, and gp-scuderia records these cases as `known`, so they do not fail the job. The size of a finite `known` difference is not checked: a new GPc error inside one would only be caught by the other cases and the goldens. A NaN or infinite result always fails.
 - **Not compared: gradients.** gp-scuderia's `gpc` adapter has no gradient operation.
 
 ## Related
@@ -56,6 +56,6 @@ Workflow written and its steps run locally on macOS. 11 of 11 goldens that have 
 
 ### 2026-12-28 (sparse and GP-LVM cases)
 
-The first version of the job left out the sparse benchmarks, which gp-scuderia labelled `models.gp_regression`, and skipped the Bayesian GP-LVM, which gp-scuderia did not declare for GPc. SheffieldML/gp-scuderia#27 fixed both, and the pin now includes it and SheffieldML/gp-scuderia#29, which rejects NaN in comparisons.
+The first version of the job left out the sparse benchmarks, which gp-scuderia labelled `models.gp_regression`, and skipped the Bayesian GP-LVM, which gp-scuderia did not declare for GPc. SheffieldML/gp-scuderia#27 fixed both, and the pin now includes it and SheffieldML/gp-scuderia#29 and SheffieldML/gp-scuderia#31, which make NaN always fail.
 
-The job's comparison steps run locally give 12 goldens and 30 benchmarks matching, and 10 known. Adding 0.001 to the sparse log likelihood and the GP-LVM bound fails 4 goldens and 10 benchmarks. A NaN planted in the same places also fails the job, but a NaN inside a `known` case is still reported as `known`.
+The job's comparison steps run locally give 12 goldens and 30 benchmarks matching, and 10 known. Adding 0.001 to the sparse log likelihood and the GP-LVM bound fails 4 goldens and 10 benchmarks. A NaN planted in the same places fails 4 goldens and 24 benchmarks, including every `known` case (SheffieldML/gp-scuderia#31).

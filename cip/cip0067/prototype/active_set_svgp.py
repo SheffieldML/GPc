@@ -32,6 +32,11 @@ def rbf(A, B, th):
     return np.exp(th[0] - 0.5 * (A[:, None] - B[None]) ** 2 * np.exp(-2 * th[1]))
 
 
+def kzz(Z, th, jitter=0.0):
+    """K_uu, with jitter relative to the signal variance."""
+    return rbf(Z, Z, th) + jitter * np.exp(th[0]) * np.eye(len(Z))
+
+
 def sym(S):
     return 0.5 * (S + S.T)
 
@@ -75,8 +80,8 @@ def transfer(K, r, m, S, rnew):
     return P @ m, sym(C + P @ S @ P.T)
 
 
-def elbo_whitened(th, Zr, mv, Sv, x, y, c):
-    L = chol(rbf(Zr, Zr, th))
+def elbo_whitened(th, Zr, mv, Sv, x, y, c, jitter=0.0):
+    L = chol(kzz(Zr, th, jitter))
     A = tri(L, rbf(Zr, x, th))
     s2 = np.exp(th[2])
     mu = A.T @ mv
@@ -86,9 +91,9 @@ def elbo_whitened(th, Zr, mv, Sv, x, y, c):
     return data - kl
 
 
-def elbo_u(th, Zr, mu_r, S_rr, x, y, c):
-    L = chol(rbf(Zr, Zr, th))
-    return elbo_whitened(th, Zr, tri(L, mu_r), sym(tri(L, tri(L, S_rr).T)), x, y, c)
+def elbo_u(th, Zr, mu_r, S_rr, x, y, c, jitter=0.0):
+    L = chol(kzz(Zr, th, jitter))
+    return elbo_whitened(th, Zr, tri(L, mu_r), sym(tri(L, tri(L, S_rr).T)), x, y, c, jitter)
 
 
 def lq_natgrad(mv, Sv, A, y, beta, c, gamma):
@@ -111,13 +116,15 @@ def lml(th, X, Y):
 
 
 def train(X, Y, Z, th0, hold, tol=1e-6, steps=3000, B=100, gamma=0.1, lr=0.02,
-          seed=1, checkpoints=(300, 1000), return_state=False):
+          seed=1, checkpoints=(300, 1000), return_state=False, jitter=0.0):
+    """jitter > 0 uses every point with K_uu + jitter * variance * I, not an active set."""
+    select = (lambda K: np.arange(len(K))) if jitter else (lambda K: pivots(K, tol))
     rng = np.random.default_rng(seed)
     th = np.array(th0, float)
     N = len(X)
     c = N / B
-    K = rbf(Z, Z, th)
-    r = pivots(K, tol)
+    K = kzz(Z, th, jitter)
+    r = select(K)
     m = np.zeros(len(r))
     S = K[np.ix_(r, r)]
     a1, a2 = np.zeros(3), np.zeros(3)
@@ -126,8 +133,8 @@ def train(X, Y, Z, th0, hold, tol=1e-6, steps=3000, B=100, gamma=0.1, lr=0.02,
         if it in checkpoints:
             saved.append(th.copy())
         coord = hold if hold != "alt" else "uv"[it % 2]
-        K = rbf(Z, Z, th)
-        rnew = pivots(K, tol)
+        K = kzz(Z, th, jitter)
+        rnew = select(K)
         if not np.array_equal(rnew, r):
             m, S = transfer(K, r, m, S, rnew)
             r = rnew
@@ -143,16 +150,16 @@ def train(X, Y, Z, th0, hold, tol=1e-6, steps=3000, B=100, gamma=0.1, lr=0.02,
 
         b = rng.choice(N, B, False)  # fresh batch for the kernel parameters
         if coord == "v":
-            f = lambda q: elbo_whitened(q, Zr, mv, Sv, X[b], Y[b], c)
+            f = lambda q: elbo_whitened(q, Zr, mv, Sv, X[b], Y[b], c, jitter)
         else:
-            f = lambda q: elbo_u(q, Zr, m, S, X[b], Y[b], c)
+            f = lambda q: elbo_u(q, Zr, m, S, X[b], Y[b], c, jitter)
         g = np.array([(f(th + e) - f(th - e)) / 2e-4 for e in 1e-4 * np.eye(3)]) / N
         a1 = 0.9 * a1 + 0.1 * g
         a2 = 0.999 * a2 + 0.001 * g * g
         th = th + lr * (1 - 0.9 * it / steps) * (a1 / (1 - 0.9 ** (it + 1))) / (
             np.sqrt(a2 / (1 - 0.999 ** (it + 1))) + 1e-8)
         if coord == "v":
-            L = chol(rbf(Zr, Zr, th))
+            L = chol(kzz(Zr, th, jitter))
             m, S = L @ mv, sym(L @ Sv @ L.T)
     if return_state:
         return saved + [th], sizes, (r, m, S)
@@ -164,6 +171,8 @@ def main():
     ap.add_argument("--case", choices=["grow", "shrink"], required=True)
     ap.add_argument("--noise", type=float, nargs="+", default=[0.1, 1.0, 5.0])
     ap.add_argument("--datasets", type=int, default=3)
+    ap.add_argument("--hold", nargs="+", default=["u", "v", "alt"])
+    ap.add_argument("--gamma", type=float, default=0.1)
     a = ap.parse_args()
     ltrue, l0 = {"grow": (0.3, 0.03), "shrink": (0.05, 1.0)}[a.case]
     N, M = 1500, 60
@@ -176,9 +185,9 @@ def main():
             Y = Lt @ rng.standard_normal(N) + sd * rng.standard_normal(N)
             o = minimize(lambda q: -lml(q, X, Y), tt, method="L-BFGS-B", options=dict(maxiter=40))
             th0 = [0.0, np.log(l0), 2 * np.log(sd) + np.log(3)]
-            for hold in ("u", "v", "alt"):
+            for hold in a.hold:
                 try:
-                    ths, sizes = train(X, Y, np.linspace(0, 1, M), th0, hold, seed=ds + 1)
+                    ths, sizes = train(X, Y, np.linspace(0, 1, M), th0, hold, seed=ds + 1, gamma=a.gamma)
                     gaps = "/".join("%.1f" % (-o.fun - lml(q, X, Y)) for q in ths)
                     print("%s sd=%g ds%d hold=%-3s gap %s  l=%.3f (ML %.3f)  r %d->%d" % (
                         a.case, sd, ds, hold, gaps, np.exp(ths[-1][1]), np.exp(o.x[1]),

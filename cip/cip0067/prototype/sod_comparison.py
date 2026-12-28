@@ -11,7 +11,8 @@ Uses the 18 datasets of active_set_svgp.py. Arms:
   sod300>svgp-<c>  the same, started at the sod300 parameters
 
 gap: exact log marginal likelihood at its optimum minus that at the learned
-parameters (nats). kl: mean over 500 test points of KL(oracle || model) for the
+parameters (nats). --kuu jitter replaces the active set with all 60 points and a
+fixed relative jitter of 1e-6; --gamma sets the natural-gradient step. kl: mean over 500 test points of KL(oracle || model) for the
 predictive density of y, in millinats, where the oracle is the exact GP on all
 data at the true parameters. sec: training time on one thread; SVGP times
 include finite-difference gradients and so overstate the cost of the method.
@@ -25,7 +26,7 @@ import numpy as np
 from scipy.linalg import cho_solve
 from scipy.optimize import minimize
 
-from active_set_svgp import chol, lml, rbf, train, tri
+from active_set_svgp import chol, kzz, lml, rbf, train, tri
 
 
 def nlml_grad(th, X, Y):
@@ -54,8 +55,8 @@ def predict_exact(th, X, Y, Xs):
     return A.T @ tri(L, Y), np.exp(th[0]) - (A * A).sum(0) + np.exp(th[2])
 
 
-def predict_svgp(th, Zr, m, S, Xs):
-    L = chol(rbf(Zr, Zr, th))
+def predict_svgp(th, Zr, m, S, Xs, jitter=0.0):
+    L = chol(kzz(Zr, th, jitter))
     A = tri(L, rbf(Zr, Xs, th))
     Sv = tri(L, tri(L, S).T)
     var = np.exp(th[0]) - (A * A).sum(0) + np.einsum("ib,ij,jb->b", A, Sv, A)
@@ -70,7 +71,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--case", choices=["grow", "shrink"], required=True)
     ap.add_argument("--noise", type=float, nargs="+", default=[0.1, 1.0, 5.0])
+    ap.add_argument("--kuu", choices=["pivoted", "jitter"], default="pivoted")
+    ap.add_argument("--gamma", type=float, default=0.1)
+    ap.add_argument("--starts", nargs="+", default=["svgp", "sod300>svgp"])
+    ap.add_argument("--coords", nargs="+", default=["u", "v", "alt"])
     a = ap.parse_args()
+    jitter = 1e-6 if a.kuu == "jitter" else 0.0
     ltrue, l0 = {"grow": (0.3, 0.03), "shrink": (0.05, 1.0)}[a.case]
     N, Z = 1500, np.linspace(0, 1, 60)
     Xs = np.linspace(0.001, 0.999, 500)
@@ -105,11 +111,14 @@ def main():
                 if n == 300:
                     start, tstart = th, t
             for label, s, extra in (("svgp", th0, 0.0), ("sod300>svgp", start, tstart)):
-                for c in ("u", "v", "alt"):
+                if label not in a.starts:
+                    continue
+                for c in a.coords:
                     t = time.time()
                     try:
-                        ths, _, (r, m, S) = train(X, Y, Z, s, c, seed=ds + 1, return_state=True)
-                        show(label + "-" + c, ths[-1], predict_svgp(ths[-1], Z[r], m, S, Xs),
+                        ths, _, (r, m, S) = train(X, Y, Z, s, c, seed=ds + 1, return_state=True,
+                                                  gamma=a.gamma, jitter=jitter)
+                        show(label + "-" + c, ths[-1], predict_svgp(ths[-1], Z[r], m, S, Xs, jitter),
                              time.time() - t + extra)
                     except np.linalg.LinAlgError as ex:
                         print("%s sd=%g ds%d %s-%s FAILED %s" % (a.case, sd, ds, label, c, ex), flush=True)

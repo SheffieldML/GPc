@@ -1,0 +1,101 @@
+# CIP-0066: compares GPyc built from this tree with stored GPy 1.16.0 numbers, using gp-scuderia:
+# log likelihoods and predictions for exact, sparse, coregionalised, Laplace and deep GP models.
+# CIP-002E tier 2: path-triggered + workflow_dispatch.
+#
+# gp-scuderia is a CI tool, never a GPyc dependency. Its goldens and tolerances ship with it, so
+# GP_SCUDERIA_REF pins the numbers we are compared with. Move it to v0.1.0 once that is tagged.
+name: gp-scuderia parity
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '*.cpp'
+      - '*.h'
+      - '*.f'
+      - 'CMakeLists.txt'
+      - 'cmake/**'
+      - 'python/**'
+      - '.github/workflows/gp-scuderia.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - '*.cpp'
+      - '*.h'
+      - '*.f'
+      - 'CMakeLists.txt'
+      - 'cmake/**'
+      - 'python/**'
+      - '.github/workflows/gp-scuderia.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GP_SCUDERIA_REF: 30858c7b7b35fd7710de786cb7ddbaf8ead29f5c
+  OPENBLAS_NUM_THREADS: "1"
+
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install toolchain
+        run: |
+          chmod +x scripts/ci_apt_install.sh
+          ./scripts/ci_apt_install.sh \
+            g++ \
+            gfortran \
+            libopenblas-dev \
+            cmake \
+            ninja-build
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+
+      - name: Install GPyc from this tree and gp-scuderia
+        run: |
+          uv venv --python 3.12 "$RUNNER_TEMP/gpc"
+          uv pip install --python "$RUNNER_TEMP/gpc/bin/python" ./python \
+            "gp-scuderia @ git+https://github.com/SheffieldML/gp-scuderia@$GP_SCUDERIA_REF"
+
+      # Makes the benchmark data. Its versions come from gp-scuderia's own record of the reference.
+      - name: Install GPy 1.16.0 and gp-scuderia
+        run: |
+          uv venv --python 3.11 "$RUNNER_TEMP/base"
+          "$RUNNER_TEMP/gpc/bin/gp-scuderia" pins gpy@1.16.0 > "$RUNNER_TEMP/base-pins.txt"
+          uv pip install --python "$RUNNER_TEMP/base/bin/python" -r "$RUNNER_TEMP/base-pins.txt" \
+            "gp-scuderia @ git+https://github.com/SheffieldML/gp-scuderia@$GP_SCUDERIA_REF"
+
+      # Run from outside the tree, so python/gpc cannot shadow the installed package.
+      - name: Check which packages the environments import
+        run: |
+          cd "$RUNNER_TEMP"
+          gpc/bin/python -c "import sys, gpc; print(gpc.__file__); assert gpc.__file__.startswith(sys.prefix)"
+          base/bin/python -c "import GPy; print(GPy.__version__, GPy.__file__); assert GPy.__version__ == '1.16.0'"
+
+      - name: Compare with the stored 1.16.0 numbers
+        run: |
+          cd "$RUNNER_TEMP"
+          gpc/bin/gp-scuderia compare gpc --mode tree --against gpy@1.16.0 --json parity/compare.json
+
+      # Exact GPs only. At this pin the sparse benchmarks are labelled models.gp_regression, which
+      # GPc rightly refuses, and GPc adds no Kuu jitter where GPy adds 1e-6. The stored models above
+      # do cover DTCVar and FITC. See backlog/infrastructure/2026-12-28_cip0066-gp-scuderia-parity.md.
+      - name: Compare with 1.16.0 at benchmark sizes
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP"
+          base/bin/gp-scuderia benchmarks generate --out bench --tier pr
+          rm bench/size_accuracy__{dtcvar,fitc}_* bench/sparse_properties__{dtcvar,fitc}_*
+          gpc/bin/gp-scuderia benchmarks run gpc --mode tree --data bench --json parity/benchmarks.json
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: gp-scuderia-parity
+          path: ${{ runner.temp }}/parity

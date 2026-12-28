@@ -111,7 +111,7 @@ def lml(th, X, Y):
 
 
 def train(X, Y, Z, th0, hold, tol=1e-6, steps=3000, B=100, gamma=0.1, lr=0.02,
-          seed=1, checkpoints=(300, 1000)):
+          seed=1, checkpoints=(300, 1000), return_state=False):
     rng = np.random.default_rng(seed)
     th = np.array(th0, float)
     N = len(X)
@@ -154,6 +154,8 @@ def train(X, Y, Z, th0, hold, tol=1e-6, steps=3000, B=100, gamma=0.1, lr=0.02,
         if coord == "v":
             L = chol(rbf(Zr, Zr, th))
             m, S = L @ mv, sym(L @ Sv @ L.T)
+    if return_state:
+        return saved + [th], sizes, (r, m, S)
     return saved + [th], sizes
 
 

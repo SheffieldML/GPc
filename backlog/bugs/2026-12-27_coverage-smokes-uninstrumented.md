@@ -1,10 +1,10 @@
 ---
 id: "2026-12-27_coverage-smokes-uninstrumented"
 title: "Coverage job runs the CLI smokes on uninstrumented binaries"
-status: "In Progress"
+status: "Completed"
 priority: "Medium"
 created: "2026-12-27"
-last_updated: "2026-12-27"
+last_updated: "2026-12-28"
 category: "bugs"
 related_cips: ["0054"]
 owner: "Neil Lawrence"
@@ -29,7 +29,7 @@ tags:
 
 - [x] The smoke step passes the same flags as the build step, so nothing is recompiled between them
 - [x] All three smokes pass on an instrumented build
-- [ ] Codecov shows non-zero coverage for `svgp.cpp`, `bgplvm.cpp` and `deepgp.cpp`
+- [x] Codecov shows non-zero coverage for `svgp.cpp`, `bgplvm.cpp` and `deepgp.cpp`
 
 ## Related
 
@@ -41,3 +41,7 @@ tags:
 ### 2026-12-27
 
 Task created. The workflow fix is on branch `svgp-natgrad-linalg-surfaces`.
+
+### 2026-12-28
+
+Completed. PR 287 is merged. Its coverage run reports line coverage of 73.2% for `svgp.cpp`, 74.8% for `bgplvm.cpp` and 67.0% for `deepgp.cpp`, and `codecov/patch` passes.

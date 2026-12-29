@@ -27,7 +27,8 @@ Today only `StateSpace` exposes its gradient. For the other models the gradient 
 - [ ] The gradient of the training objective is readable from Python for dense GP regression, sparse GP regression and SVGP
 - [ ] Every entry can be matched to a named parameter, and the documentation states its sign and the coordinate it is taken in
 - [ ] Gradients are available in natural units under GPy-aligned names, and agree with GPy 1.20 for the same model without relying on parameter order
-- [ ] Fixed parameters are absent from the gradient, and tied parameters appear once, consistently with the parameter vector
+- [ ] In natural units, every stored parameter has an entry, including fixed parameters and each tied member; in the optimiser vector, fixed parameters are absent and a tie group appears once
+- [ ] A gradient check with GPy's `checkgrad` interface is available on the model
 - [ ] Gradients read from Python pass finite-difference checks made only through the public Python API, including on installed wheels
 - [ ] The checks cover sparse models with 128 or fewer inducing points and with more, at a tolerance that would have caught #285
 - [ ] A model whose gradient is not available raises a typed error or lacks the method; it never returns a partial vector without saying so

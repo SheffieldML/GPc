@@ -4170,6 +4170,123 @@ int testCip0045RedundancyReport()
 }
 
 // CIP-0054 / restore CGp ≥95%: path ties, raw opt params, describe window widths.
+// CIP-0069: names mirror getOptParams under every mask, and raw snapshots respect ties.
+int checkOptNames(const CGp& model, const string& label)
+{
+  vector<string> names;
+  model.getOptParamNames(names);
+  int fail = failTrue(names.size() == model.getOptNumParams(), label + ": one name per opt param");
+  vector<string> sorted(names);
+  std::sort(sorted.begin(), sorted.end());
+  fail += failTrue(std::adjacent_find(sorted.begin(), sorted.end()) == sorted.end(),
+                   label + ": names are unique");
+  return fail;
+}
+
+int testOptParamNames()
+{
+  int fail = 0;
+  cout << "==== testCGp optimiser parameter names (CIP-0069) ====" << endl;
+  {
+    ToyGp toy(CGp::FTC);
+    vector<string> names;
+    toy.model->getOptParamNames(names);
+    fail += failTrue(names.size() == 3 && names[0] == "kern.rbf.inv_lengthscale",
+                     "stored coordinate is named");
+    toy.model->fix("rbf.variance");
+    fail += checkOptNames(*toy.model, "FTC with fix");
+    toy.model->setOutputScaleLearnt(true);
+    fail += checkOptNames(*toy.model, "FTC with learnt scale");
+  }
+  const int approx[] = {CGp::DTC, CGp::FITC, CGp::PITC, CGp::DTCVAR};
+  for(int a = 0; a < 4; a++)
+  {
+    ToyGp toy(approx[a]);
+    fail += checkOptNames(*toy.model, "sparse, inducing fixed");
+    toy.model->setInducingFixed(false);
+    fail += checkOptNames(*toy.model, "sparse, inducing free");
+    toy.model->fixBeta(true);
+    fail += checkOptNames(*toy.model, "sparse, beta fixed");
+  }
+  {
+    ToyGp toy(CGp::DTCVAR);
+    toy.kern.addKern(std::unique_ptr<CKern>(new CRbfKern(toy.X)));
+    CGp model(&toy.kern, &toy.noise, &toy.X, CGp::DTCVAR, M_ACTIVE, 0);
+    model.setInducingVals(toy.Xu);
+    model.setInducingFixed(true);
+    vector<string> paths;
+    paths.push_back("rbf.lengthscale");
+    paths.push_back("rbf_1.lengthscale");
+    model.tie(paths);
+    fail += checkOptNames(model, "sparse with tie");
+    // One spare column shows whether anything is written past the end.
+    const unsigned int n = model.getOptNumParams();
+    CMatrix raw(1, n + 1, -1234.5);
+    model.getRawOptParams(raw);
+    fail += failTrue(raw.getVal(n) == -1234.5, "raw snapshot stays within getOptNumParams with a tie");
+    raw.setVal(3.0, 0);
+    model.setRawOptParams(raw);
+    fail += failTrue(toy.kern.getByPath("rbf.inv_lengthscale") == 3.0
+                     && toy.kern.getByPath("rbf_1.inv_lengthscale") == 3.0,
+                     "raw restore sets every tied member");
+  }
+  // White-noise windows: not offered by the Python facade.
+  for(int learn = 0; learn < 2; learn++)
+  {
+    ToyGp toy(CGp::DTCVAR);
+    toy.model->setInducing(new CInducingWhiteNoise(&toy.Xu, 0.3, learn == 1));
+    toy.model->setInducingFixed(false);
+    fail += checkOptNames(*toy.model, "white-noise inducing");
+  }
+  // PITC has no Python constructor, so its entry-by-entry check is here. M=100 is in the
+  // range that DTRANSR handles (#285).
+  {
+    const unsigned int n = 150;
+    CMatrix X(n, 1);
+    CMatrix y(n, 1);
+    CMatrix Xu(100, 1);
+    for(unsigned int i = 0; i < n; i++)
+    {
+      X.setVal(10.0 * i / (n - 1.0), i, 0);
+      y.setVal(sin(X.getVal(i, 0)) + 0.1 * cos(37.0 * i), i, 0);
+    }
+    for(unsigned int i = 0; i < 100; i++)
+      Xu.setVal(10.0 * i / 99.0, i, 0);
+    CCmpndKern kern(X);
+    kern.addKern(std::unique_ptr<CKern>(new CRbfKern(X)));
+    kern.setByPath("rbf.lengthscale", 0.08);
+    CGaussianNoise noise(&y);
+    noise.setBiasVal(0.0, 0);
+    CGp model(&kern, &noise, &X, CGp::PITC, 100, 0);
+    model.setInducingVals(Xu);
+    model.setInducingFixed(true);
+    model.setBetaVal(20.0);
+    const unsigned int p = model.getOptNumParams();
+    CMatrix x(1, p);
+    CMatrix g(1, p);
+    model.getOptParams(x);
+    model.logLikelihoodGradient(g);
+    double worst = 0.0;
+    double biggest = 0.0;
+    const double h = 1e-5;
+    for(unsigned int i = 0; i < p; i++)
+    {
+      CMatrix xx(x);
+      xx.setVal(x.getVal(i) + h, i);
+      model.setOptParams(xx);
+      const double hi = model.logLikelihood();
+      xx.setVal(x.getVal(i) - h, i);
+      model.setOptParams(xx);
+      const double lo = model.logLikelihood();
+      worst = std::max(worst, fabs((hi - lo) / (2.0 * h) - g.getVal(i)));
+      biggest = std::max(biggest, fabs(g.getVal(i)));
+    }
+    cout << "PITC M=100 gradient error relative to largest entry: " << worst / biggest << endl;
+    fail += failTrue(worst < 1e-7 * biggest, "PITC gradient at M=100");
+  }
+  return fail;
+}
+
 int testPathTiesRawOptAndDescribe()
 {
   int fail = 0;
@@ -4865,6 +4982,7 @@ int main()
   int fail = 0;
   try
   {
+    fail += testOptParamNames();
     fail += testPathTiesRawOptAndDescribe();
     fail += testHermiteLegacyElboAndPathPriors();
     fail += testCip0045UntiedSDerivative();

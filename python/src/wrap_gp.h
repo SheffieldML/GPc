@@ -39,6 +39,8 @@ public:
   py::dict param_tree() const;
   py::array_t<double> opt_params() const;
   void set_opt_params(py::array_t<double, py::array::c_style | py::array::forcecast> values);
+  std::vector<std::string> opt_param_names() const;
+  py::array_t<double> log_likelihood_gradient() const;
   // CIP-003B: access for the sampling bindings.
   CGp& gp() { return *model; }
 
@@ -235,6 +237,8 @@ public:
   unsigned int opt_num_params() const;
   py::array_t<double> opt_params() const;
   void set_opt_params(py::array_t<double, py::array::c_style | py::array::forcecast> v);
+  std::vector<std::string> opt_param_names() const;
+  py::array_t<double> log_likelihood_gradient() const;
   py::array_t<double> raw_opt_params() const;
   void set_raw_opt_params(py::array_t<double, py::array::c_style | py::array::forcecast> v);
   // CIP-0046 Phase 2: overwrite one weight-space window unit (direction, offset, width) through the
@@ -280,6 +284,9 @@ public:
                 py::object callback = py::none());
   double log_likelihood() const;
   double objective() const;
+  py::array_t<double> opt_params() const;
+  void set_opt_params(py::array_t<double, py::array::c_style | py::array::forcecast> values);
+  std::vector<std::string> opt_param_names() const;
   // Analytic ∂ log p(y|θ) / ∂θ in optimiser (transformed) parameter order.
   py::array_t<double> log_likelihood_gradient() const;
 

@@ -14,6 +14,7 @@ CSvgp::CSvgp(CKern* kernel, const CMatrix* X, const CMatrix* y, const CMatrix& Z
   : pkern(kernel), ownKern(false), pX(X), py(y), ownData(false), pnoise(0), pmean(0),
     Z(Zin), pInducing(0), beta(betaVal), verbosity(verbos),
     betaTransform(CTransform::defaultPositive()), natGradGamma(0.0),
+    natGradFinal(0.0), natGradDecaySteps(0), natGradStepCount(0), jitterStart(1e-6),
     dropResidual(false), qParamMode(QModeCvi), lazyFullData(true), fullDataValid(false),
     legacyPaths(false), natGradLinalgMode(NatGradGram)
 {
@@ -215,13 +216,21 @@ void CSvgp::updateKernelMatrices()
   pInducing->computeKuu(Kuu, *pkern);
   Kuu.setSymmetric(true);
   cholKuu.resize(M, M);
-  const double jit = cholKuu.jitChol(Kuu);  // as CGp::_updateInvK: modifies Kuu on jitter
+  const double jit = cholKuu.jitChol(Kuu, 20, jitterStart);  // as CGp::_updateInvK: modifies Kuu on jitter
   if(jit > 1e-2 && verbosity > 0)
     cout << "Warning: jitter of " << jit << " added to K_uu in CSvgp." << endl;
 
   fullDataValid = false;
   if(!lazyFullData)
     ensureFullData();
+}
+
+void CSvgp::setJitterStart(double rel)
+{
+  if(!(rel >= 1e-14 && rel <= 1e-2))
+    throw ndlexceptions::Error("CSvgp::setJitterStart: must be between 1e-14 and 1e-2");
+  jitterStart = rel;
+  updateKernelMatrices();
 }
 
 void CSvgp::setLazyFullData(bool val)
@@ -1959,7 +1968,28 @@ double CSvgp::klQ(CMatrix* gQOrNull) const
 void CSvgp::afterBatchStep(const vector<unsigned int>& batch)
 {
   if(natGradGamma > 0.0)
-    naturalGradientStep(natGradGamma, batch);
+    naturalGradientStep(currentNatGradGamma(), batch);
+  natGradStepCount++;
+}
+
+void CSvgp::setNatGradDecay(double finalGamma, unsigned int numSteps)
+{
+  if(numSteps > 0 && !(finalGamma > 0.0 && finalGamma <= natGradGamma))
+    throw ndlexceptions::Error(
+        "CSvgp::setNatGradDecay: the final step must be positive and at most the starting step");
+  natGradFinal = finalGamma;
+  natGradDecaySteps = numSteps;
+  natGradStepCount = 0;
+}
+
+double CSvgp::currentNatGradGamma() const
+{
+  if(natGradDecaySteps == 0)
+    return natGradGamma;
+  if(natGradStepCount >= natGradDecaySteps)
+    return natGradFinal;
+  return natGradGamma * pow(natGradFinal / natGradGamma,
+                            (double)natGradStepCount / natGradDecaySteps);
 }
 
 void CSvgp::display(ostream& os) const
@@ -1971,7 +2001,10 @@ void CSvgp::display(ostream& os) const
      << " beta=" << beta
      << " inducing=" << (pInducing ? pInducing->typeName() : "?")
      << " natgrad_gamma=" << natGradGamma
-     << " natgrad_linalg=" << (natGradLinalgMode == NatGradLQ ? "lq" : "gram") << endl;
+     << " natgrad_linalg=" << (natGradLinalgMode == NatGradLQ ? "lq" : "gram");
+  if(jitterStart != 1e-6)
+    os << " jitter_start=" << jitterStart;
+  os << endl;
   os << "  ELBO=" << elbo() << endl;
   if(pkern != 0)
     pkern->display(os);
@@ -2018,6 +2051,8 @@ void CSvgp::writeParamsToStream(ostream& os) const
   // Optional trailing key, absent for the Gram default (as sparseLinalgMode in CGp).
   if(natGradLinalgMode != NatGradGram)
     writeToStream(os, "natGradLinalgMode", natGradLinalgMode);
+  if(jitterStart != 1e-6)
+    writeToStream(os, "jitterStart", jitterStart);
 }
 
 void CSvgp::readParamsFromStream(istream& is)
@@ -2070,7 +2105,8 @@ void CSvgp::readParamsFromStream(istream& is)
 
   CKern* loaded = readKernFromStream(is);
   int linalgMode = NatGradGram;
-  if(is.good() && !is.eof())
+  double jitStart = 1e-6;
+  while(is.good() && !is.eof())
   {
     const streampos pos = is.tellg();
     string line;
@@ -2079,12 +2115,18 @@ void CSvgp::readParamsFromStream(istream& is)
       ndlstrutil::tokenise(tokens, line, "=");
     if(tokens.size() == 2 && tokens[0] == "natGradLinalgMode")
       linalgMode = atoi(tokens[1].c_str());
+    else if(tokens.size() == 2 && tokens[0] == "jitterStart")
+      jitStart = atof(tokens[1].c_str());
     else
     {
       is.clear();
       is.seekg(pos);
+      break;
     }
   }
+  if(!(jitStart >= 1e-14 && jitStart <= 1e-2))
+    throw ndlexceptions::StreamFormatError("jitterStart", "expected 1e-14 to 1e-2");
+  jitterStart = jitStart;  // used by updateKernelMatrices below
   setNatGradLinalgMode(linalgMode);
   if(ownKern)
     delete pkern;

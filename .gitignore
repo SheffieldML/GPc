@@ -181,6 +181,7 @@ testSdePhase3
 testSoftmax
 testStateSpace
 testSvgp
+testSvgpStart
 testSvgpBlock
 testTransform
 benchmarkInlaGpy

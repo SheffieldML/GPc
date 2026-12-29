@@ -96,6 +96,11 @@ class CSvgp : public CStochasticOptimisable, public CStreamInterface {
 
   // Recompute K_uu, K_uf, diag K after kernel or inducing changes.
   void updateKernelMatrices();
+  // CIP-0067: first jitter tried, relative to the mean diagonal of K_uu, once a
+  // factorisation without jitter has failed. Default 1e-6. Lower values lose less of
+  // the bound at low noise. They suit double precision only (CIP-0068).
+  void setJitterStart(double rel);
+  double getJitterStart() const { return jitterStart; }
 
   // Lazy full-data matrices: when true, updateKernelMatrices() computes only
   // K_uu and its Cholesky; K_uf, A, diag K, diag Q (all N-sized) are built on
@@ -248,6 +253,11 @@ class CSvgp : public CStochasticOptimisable, public CStreamInterface {
   // Optional interleaved natgrad after each Adam step (Phase 3).
   void setNatGradGamma(double g) { natGradGamma = g; }
   double getNatGradGamma() const { return natGradGamma; }
+  // CIP-0067: decay the step geometrically from getNatGradGamma() to finalGamma over
+  // numSteps calls of afterBatchStep, then hold it there. numSteps = 0 (default) is a
+  // constant step. Restarts the count. Training state, so not saved in the stream.
+  void setNatGradDecay(double finalGamma, unsigned int numSteps);
+  double currentNatGradGamma() const;
   void afterBatchStep(const vector<unsigned int>& batch) override;
 
   // CIP-002A Phase 5: .model stream (type svgp). Writes kernel, inducing, β,
@@ -331,6 +341,9 @@ class CSvgp : public CStochasticOptimisable, public CStreamInterface {
   int verbosity;
   CTransform* betaTransform;
   double natGradGamma;  // 0 => skip interleaved natgrad
+  double natGradFinal;
+  unsigned int natGradDecaySteps, natGradStepCount;
+  double jitterStart;
   bool dropResidual;    // CIP-0035 Phase 4 residual-off
 
   unsigned int nData;

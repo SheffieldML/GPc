@@ -1,0 +1,130 @@
+# CIP-0068 Phase 0: single precision by stage. Speed only warns. Accuracy can fail.
+# SVGP training is slow, so it runs on demand.
+name: Bench precision
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - 'CMatrix.*'
+      - 'CKern.*'
+      - 'CGp.*'
+      - 'CSvgp.*'
+      - 'CCholAdjoint.*'
+      - 'CLQAdjoint.*'
+      - 'CInducing.*'
+      - 'ndlfortran.*'
+      - 'lapack.h'
+      - 'bench/precision/**'
+      - 'makefile'
+      - 'make.linux'
+      - '.github/workflows/bench-precision.yml'
+  pull_request:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+    inputs:
+      svgp:
+        description: Also train CSvgp with stages in single precision
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  GPC_NS_CELL: ubuntu-openblas-release
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+
+defaults:
+  run:
+    shell: bash  # with pipefail, so a failure is not hidden by tee
+
+jobs:
+  accuracy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install toolchain
+        run: |
+          chmod +x scripts/ci_apt_install.sh
+          ./scripts/ci_apt_install.sh g++ gfortran libopenblas-dev make python3
+      - name: Build
+        run: rm -f make.inc && make -j"$(nproc)" RELEASE=1 bench-precision
+      - name: Which calls run in single precision
+        run: ./benchPrecision check | tee check.log
+      - name: Accuracy by stage
+        run: ./benchPrecision accuracy | tee accuracy.log
+      - name: Report
+        if: always()
+        run: |
+          touch check.log accuracy.log
+          cat check.log accuracy.log > precision.log
+          python3 numerical_stability/report.py precision.log \
+            --md precision.md --json outcomes.json --metrics-json metrics.json \
+            --ref "${{ github.sha }}"
+          { cat precision.md; echo; grep -E '^(RULES|CALLS)' precision.log | sed 's/^/    /'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: precision-accuracy
+          path: |
+            precision.log
+            metrics.json
+            outcomes.json
+          retention-days: 90
+
+  speed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install toolchain
+        run: |
+          chmod +x scripts/ci_apt_install.sh
+          ./scripts/ci_apt_install.sh g++ gfortran libopenblas-dev make
+      - name: Build
+        run: rm -f make.inc && make -j"$(nproc)" RELEASE=1 bench-precision
+      - name: Time each stage (warn-only)
+        run: |
+          { lscpu | grep 'Model name'; uptime; echo; ./benchPrecision speed 3; } | tee speed.md
+          cat speed.md >> "$GITHUB_STEP_SUMMARY"
+          if grep -q 'Not met here' speed.md; then
+            echo "::warning::$(grep 'CPU rule' speed.md)"
+          fi
+      - uses: actions/upload-artifact@v6
+        with:
+          name: precision-speed
+          path: speed.md
+          retention-days: 90
+
+  svgp:
+    if: github.event_name == 'workflow_dispatch' && inputs.svgp
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        problem: ['1d', '2d']
+        sd: ['1', '0.1', '0.01']
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install toolchain
+        run: |
+          chmod +x scripts/ci_apt_install.sh
+          ./scripts/ci_apt_install.sh g++ gfortran libopenblas-dev make python3
+      - name: Build
+        run: rm -f make.inc && make -j"$(nproc)" RELEASE=1 bench-precision
+      - name: Train
+        run: |
+          for jitter in 1e-4 1e-6 1e-8; do
+            ./benchPrecision svgp ${{ matrix.problem }} ${{ matrix.sd }} "$jitter" 3 1500 | tee -a svgp.log
+          done
+          python3 bench/precision/svgp_table.py svgp.log | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: precision-svgp-${{ matrix.problem }}-${{ matrix.sd }}
+          path: svgp.log
+          retention-days: 90

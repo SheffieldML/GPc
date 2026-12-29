@@ -1,7 +1,7 @@
 ---
 id: "002A"
 title: "Python users can read and check the gradients GPc trains with"
-status: "Proposed"
+status: "Ready"
 priority: "Medium"
 created: "2026-12-29"
 last_updated: "2026-12-29"
@@ -45,6 +45,10 @@ This extends [REQ-0008](./req0008_gpy-like-parameter-access.md) (parameter acces
 - **External Links**: GPy `Model.checkgrad`, `Model.objective_function_gradients`
 
 ## Progress Updates
+
+### 2026-12-29 (CIP-0069 Accepted)
+
+CIP-0069 Accepted and backlog tasks created. Status → Ready.
 
 ### 2026-12-29
 

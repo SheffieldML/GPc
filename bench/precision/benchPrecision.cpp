@@ -656,6 +656,11 @@ int svgp(const string& problem, double sd, double jitter, unsigned int seeds, un
       m.updateKernelMatrices();
       m.setNatGradLinalgMode(lq ? CSvgp::NatGradLQ : CSvgp::NatGradGram);
       m.setNatGradGamma(0.1);
+      // One step on q(v) first, as in the prototype. From the prior, the first gradient is so
+      // large that Adam's second moment then holds the kernel parameters and noise still.
+      vector<unsigned int> first(B);
+      for(unsigned int i = 0; i < B; i++) first[i] = i;
+      m.naturalGradientStep(0.1, first);
       CAdam adam(0.02);
       adam.setLearningRateSchedule(exp(log(0.05) / steps));
       adam.setBatchSize(B);

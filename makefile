@@ -42,6 +42,7 @@ $(BUILDFLAGS): FORCE
 
 # Every executable this makefile can link (used by `clean`).
 ALL_BINARIES = benchGPc \
+  benchPrecision \
   demo_regression_1d \
   demo_sparse_dtcvar \
   demo_compound_paths \
@@ -135,10 +136,10 @@ ALL_BINARIES = benchGPc \
   testTransform \
   diagLqVsStable
 
-.PHONY: all tests matio-tests run-matio-tests run-bgplvm-smoke run-deepgp-smoke run-svgp-smoke run-numerical-stability compare-sparse-modes bench demos clean elemcount elemcount-ci
+.PHONY: all tests matio-tests run-matio-tests run-bgplvm-smoke run-deepgp-smoke run-svgp-smoke run-numerical-stability compare-sparse-modes bench bench-precision demos clean elemcount elemcount-ci
 
 # Pull in generated header dependencies (silently absent on a clean tree).
--include $(wildcard *.d tools/*.d examples/*.d bench/*.d numerical_stability/*.d)
+-include $(wildcard *.d tools/*.d examples/*.d bench/*.d bench/precision/*.d numerical_stability/*.d)
 
 all: gplvm bgplvm deepgp svgp ivm gp ppa libgp$(LIBSEXT) libgp$(LIBDEXT)
 
@@ -158,6 +159,17 @@ LIBGP_OBJS = CGp.o CStateSpace.o CInducing.o CCholAdjoint.o CLQAdjoint.o CClctrl
 # CIP-0013: objective+gradient timing harness (use RELEASE=1 for timed builds).
 bench: benchGPc
 benchGPc: bench/benchGPc.o CDeepGp.o CAdam.o CStochasticOptimisable.o CMltools.o CGp.o CSvgp.o CInducing.o CCholAdjoint.o CLQAdjoint.o CMatrix.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o ndlassert.o
+	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
+
+# CIP-0068 Phase 0: stages of the library in single precision, for benchmarks only.
+# CMatrix and CLQAdjoint are compiled again with their BLAS/LAPACK names pointing at the
+# wrappers in bench/precision/precBlas.cpp; the ordinary objects are untouched.
+PREC_NAMES = dgemm dsyrk dsymm dtrsm dtrmm dgemv dpotrf dpotri dgelqf dorglq
+PREC_DEFS = $(foreach f,$(PREC_NAMES),-D$(f)_=gpcprec_$(f)_)
+bench/precision/%.prec.o: %.cpp $(BUILDFLAGS)
+	$(CC) -MMD -MP -c $< -o $@ $(CCFLAGS) $(PREC_DEFS)
+bench-precision: benchPrecision
+benchPrecision: bench/precision/benchPrecision.o bench/precision/precBlas.o bench/precision/CMatrix.prec.o bench/precision/CLQAdjoint.prec.o CAdam.o CStochasticOptimisable.o CMltools.o CGp.o CSvgp.o CInducing.o CCholAdjoint.o ndlfortran.o CNoise.o CEpInference.o CLaplaceInference.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 # CIP-005B Phase 0: O0 callgrind element-access counts (needs valgrind).

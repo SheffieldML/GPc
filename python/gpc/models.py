@@ -1045,6 +1045,19 @@ class CSvgp(_CSvgp):
     ``natgrad_linalg`` sets the factorisation for the natural-gradient step:
     ``'gram'`` (default) or ``'lq'``, which is more accurate at very low noise
     (large ``beta``). It can also be changed later through the property.
+
+    The remaining options estimate a starting point from the data (CIP-0067):
+
+    ``start``
+        ``'none'`` (default), ``'variogram'`` (fast) or ``'subset'``, which refines
+        the variogram with an exact GP on ``subset_size`` random rows. Either sets
+        the kernel and replaces ``beta``. Centre ``Y`` first. Not for ``'mlp'``.
+    ``inducing_tol``
+        If positive (for example ``1e-6``), treat the rows of ``Z`` as candidates and
+        keep those chosen by pivoted Cholesky at the starting parameters. ``Z=X`` is
+        allowed; above 2,000 rows a random subset is considered.
+    ``jitter_start``
+        First relative jitter tried when ``K_uu`` does not factorise.
     """
 
     def __init__(
@@ -1058,6 +1071,11 @@ class CSvgp(_CSvgp):
         verbosity: int = 0,
         name: str = "CSvgp",
         natgrad_linalg: str = "gram",
+        start: str = "none",
+        subset_size: int = 1000,
+        inducing_tol: float = 0.0,
+        jitter_start: float = 1e-6,
+        start_seed: int = 0,
         **kwargs: Any,
     ) -> None:
         if kwargs:
@@ -1075,7 +1093,43 @@ class CSvgp(_CSvgp):
             inducing,
             int(verbosity),
             natgrad_linalg,
+            start,
+            int(subset_size),
+            float(inducing_tol),
+            float(jitter_start),
+            int(start_seed),
         )
+        # Lengthscale used to choose Z, to warn if training leaves it far behind.
+        self._chosen_at = self.lengthscale if inducing_tol > 0 else None
+
+    def optimize(
+        self,
+        iters: int = 100,
+        batch_size: int = -1,
+        adam_lr: float = 1e-2,
+        natgrad_gamma: float = 0.5,
+        seed: int = 0,
+        messages: bool = False,
+        natgrad_gamma_final: float = 0.0,
+    ) -> None:
+        """Adam on the kernel, ``Z`` and noise, with natural-gradient steps on ``q(u)``.
+
+        If ``natgrad_gamma_final`` is positive, the natural-gradient step decays
+        geometrically from ``natgrad_gamma`` to it over ``iters``. With minibatches a
+        small final step matters: the default constant step of 0.5 leaves ``q(u)``
+        following the noise of the last few batches.
+        """
+        _CSvgp.optimize(
+            self, iters, batch_size, adam_lr, natgrad_gamma, seed, messages, natgrad_gamma_final
+        )
+        if self._chosen_at is not None and self.lengthscale < 0.5 * self._chosen_at:
+            warnings.warn(
+                f"The lengthscale fell from {self._chosen_at:.3g} to {self.lengthscale:.3g} "
+                "after the inducing points were chosen. There may be too few; build the "
+                "model again from a shorter starting lengthscale.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
 
     def __str__(self) -> str:  # noqa: D105
         return (
@@ -1093,7 +1147,8 @@ class SVGP(CSvgp):
     ``GPy.core.SVGP`` — uncollapsed stochastic variational GP with explicit
     ``q(u)`` via Adam + CVI natural gradients.
 
-    ``natgrad_linalg`` (``'gram'`` or ``'lq'``) is as for :class:`CSvgp`.
+    ``natgrad_linalg``, ``start``, ``subset_size``, ``inducing_tol``, ``jitter_start``
+    and ``start_seed`` are as for :class:`CSvgp`.
 
     For the **collapsed** DTCVAR model use :class:`SparseGPRegression`.
 
@@ -1119,6 +1174,11 @@ class SVGP(CSvgp):
         inducing: str = "points",
         verbosity: int = 0,
         natgrad_linalg: str = "gram",
+        start: str = "none",
+        subset_size: int = 1000,
+        inducing_tol: float = 0.0,
+        jitter_start: float = 1e-6,
+        start_seed: int = 0,
         **kwargs: Any,
     ) -> None:
         if kwargs.get("approx") in ("dtcvar", "dtc", "fitc", "pitc"):
@@ -1144,6 +1204,11 @@ class SVGP(CSvgp):
             inducing=inducing,
             verbosity=int(verbosity),
             natgrad_linalg=natgrad_linalg,
+            start=start,
+            subset_size=subset_size,
+            inducing_tol=inducing_tol,
+            jitter_start=jitter_start,
+            start_seed=start_seed,
         )
         # Override name after super().__init__ (which sets name='CSvgp').
         self.name = str(name)

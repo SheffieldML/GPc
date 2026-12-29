@@ -5,6 +5,7 @@
 #include "CAdam.h"
 #include "CClctrl.h"
 #include "CSvgp.h"
+#include "CSvgpStart.h"
 
 int main(int argc, char* argv[]);
 

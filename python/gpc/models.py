@@ -10,6 +10,7 @@ import numpy as np
 
 from . import kern as kern_mod
 from . import mappings as mappings_mod
+from ._checkgrad import _CheckGradMixin
 from ._display import OptimiserTableProgress, format_model_description
 from ._gpc import BayesianGPLVM as _BayesianGPLVM
 from ._gpc import DeepGP as _DeepGP
@@ -159,7 +160,7 @@ def _build_callback(
     return _fanout
 
 
-class GPRegression(_GPRegression):
+class GPRegression(_CheckGradMixin, _GPRegression):
     """FTC regression; ``str``/``repr`` use a paramz-inspired table.
 
     Default is Gaussian + exact FTC. Non-Gaussian CIP-003A families need
@@ -252,7 +253,7 @@ def _emit_hermite_warnings(model: Any) -> None:
         warnings.warn(text, UserWarning, stacklevel=3)
 
 
-class SparseGPRegression(_SparseGPRegression):
+class SparseGPRegression(_CheckGradMixin, _SparseGPRegression):
     """Sparse Gaussian regression; ``str``/``repr`` use a paramz-inspired table.
 
     ``inducing`` is ``'points'`` (default), ``'weightspace'`` or ``'hermite'``.
@@ -1852,7 +1853,7 @@ class InputWarpedGP:
         return self._gp.predict(Xw_new)
 
 
-class StateSpace(_StateSpace):
+class StateSpace(_CheckGradMixin, _StateSpace):
     """Continuous-discrete state-space GP (Kalman / RTS; CIP-004B).
 
     GPy-aligned entry point for 1-D temporal data. ``kernel`` must be an

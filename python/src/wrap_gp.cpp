@@ -1520,6 +1520,18 @@ py::array_t<double> matrixRowTo1d(const CMatrix& m)
   return out;
 }
 
+// CIP-0069: d log L / d opt_params as a 1-D array (CMatrix itself is 1 x P).
+template <class Model>
+py::array_t<double> optGradientTo1d(const Model& model)
+{
+  const unsigned int n = model.getOptNumParams();
+  if(n == 0)
+    return py::array_t<double>(static_cast<py::ssize_t>(0));
+  CMatrix g(1, n);
+  model.logLikelihoodGradient(g);
+  return matrixRowTo1d(g);
+}
+
 py::dict paramLeafToPy(const CParamLeaf& leaf, const CMatrix& block)
 {
   py::dict d;
@@ -2671,6 +2683,18 @@ void PyGPRegression::set_opt_params(
   model->setOptParams(p);
 }
 
+std::vector<std::string> PyGPRegression::opt_param_names() const
+{
+  std::vector<std::string> names;
+  model->getOptParamNames(names);
+  return names;
+}
+
+py::array_t<double> PyGPRegression::log_likelihood_gradient() const
+{
+  return optGradientTo1d(*model);
+}
+
 void PyGPRegression::optimize(unsigned int iters, bool messages, py::object callback)
 {
   // Python façade owns messaging (paramz-style in-place table). Never enable
@@ -3285,6 +3309,18 @@ void PySparseGPRegression::set_opt_params(
   model->setOptParams(p);
 }
 
+std::vector<std::string> PySparseGPRegression::opt_param_names() const
+{
+  std::vector<std::string> names;
+  model->getOptParamNames(names);
+  return names;
+}
+
+py::array_t<double> PySparseGPRegression::log_likelihood_gradient() const
+{
+  return optGradientTo1d(*model);
+}
+
 // CIP-0046: untransformed snapshot. set_raw_opt_params(raw_opt_params()) restores the state
 // bit for bit, unlike opt_params/set_opt_params (transforms are not exactly invertible).
 py::array_t<double> PySparseGPRegression::raw_opt_params() const
@@ -3480,6 +3516,35 @@ std::vector<std::string> PyStateSpace::param_paths() const
   return paths;
 }
 
+py::array_t<double> PyStateSpace::opt_params() const
+{
+  CMatrix v(1, model->getOptNumParams());
+  model->getOptParams(v);
+  return matrixRowTo1d(v);
+}
+
+void PyStateSpace::set_opt_params(
+    py::array_t<double, py::array::c_style | py::array::forcecast> values)
+{
+  const unsigned int n = model->getOptNumParams();
+  auto r = values.unchecked<1>();
+  if(static_cast<unsigned int>(r.shape(0)) != n)
+    throw ndlexceptions::Error("set_opt_params: vector length does not match getOptNumParams().");
+  CMatrix p(1, n);
+  for(unsigned int i = 0; i < n; i++)
+    p.setVal(r(i), i);
+  model->setOptParams(p);
+}
+
+std::vector<std::string> PyStateSpace::opt_param_names() const
+{
+  std::vector<std::string> names;
+  for(unsigned int i = 0; i < kern->getNumParams(); i++)
+    names.push_back(kern->getSampleParamName(i));
+  names.push_back("likelihood.variance");
+  return names;
+}
+
 void PyStateSpace::optimize(unsigned int iters, bool messages, py::object callback)
 {
   // Python façade owns messaging (paramz-style table via OptimiserEvent).
@@ -3520,9 +3585,7 @@ double PyStateSpace::objective() const
 
 py::array_t<double> PyStateSpace::log_likelihood_gradient() const
 {
-  CMatrix g(1, model->getOptNumParams());
-  model->logLikelihoodGradient(g);
-  return matrixToNumpy(g);
+  return optGradientTo1d(*model);
 }
 
 double PyStateSpace::get_noise_variance() const
@@ -3684,6 +3747,13 @@ void bind_gp(py::module_& m)
            &PyGPRegression::set_opt_params,
            py::arg("values"),
            "Set the transformed optimiser vector (CGp::setOptParams).")
+      .def("opt_param_names", &PyGPRegression::opt_param_names,
+           "Name of each opt_params() entry, in order. Names give the stored coordinate, so an RBF "
+           "lengthscale appears as inv_lengthscale and sparse noise as beta (CIP-0069).")
+      .def("log_likelihood_gradient", &PyGPRegression::log_likelihood_gradient,
+           "Gradient of the log likelihood with respect to opt_params(), shape (P,), including any "
+           "prior terms in objective(): it is the negated gradient of objective(). Fixed parameters "
+           "are left out and a tie group has one entry (CIP-0069).")
       .def("optimize",
            &PyGPRegression::optimize,
            py::arg("iters") = 100,
@@ -3977,6 +4047,13 @@ void bind_gp(py::module_& m)
            "set_opt_params(opt_params()) is not bit-exact; use raw_opt_params to roll back (CIP-0046).")
       .def("set_opt_params", &PySparseGPRegression::set_opt_params, py::arg("values"),
            "Set the transformed optimiser vector; refreshes the model state as optimisation does (CIP-0046).")
+      .def("opt_param_names", &PySparseGPRegression::opt_param_names,
+           "Name of each opt_params() entry, in order. Names give the stored coordinate, so an RBF "
+           "lengthscale appears as inv_lengthscale and sparse noise as beta (CIP-0069).")
+      .def("log_likelihood_gradient", &PySparseGPRegression::log_likelihood_gradient,
+           "Gradient of the log likelihood with respect to opt_params(), shape (P,), including any "
+           "prior terms in objective(): it is the negated gradient of objective(). Fixed parameters "
+           "are left out and a tie group has one entry (CIP-0069).")
       .def("raw_opt_params", &PySparseGPRegression::raw_opt_params,
            "Untransformed optimiser vector, a copy. set_raw_opt_params(raw_opt_params()) is bit-exact (CIP-0046).")
       .def("set_raw_opt_params", &PySparseGPRegression::set_raw_opt_params, py::arg("values"),
@@ -4027,9 +4104,17 @@ void bind_gp(py::module_& m)
            "Optional callback receives OptimiserEvent (CIP-001E); messages are owned by the Python façade.")
       .def("log_likelihood", &PyStateSpace::log_likelihood)
       .def("objective", &PyStateSpace::objective)
-      .def("log_likelihood_gradient",
-           &PyStateSpace::log_likelihood_gradient,
-           "Analytic ∂ log p(y|θ) / ∂θ in optimiser (transformed) parameter order.")
+      .def("opt_params", &PyStateSpace::opt_params,
+           "Transformed optimiser vector: kernel parameters, then the noise variance.")
+      .def("set_opt_params", &PyStateSpace::set_opt_params, py::arg("values"),
+           "Set the transformed optimiser vector.")
+      .def("opt_param_names", &PyStateSpace::opt_param_names,
+           "Name of each opt_params() entry, in order. Names give the stored coordinate, so an RBF "
+           "lengthscale appears as inv_lengthscale and sparse noise as beta (CIP-0069).")
+      .def("log_likelihood_gradient", &PyStateSpace::log_likelihood_gradient,
+           "Gradient of the log likelihood with respect to opt_params(), shape (P,), including any "
+           "prior terms in objective(): it is the negated gradient of objective(). Fixed parameters "
+           "are left out and a tie group has one entry (CIP-0069).")
       .def_property("noise_variance",
                     &PyStateSpace::get_noise_variance,
                     &PyStateSpace::set_noise_variance)

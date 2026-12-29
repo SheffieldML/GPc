@@ -2081,6 +2081,70 @@ void CGp::setOptParams(const CMatrix& param)
   }
 }
 
+// CIP-0069: mirrors getOptParams block by block; keep the two in step.
+void CGp::getOptParamNames(vector<string>& names) const
+{
+  names.clear();
+  names.reserve(getOptNumParams());
+  if(isOptimiseX())
+  {
+    for(unsigned int j=0; j<getInputDim(); j++)
+      for(unsigned int i=0; i<getNumData(); i++)
+        names.push_back(string("X.")+ndlstrutil::itoa(i)+"."+ndlstrutil::itoa(j));
+  }
+  if(isSparseApproximation() && !isInducingFixed())
+  {
+    SANITYCHECK(pInducing != 0);
+    // Families without free centres (hermite) have no parameters at all.
+    if(pInducing->getNumParams() > 0)
+    {
+      for(unsigned int j=0; j<pInducing->domainDim(); j++)
+        for(unsigned int i=0; i<pInducing->numInducing(); i++)
+          names.push_back(string("inducing_inputs.")+ndlstrutil::itoa(i)+"."+ndlstrutil::itoa(j));
+      // Whatever follows the centres in getParams is learnt window widths.
+      const unsigned int nWidths = pInducing->getNumParams() - pInducing->domainDim()*pInducing->numInducing();
+      if(nWidths > 0 && pInducing->isWindowWidthUntied())
+      {
+        for(unsigned int m=0; m<nWidths; m++)
+          names.push_back(string("inducing.window_width.")+ndlstrutil::itoa(m));
+      }
+      else if(nWidths > 0)
+        names.push_back("inducing.window_width");
+    }
+  }
+  for(unsigned int i=0; i<pkern->getNumParams(); i++)
+  {
+    if(isKernParamFixed(i) || isKernParamTiedFollower(i))
+      continue;
+    names.push_back(string("kern.")+pkern->getSampleParamName(i));
+  }
+  if(isOutputScaleLearnt())
+  {
+    for(unsigned int j=0; j<getOutputDim(); j++)
+    {
+      if(j<scaleParamFixed.size() && scaleParamFixed[j])
+        continue;
+      names.push_back(string("scale.")+ndlstrutil::itoa(j));
+    }
+  }
+  if(isSparseApproximation())
+  {
+    if(!betaFixed)
+      names.push_back("beta");
+  }
+  else if(addsLikelihoodVarianceToGram() && !likelihoodVarianceFixed)
+    names.push_back("likelihood.variance");
+  if(pmean)
+  {
+    vector<string> meanNames;
+    pmean->paramNames(meanNames);
+    for(unsigned int i=0; i<pmean->getNumParams(); i++)
+      if(!isMeanParamFixed(i))
+        names.push_back(string("mean_function.")+meanNames[i]);
+  }
+  SANITYCHECK(names.size() == getOptNumParams());
+}
+
 // CIP-0046: raw counterpart of getOptParams/setOptParams (see CGp.h). Mirrors the layout
 // block by block; differs only in omitting the kernel, beta and inducing transforms.
 void CGp::getRawOptParams(CMatrix& param) const
@@ -2099,7 +2163,7 @@ void CGp::getRawOptParams(CMatrix& param) const
   }
   for(unsigned int i = 0; i < pkern->getNumParams(); i++)
   {
-    if(isKernParamFixed(i))
+    if(isKernParamFixed(i) || isKernParamTiedFollower(i))
       continue;
     param.setVal(pkern->getParam(i), counter++);
   }
@@ -2132,9 +2196,15 @@ void CGp::setRawOptParams(const CMatrix& param)
   }
   for(unsigned int i = 0; i < pkern->getNumParams(); i++)
   {
-    if(isKernParamFixed(i))
+    if(isKernParamFixed(i) || isKernParamTiedFollower(i))
       continue;
-    pkern->setParam(param.getVal(counter++), i);
+    const double v = param.getVal(counter++);
+    pkern->setParam(v, i);
+    for(unsigned int j = 0; j < kernParamTieCanonical.size(); j++)
+    {
+      if(kernParamTieCanonical[j] == static_cast<int>(i))
+        pkern->setParam(v, j);
+    }
   }
   if(isOutputScaleLearnt())
   {

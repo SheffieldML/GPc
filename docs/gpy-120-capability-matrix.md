@@ -17,7 +17,7 @@ Last audit refresh: **2026-12-23** (Phase 0 of CIP-0066).
 | `LFM1` deprecated → `EQ_ODE1` | `CSimKern` | `kern.EQ_ODE1` (= `Sim`); `LFM1` never exposed | — | — | ok | CIP-0066 |
 | `paramz` module-path deprecation warnings | — | — | — | — | nongoal | CIP-005F (`paramz` nongoal) |
 | MCMC `require_priors=True` default | `CHmc` | `inference.hmc` raises `GpcError` on improper target | 1.20 no-prior parity test | — | thin | CIP-0066 Phase 3 |
-| `ParameterTree` leaf schema | — | `gpc.core.ParameterTree` | 1.20 leaf-schema parity test | — | thin | CIP-005F / CIP-0066 |
+| `ParameterTree` leaf schema | — | `gpc.core.ParameterTree` | `test_cip0069_parameter_tree.py` (kernel leaf names and values; skips on GPy < 1.20) | — | ok | CIP-005F / CIP-0069 |
 | Kernel input / diagonal gradients (GPy CIP-0018) | `CKern` analytic | — | parity rows only if GPy ships | — | thin | GPy CIP-0018 (Proposed) |
 | Block Laplace / softmax (GPy CIP-0019) | CIP-003E / CIP-005A | softmax / block likelihoods | parity rows only if GPy ships | — | thin | GPy CIP-0019 (Proposed) |
 | State-space modernisation (GPy CIP-001A) | CIP-004B | `StateSpace` + `sde_*` | parity rows only if GPy ships | — | thin | GPy CIP-001A (Proposed) |

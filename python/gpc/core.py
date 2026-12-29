@@ -1,7 +1,7 @@
 """GPy-shaped ParameterTree façade (CIP-005F Phase C).
 
-This is a snapshot of C++ ``CParamNode`` / ``CParamLeaf`` / ``flattenParamTree``,
-not a ``paramz`` clone. Values are copied at construction. JAX pytree
+This is a snapshot of the C++ parameters, not a ``paramz`` clone. Values are
+copied at construction, in the units each leaf's name states. JAX pytree
 registration is optional and is skipped if JAX is not installed.
 """
 
@@ -96,9 +96,10 @@ def _dummy_X(kern: Any, X: Any | None) -> np.ndarray:
 class ParameterTree:
     """Immutable view of kernel or model parameters (GPy 1.20 ``ParameterTree``).
 
-    Build with :meth:`from_kern` or :meth:`from_model`. :meth:`flatten` matches
-    C++ ``flattenParamTree`` for kernels and ``CGp::getOptParams`` for
-    ``GPRegression``.
+    Build with :meth:`from_kern` or :meth:`from_model`. Leaves hold every stored
+    value in natural units: ``rbf.lengthscale`` is the lengthscale, although GPc
+    stores its inverse square. :meth:`flatten` is the optimiser vector, which is
+    in stored coordinates and leaves out fixed and tied entries.
     """
 
     __slots__ = (
@@ -154,11 +155,11 @@ class ParameterTree:
 
     @classmethod
     def from_model(cls, model: Any) -> "ParameterTree":
-        """Snapshot ``GPRegression`` (kernel tree plus ``getOptParams``)."""
+        """Snapshot a model with ``param_tree()``: dense, sparse or SVGP regression."""
         if not hasattr(model, "param_tree"):
             raise TypeError(
-                "ParameterTree.from_model expects a model with param_tree() "
-                "(gpc.models.GPRegression in CIP-005F Phase C)."
+                "ParameterTree.from_model expects a model with param_tree(): "
+                "GPRegression, SparseGPRegression, CSvgp or SVGP."
             )
         return cls._from_snap(model.param_tree())
 
@@ -201,10 +202,16 @@ class ParameterTree:
         }
 
     def get_by_path(self, path: str) -> np.ndarray:
-        """Return a copy of the leaf values whose name matches ``path``."""
+        """Return a copy of the leaf whose name matches ``path``, in its own shape.
+
+        The model paths ``kern.*`` and ``Gaussian_noise.variance`` also work.
+        """
+        name = path[5:] if path.startswith("kern.") else path
+        if name in ("Gaussian_noise.variance", "noise.variance"):
+            name = "likelihood.variance"
         for leaf in self._leaves:
-            if leaf.name == path or leaf.name.endswith("." + path):
-                return np.array(leaf.values, copy=True)
+            if leaf.name == name or leaf.name.endswith("." + name):
+                return np.array(leaf.values, copy=True).reshape(leaf.shape)
         raise KeyError(path)
 
     def __getitem__(self, path: str) -> np.ndarray:

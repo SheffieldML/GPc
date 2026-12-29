@@ -30,6 +30,21 @@ from ._gpc import TranscriptionRegulation as _TranscriptionRegulation
 from .util import multioutput as mo
 
 
+class _ParameterTreeMixin:
+    """Adds ``parameter_tree`` to a model with ``param_tree``."""
+
+    def parameter_tree(self) -> Any:
+        """Immutable snapshot of every parameter, in natural units (CIP-005F, CIP-0069).
+
+        Includes fixed and tied parameters, inducing inputs, the mean function
+        and the noise. ``flatten()`` gives the optimiser vector. The variational
+        parameters of an SVGP are not included.
+        """
+        from .core import ParameterTree
+
+        return ParameterTree.from_model(self)
+
+
 def _optimize_restarts(
     model: Any,
     num_restarts: int = 10,
@@ -160,7 +175,7 @@ def _build_callback(
     return _fanout
 
 
-class GPRegression(_CheckGradMixin, _GPRegression):
+class GPRegression(_CheckGradMixin, _ParameterTreeMixin, _GPRegression):
     """FTC regression; ``str``/``repr`` use a paramz-inspired table.
 
     Default is Gaussian + exact FTC. Non-Gaussian CIP-003A families need
@@ -236,12 +251,6 @@ class GPRegression(_CheckGradMixin, _GPRegression):
             ),
         )
 
-    def parameter_tree(self) -> Any:
-        """Immutable CIP-005F ``ParameterTree`` snapshot (kernel + ``getOptParams``)."""
-        from .core import ParameterTree
-
-        return ParameterTree.from_model(self)
-
 
 def _emit_hermite_warnings(model: Any) -> None:
     """Surface the CIP-003D layout warnings (W1-W4) as ``UserWarning``.
@@ -253,7 +262,7 @@ def _emit_hermite_warnings(model: Any) -> None:
         warnings.warn(text, UserWarning, stacklevel=3)
 
 
-class SparseGPRegression(_CheckGradMixin, _SparseGPRegression):
+class SparseGPRegression(_CheckGradMixin, _ParameterTreeMixin, _SparseGPRegression):
     """Sparse Gaussian regression; ``str``/``repr`` use a paramz-inspired table.
 
     ``inducing`` is ``'points'`` (default), ``'weightspace'`` or ``'hermite'``.
@@ -1034,7 +1043,7 @@ class SviBayesianGPLVM(_SviBayesGplvm):
         )
 
 
-class CSvgp(_CSvgp):
+class CSvgp(_ParameterTreeMixin, _CSvgp):
     """Uncollapsed stochastic variational GP (CIP-002A ``CSvgp``).
 
     Distinct from :class:`SVGP`, which now wraps CSvgp (Hensman uncollapsed;

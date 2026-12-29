@@ -261,7 +261,7 @@ string canonicalLeafName(const CKern& kern, unsigned int index)
     return "weight_variance";
   if(native=="biasVariance")
     return "bias_variance";
-  if(native=="alpha" && (t=="ratquad" || t=="ratquadard"))
+  if(native=="alpha" && (t=="ratquad" || t=="ratquadard" || t=="sde_ratquad"))
     return "power";
   if(native=="inputScale")
   {
@@ -325,7 +325,7 @@ bool matchAtomicLeaf(const CKern& kern, unsigned int index, const string& leaf, 
     conv = LEAF_NATIVE;
     return true;
   }
-  if(native=="alpha" && leaf=="power" && (t=="ratquad" || t=="ratquadard"))
+  if(native=="alpha" && leaf=="power" && (t=="ratquad" || t=="ratquadard" || t=="sde_ratquad"))
   {
     conv = LEAF_NATIVE;
     return true;

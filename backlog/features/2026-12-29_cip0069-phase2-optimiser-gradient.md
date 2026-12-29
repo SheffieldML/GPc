@@ -1,7 +1,7 @@
 ---
 id: "2026-12-29_cip0069-phase2-optimiser-gradient"
 title: "CIP-0069 Phase 2: optimiser-vector gradient and checkgrad for dense and sparse regression"
-status: "In Progress"
+status: "Completed"
 priority: "High"
 created: "2026-12-29"
 last_updated: "2026-12-29"
@@ -45,7 +45,7 @@ The tests set their own tolerance and do not rely on the `checkgrad` default, wh
 
 ### 2026-12-29
 
-Implemented, on top of the CIP-0069 branch. Set to Completed once the wheel tests pass on every platform and the pull request is merged.
+Implemented, on top of the CIP-0069 branch. Merged in #298 with the wheel tests passing on every platform.
 
 - A well-conditioned M=100 model does not detect #285: with the fix reverted its error is below 1e-9. With `K_uu` at a condition number of about 1e11 the errors are 1e-7 to 3e-6, against 3e-10 with the fix, so the tests include both.
 - `getRawOptParams` and `setRawOptParams` counted tied followers and ran past the vector. Fixed here, with tests.

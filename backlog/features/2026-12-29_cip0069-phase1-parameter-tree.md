@@ -1,7 +1,7 @@
 ---
 id: "2026-12-29_cip0069-phase1-parameter-tree"
 title: "CIP-0069 Phase 1: complete the Python parameter tree"
-status: "Ready"
+status: "In Progress"
 priority: "High"
 created: "2026-12-29"
 last_updated: "2026-12-29"
@@ -24,11 +24,11 @@ tags:
 
 ## Acceptance Criteria
 
-- [ ] Every leaf value is in the units its name states, checked against GPy 1.20 for the kernels both share
-- [ ] Trees include noise, inducing and mean-function leaves
-- [ ] `SparseGPRegression` and `CSvgp` have `parameter_tree()`
-- [ ] `flatten()` is unchanged and still equals `opt_params()`
-- [ ] Release notes state that leaf values change
+- [x] Every leaf value is in the units its name states, checked against GPy 1.20 for the kernels both share
+- [x] Trees include noise, inducing and mean-function leaves
+- [x] `SparseGPRegression` and `CSvgp` have `parameter_tree()`
+- [x] `flatten()` is unchanged and still equals `opt_params()`
+- [x] Release notes state that leaf values change
 
 ## Implementation Notes
 
@@ -37,3 +37,13 @@ Use the value conversions of CIP-0014 rather than adding new ones. `unflatten()`
 ## Related
 
 - CIP: 0069, 005F
+
+## Progress Updates
+
+### 2026-12-29
+
+Implemented. Set to Completed once the wheel tests pass on every platform and the pull request is merged.
+
+- The gaps were wider than described. Only kernels with a parameter block had leaves, so `Matern32`, `Linear` and most others gave an empty tree, and a model's fixes and ties were not shown. The snapshot is now built from the kernel's parameter list.
+- `sde_RatQuad` could not be used in a model, because its `power` path was not recognised. Fixed here.
+- `RatQuad` and `MLP` leaves match GPy by value, but the kernels are defined differently: GPc's `RatQuad` with lengthscale `l` is GPy's with `l * sqrt(power)`, and the `MLP` covariances differ by a factor of pi/2. This matters for Phase 3.

@@ -391,7 +391,7 @@ double relDiff(const CMatrix& a, const CMatrix& b, unsigned int from = 0)
 // GPc in double against the reference: every CGp whitened mode, and CSvgp, whose bound and
 // gradients at the optimal q(v) equal the collapsed ones.
 template <class Tr>
-void referenceCheck(double ell, unsigned int N, unsigned int M)
+void referenceCheck(double ell, unsigned int N, unsigned int M, bool hard)
 {
   apply(DOUBLE);
   const double beta = 11.0;
@@ -452,13 +452,20 @@ void referenceCheck(double ell, unsigned int N, unsigned int M)
     }
     worst = std::max(worst, sqrt(zd / zr));
     const string name = string("fp64_") + Tr::name() + "_"
-      + (mode < 4 ? modes[mode] : "svgp_lq") + "_M" + std::to_string(M);
-    require(name + "_bound", "B_linalg", fabs(value - (double)b0.v) / fabs((double)b0.v),
-            mode == 2 ? 1e-8 : 1e-10, "rel");
-    if(mode == 2)  // squares the condition number by design, so reported only
+      + (mode < 4 ? modes[mode] : "svgp_lq") + (hard ? "_hard" : "_easy");
+    const double eb = fabs(value - (double)b0.v) / fabs((double)b0.v);
+    // Legacy uses explicit inverses, so it loses digits when K_uu is ill conditioned (the
+    // hard case). That is reported there and held to the same budget in the easy case.
+    if(mode == 2 && hard)
+    {
+      metric(name + "_bound", "B_linalg", eb, 1e-10, "rel");
       metric(name + "_grad", "B_linalg", worst, 1e-9, "rel");
+    }
     else
+    {
+      require(name + "_bound", "B_linalg", eb, 1e-10, "rel");
       require(name + "_grad", "B_linalg", worst, 1e-9, "rel");
+    }
   }
 }
 
@@ -521,8 +528,10 @@ void stageErrors(double jitter, Worst* w, int* guardAt)
 
 int accuracy()
 {
-  referenceCheck<RbfTraits>(0.12, 600, 40);
-  referenceCheck<Matern32Traits>(0.3, 600, 100);
+  referenceCheck<RbfTraits>(0.06, 600, 40, false);
+  referenceCheck<RbfTraits>(0.12, 600, 40, true);
+  referenceCheck<Matern32Traits>(0.1, 600, 100, false);
+  referenceCheck<Matern32Traits>(0.3, 600, 100, true);
   printf("\nChange from FP64 by the stages in FP32: DTCVAR bound (nats), then the relative change in\n"
          "the gradient of the kernel parameters and noise, then of all parameters including Z.\n"
          "Jitter is what the test adds to K_uu; GPc itself adds none unless a factorisation fails.\n"

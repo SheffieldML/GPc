@@ -1,7 +1,7 @@
 ---
 id: "2026-12-29_cip0068-phase0-accuracy-job"
 title: "CIP-0068 Phase 0: accuracy of the collapsed bound and gradients by stage"
-status: "Ready"
+status: "In Progress"
 priority: "High"
 created: "2026-12-29"
 last_updated: "2026-12-29"
@@ -27,10 +27,10 @@ A job that measures the error in the DTCVAR bound and its gradients with chosen 
 
 ## Acceptance Criteria
 
-- [ ] Grid over N, M, noise, lengthscale and kernel
-- [ ] FP64 bound and gradients checked against an independent calculation on data with full double mantissas
-- [ ] The check fails when the `DTRANSR` rounding fault is put back
-- [ ] Reports through the CIP-001A `METRIC` stream
+- [x] Grid over N, M, noise, lengthscale and kernel
+- [x] FP64 bound and gradients checked against an independent calculation on data with full double mantissas
+- [x] The check fails when the `DTRANSR` rounding fault is put back
+- [x] Reports through the CIP-001A `METRIC` stream
 - [ ] Runs in CI and can fail
 
 ## Implementation Notes
@@ -46,3 +46,5 @@ The `DTRANSR` fault gave relative gradient errors of about 1e-4 and passed a tes
 ### 2026-12-29
 
 Task created on acceptance of CIP-0068.
+
+`benchPrecision accuracy` passes on the M2 and exits with an error when the `DTRANSR` rounding is put back (checked in a scratch build). The CIP gradient limit is not met by any FP32 stage; that is reported, not enforced. Left: the first CI run.

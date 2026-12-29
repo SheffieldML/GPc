@@ -1,7 +1,7 @@
 ---
 id: "2026-12-29_cip0068-phase0-speed-job"
 title: "CIP-0068 Phase 0: speed of each stage in single and double precision"
-status: "Ready"
+status: "In Progress"
 priority: "High"
 created: "2026-12-29"
 last_updated: "2026-12-29"
@@ -26,9 +26,9 @@ A C++ benchmark that times the kernel, solve, product and factorisation stages i
 
 ## Acceptance Criteria
 
-- [ ] Both precisions alternate in one process on one pinned thread
-- [ ] Whole evaluation with gradients reported for N=10,000 and M of 200 and 500
-- [ ] Repeated runs on macOS recorded under `bench/`
+- [x] Both precisions alternate in one process on one pinned thread
+- [x] Whole evaluation with gradients reported for N=10,000 and M of 200 and 500
+- [x] Repeated runs on macOS recorded under `bench/`
 - [ ] Runs in CI on Ubuntu and only warns
 - [ ] Ubuntu result recorded
 
@@ -45,3 +45,5 @@ Conversions to and from FP32 are part of the cost of a mixed mode, because `CMat
 ### 2026-12-29
 
 Task created on acceptance of CIP-0068.
+
+`benchPrecision speed` and the CI workflow are written, and the M2 is recorded in `bench/precision/results/`. Left: the first CI run, which gives the Ubuntu result.

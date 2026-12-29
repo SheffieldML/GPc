@@ -45,3 +45,5 @@ The thresholds are those in the CIP and are not to be adjusted after seeing the 
 ### 2026-12-29
 
 Task created on acceptance of CIP-0068.
+
+M2 results are in the CIP. The decision waits for the Ubuntu results. Two questions for it: the gradient limit of 1e-4 rules out the product, although its bound error is small; and eta does not guard the kernel stage.

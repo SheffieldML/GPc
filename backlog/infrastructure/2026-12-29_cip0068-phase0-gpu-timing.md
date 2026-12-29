@@ -42,3 +42,5 @@ Needs a machine with a GPU library installed. Apple GPUs have no FP64, so a comp
 ### 2026-12-29
 
 Task created on acceptance of CIP-0068.
+
+No GPU library was available on the M2 used for Phase 0, so nothing was timed.

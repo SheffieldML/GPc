@@ -1,0 +1,10 @@
+SVGP problem=1d sd=0.1 jitter=1e-06 natgrad=gram stages=double 0.0344 0.0299 0.333 ell_ratio=1.345 noise_ratio=1.005
+SVGP problem=1d sd=0.1 jitter=1e-06 natgrad=gram stages=solve 2.43e-06 3.28e-06 8.81e-07 single_calls=7502
+SVGP problem=1d sd=0.1 jitter=1e-06 natgrad=gram stages=solve+product 0.000294 0.000286 0.000298 single_calls=24006
+SVGP problem=1d sd=0.1 jitter=1e-06 natgrad=gram stages=kernel+solve+product 0.0969 0.102 0.0929 single_calls=31508
+SVGP problem=1d sd=0.1 jitter=1e-06 natgrad=gram stages=all 403 79.4 289 single_calls=49516
+SVGP problem=1d sd=0.1 jitter=1e-06 natgrad=lq stages=double 0.0344 0.0299 0.333 ell_ratio=1.345 noise_ratio=1.005
+SVGP problem=1d sd=0.1 jitter=1e-06 natgrad=lq stages=solve 1.86e-06 2.36e-06 1.69e-06 single_calls=7502
+SVGP problem=1d sd=0.1 jitter=1e-06 natgrad=lq stages=solve+product 1.84e-06 3.59e-06 2.66e-06 single_calls=21004
+SVGP problem=1d sd=0.1 jitter=1e-06 natgrad=lq stages=kernel+solve+product 0.1 0.105 0.0963 single_calls=28506
+SVGP problem=1d sd=0.1 jitter=1e-06 natgrad=lq stages=all 1.46 1.41 1.93 single_calls=46514

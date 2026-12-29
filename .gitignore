@@ -135,6 +135,7 @@ diagLqVsStable
 diagSparseStable
 .venv/
 benchGPc
+benchPrecision
 demo_bayes_gplvm
 demo_mrd
 bgplvm

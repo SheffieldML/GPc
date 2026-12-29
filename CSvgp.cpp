@@ -14,7 +14,7 @@ CSvgp::CSvgp(CKern* kernel, const CMatrix* X, const CMatrix* y, const CMatrix& Z
   : pkern(kernel), ownKern(false), pX(X), py(y), ownData(false), pnoise(0), pmean(0),
     Z(Zin), pInducing(0), beta(betaVal), verbosity(verbos),
     betaTransform(CTransform::defaultPositive()), natGradGamma(0.0),
-    natGradFinal(0.0), natGradDecaySteps(0), natGradStepCount(0), jitterStart(1e-6),
+    natGradFinal(0.0), natGradDecaySteps(0), natGradStepCount(0), jitterStart(1e-6), inducingFixed(false),
     dropResidual(false), qParamMode(QModeCvi), lazyFullData(true), fullDataValid(false),
     legacyPaths(false), natGradLinalgMode(NatGradGram)
 {
@@ -1479,6 +1479,9 @@ double CSvgp::objectiveGradBatch(const vector<unsigned int>& batch, CMatrix& g)
   for(unsigned int i = 0; i < pkern->getNumParams(); i++)
     g.setVal(gKern.getVal(i), counter++);
   packInducingGrad(g, counter, gZ);
+  if(inducingFixed)
+    for(unsigned int i = 0; i < pInducing->getNumParams(); i++)
+      g.setVal(0.0, counter + i);
   counter += pInducing->getNumParams();
   g.setVal(gBeta, counter++);
   if(pmean)

@@ -114,7 +114,7 @@ void PyCSvgp::set_natgrad_linalg(const std::string& mode)
 
 void PyCSvgp::optimize(unsigned int iters, int batch_size, double adam_lr,
                        double natgrad_gamma, uint64_t seed, bool messages,
-                       double natgrad_gamma_final)
+                       double natgrad_gamma_final, bool fix_inducing)
 {
   if(iters < 1)
     throw ndlexceptions::Error("iters must be positive");
@@ -123,6 +123,7 @@ void PyCSvgp::optimize(unsigned int iters, int batch_size, double adam_lr,
   if(natgrad_gamma < 0.0 || natgrad_gamma > 1.0)
     throw ndlexceptions::Error("natgrad_gamma must be in [0,1]");
 
+  model->setInducingFixed(fix_inducing);
   model->setNatGradGamma(natgrad_gamma);
   model->setNatGradDecay(natgrad_gamma_final, natgrad_gamma_final != 0.0 ? iters : 0);
   CAdam adam(adam_lr);
@@ -138,6 +139,11 @@ void PyCSvgp::optimize(unsigned int iters, int batch_size, double adam_lr,
   if(messages)
     model->setVerbosity(2);
   adam.maximise(*model);
+}
+
+py::array_t<double> PyCSvgp::inducing_points() const
+{
+  return matrixToNumpy(model->getInducingCentres());
 }
 
 double PyCSvgp::elbo() const
@@ -207,6 +213,7 @@ void bind_svgp(py::module_& m)
            py::arg("seed") = 0,
            py::arg("messages") = false,
            py::arg("natgrad_gamma_final") = 0.0,
+           py::arg("fix_inducing") = false,
            "Adam on hyperparameters / Z / β with interleaved CVI natgrad on q(u).")
       .def("elbo", &PyCSvgp::elbo, "Full-batch ELBO.")
       .def("objective", &PyCSvgp::objective, "Negated ELBO (minimisation form).")
@@ -222,6 +229,8 @@ void bind_svgp(py::module_& m)
       .def_property_readonly("num_inducing", &PyCSvgp::num_inducing)
       .def_property_readonly("kernel_type", &PyCSvgp::kernel_type)
       .def_property_readonly("beta", &PyCSvgp::beta)
+      .def_property_readonly("inducing_points", &PyCSvgp::inducing_points,
+                             "Current inducing inputs.")
       .def_property_readonly("lengthscale", &PyCSvgp::lengthscale,
                              "Shortest kernel lengthscale over the inputs (rbf, rbfard, matern32).")
       .def_property("jitter_start", &PyCSvgp::jitter_start, &PyCSvgp::set_jitter_start,

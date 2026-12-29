@@ -138,7 +138,7 @@ def test_inducing_tol_chooses_from_candidates():
     X, Y = _wave()
     m = gpc.models.CSvgp(X, Y, X, start="subset", subset_size=300, inducing_tol=1e-6)
     assert 5 < m.num_inducing < 40
-    m.optimize(iters=300, batch_size=300, natgrad_gamma=0.1, natgrad_gamma_final=0.01, seed=1)
+    m.optimize(iters=300, batch_size=300, natgrad_gamma=0.1, natgrad_gamma_final=0.01, fix_inducing=True, seed=1)
     grid = np.linspace(0.05, 0.95, 50)[:, None]
     mu, _ = m.predict(grid)
     assert np.sqrt(np.mean((mu - (np.sin(12 * grid) - np.sin(12 * X).mean())) ** 2)) < 0.06
@@ -180,3 +180,12 @@ def test_jitter_start_save_load(tmp_path: Path):
     m = gpc.models.CSvgp(X[:2], Y[:2], Z[:2])
     m.load(str(path))
     assert m.jitter_start == 1e-8
+
+
+def test_fix_inducing():
+    X, Y, Z = _toy()
+    m = gpc.models.CSvgp(X, Y, Z, beta=25.0)
+    m.optimize(iters=5, fix_inducing=True, seed=1)
+    np.testing.assert_array_equal(m.inducing_points, Z)
+    m.optimize(iters=5, seed=1)
+    assert not np.array_equal(m.inducing_points, Z)

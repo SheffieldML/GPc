@@ -144,6 +144,7 @@ void CClsvgp::learn()
   double natGradFinal = 0.0;  // 0: constant step
   string start = "none";
   int subsetSize = 1000;
+  bool fixInducing = false;
   double inducingTol = 0.0;  // 0: random rows of X
   double jitterStart = 1e-6;
   string natGradLinalg = "gram";
@@ -197,6 +198,11 @@ void CClsvgp::learn()
       {
         incrementArgument();
         inducingTol = getDoubleFromCurrentArgument();
+      }
+      else if(isCurrentArg("--fix-inducing", "--fix-inducing"))
+      {
+        incrementArgument();
+        fixInducing = getBoolFromCurrentArgument();
       }
       else if(isCurrentArg("--jitter-start", "--jitter-start"))
       {
@@ -316,6 +322,7 @@ void CClsvgp::learn()
   model.setNatGradGamma(natGradGamma);
   if(natGradFinal > 0.0)
     model.setNatGradDecay(natGradFinal, static_cast<unsigned int>(iters));
+  model.setInducingFixed(fixInducing);
   if(jitterStart != 1e-6)
     model.setJitterStart(jitterStart);
   model.setNatGradLinalgMode(natGradLinalg == "lq" ? CSvgp::NatGradLQ : CSvgp::NatGradGram);
@@ -405,6 +412,7 @@ void CClsvgp::helpInfo()
   helpArgument("--start none|variogram|subset", "Starting kernel parameters and noise, estimated from the data (default none). variogram is fast; subset refines it with an exact GP on random rows. Replaces --beta.");
   helpArgument("--subset-size int", "Rows used by --start subset (default 1000).");
   helpArgument("--inducing-tol float", "Choose up to -M inducing points from the data by pivoted Cholesky, stopping at this relative tolerance, e.g. 1e-6 (default: -M random rows).");
+  helpArgument("--fix-inducing bool", "Hold the inducing points fixed instead of learning them (default false).");
   helpArgument("--jitter-start float", "First relative jitter added to K_uu if it does not factorise (default 1e-6).");
   helpArgument("--natgrad-linalg gram|lq", "Factorisation for the natural-gradient step (default gram). lq is more accurate at very low noise.");
   helpArgument("--adam-lr float", "Adam learning rate (default 1e-2).");

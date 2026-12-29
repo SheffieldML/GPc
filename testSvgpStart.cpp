@@ -237,6 +237,29 @@ static void testStepsAndJitter()
   expect(throws([&]() { m.setNatGradDecay(0.5, 10); }), "a final step above the start is refused");
   expect(throws([&]() { m.setNatGradDecay(0.0, 10); }), "a final step of zero is refused");
 
+  // Fixed inducing points stay put; the kernel still learns.
+  {
+    CRbfKern kf(1);
+    setKernStart(kf, 1.0, 0.2);
+    CSvgp mf(&kf, &X, &Y, Z, 100.0, 0);
+    auto moved = [&]()
+    {
+      double d = 0.0;
+      for(unsigned int i = 0; i < 30; i++)
+        d = max(d, fabs(mf.getInducingCentres().getVal(i, 0) - Z.getVal(i, 0)));
+      return d;
+    };
+    mf.setNatGradGamma(0.5);  // at the prior q(u) the bound does not depend on Z
+    CAdam adam(0.02);
+    adam.setMaxIters(5);
+    mf.setInducingFixed(true);
+    adam.maximise(mf);
+    expect(moved() == 0.0 && kernLengthscale(kf) != 0.2, "fixed inducing points do not move");
+    mf.setInducingFixed(false);
+    adam.maximise(mf);
+    expect(moved() > 0.0, "inducing points are learned by default");
+  }
+
   // Optimal q at each starting jitter: less jitter, tighter bound.
   m.naturalGradientStep(1.0);
   const double e6 = m.elbo();

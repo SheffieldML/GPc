@@ -1111,6 +1111,7 @@ class CSvgp(_CSvgp):
         seed: int = 0,
         messages: bool = False,
         natgrad_gamma_final: float = 0.0,
+        fix_inducing: bool = False,
     ) -> None:
         """Adam on the kernel, ``Z`` and noise, with natural-gradient steps on ``q(u)``.
 
@@ -1118,9 +1119,21 @@ class CSvgp(_CSvgp):
         geometrically from ``natgrad_gamma`` to it over ``iters``. With minibatches a
         small final step matters: the default constant step of 0.5 leaves ``q(u)``
         following the noise of the last few batches.
+
+        ``fix_inducing`` holds the inducing points where they are. Otherwise Adam moves
+        them by up to ``adam_lr`` per step in the units of ``X``, which can spoil points
+        that were well placed, for example by ``inducing_tol``.
         """
         _CSvgp.optimize(
-            self, iters, batch_size, adam_lr, natgrad_gamma, seed, messages, natgrad_gamma_final
+            self,
+            iters,
+            batch_size,
+            adam_lr,
+            natgrad_gamma,
+            seed,
+            messages,
+            natgrad_gamma_final,
+            fix_inducing,
         )
         if self._chosen_at is not None and self.lengthscale < 0.5 * self._chosen_at:
             warnings.warn(

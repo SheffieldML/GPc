@@ -42,7 +42,8 @@ public:
                 double natgrad_gamma = 0.5,
                 uint64_t seed = 0,
                 bool messages = false,
-                double natgrad_gamma_final = 0.0);
+                double natgrad_gamma_final = 0.0,
+                bool fix_inducing = false);
 
   double elbo() const;
   double objective() const { return -elbo(); }
@@ -61,6 +62,7 @@ public:
   unsigned int num_inducing() const { return Z.getRows(); }
   const std::string& kernel_type() const { return kernelType; }
   double beta() const { return model->getBeta(); }
+  py::array_t<double> inducing_points() const;
   double lengthscale() const { return kernLengthscale(*model->getKern()); }
   double jitter_start() const { return model->getJitterStart(); }
   void set_jitter_start(double rel) { model->setJitterStart(rel); }

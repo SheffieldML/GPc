@@ -258,6 +258,10 @@ class CSvgp : public CStochasticOptimisable, public CStreamInterface {
   // constant step. Restarts the count. Training state, so not saved in the stream.
   void setNatGradDecay(double finalGamma, unsigned int numSteps);
   double currentNatGradGamma() const;
+  // CIP-0067: hold the inducing parameters fixed in objectiveGradBatch (their gradient
+  // is reported as zero). Default false. Training state, so not saved in the stream.
+  void setInducingFixed(bool val) { inducingFixed = val; }
+  bool isInducingFixed() const { return inducingFixed; }
   void afterBatchStep(const vector<unsigned int>& batch) override;
 
   // CIP-002A Phase 5: .model stream (type svgp). Writes kernel, inducing, β,
@@ -344,6 +348,7 @@ class CSvgp : public CStochasticOptimisable, public CStreamInterface {
   double natGradFinal;
   unsigned int natGradDecaySteps, natGradStepCount;
   double jitterStart;
+  bool inducingFixed;
   bool dropResidual;    // CIP-0035 Phase 4 residual-off
 
   unsigned int nData;

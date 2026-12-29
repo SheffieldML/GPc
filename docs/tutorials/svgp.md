@@ -45,14 +45,14 @@ its best. For a new problem, estimate the start instead:
 ```bash
 ./svgp -s 1 learn -M 100 '-#' 1000 --batch 500 --adam-lr 0.02 \
   --start subset --inducing-tol 1e-6 \
-  --natgrad-gamma 0.1 --natgrad-final 0.01 --natgrad-linalg lq data.svml out.model
+  --natgrad-gamma 0.1 --natgrad-final 0.01 --natgrad-linalg lq --fix-inducing 1 data.svml out.model
 ```
 
 ```python
 Y = Y - Y.mean(axis=0)
 m = gpc.models.CSvgp(X, Y, X, start="subset", inducing_tol=1e-6, natgrad_linalg="lq")
 m.optimize(iters=1000, batch_size=500, adam_lr=0.02,
-           natgrad_gamma=0.1, natgrad_gamma_final=0.01, seed=1)
+           natgrad_gamma=0.1, natgrad_gamma_final=0.01, fix_inducing=True, seed=1)
 ```
 
 - **Start.** `variogram` compares pairs of points and takes under a second. `subset`
@@ -62,6 +62,9 @@ m.optimize(iters=1000, batch_size=500, adam_lr=0.02,
   pivoted Cholesky. In Python, the rows of `Z` are the candidates, and in smooth
   problems far fewer may be kept. Points are discarded for good, so you are warned
   if the lengthscale later falls below half its starting value.
+- **Fixing them.** Adam moves inducing points by up to `adam_lr` per step in the units
+  of `X`, which can spoil well-placed points. Hold chosen points fixed with
+  `--fix-inducing 1` or `fix_inducing=True`, or scale the inputs and use a small rate.
 - **Step size.** With minibatches, a constant step of 0.5 leaves \(q(\mathbf{u})\)
   following the last few batches. Decay it, and use batches of several hundred.
 - **Jitter.** `--jitter-start` or `jitter_start` lowers the first jitter tried when

@@ -30,6 +30,7 @@ on:
       - 'testCGp.cpp'
       - 'testGp.cpp'
       - 'testSvgp.cpp'
+      - 'testSvgpStart.cpp'
       - 'testInterchange.cpp'
       - 'testOptimisable.cpp'
       - 'makefile'
@@ -63,6 +64,7 @@ on:
       - 'testCGp.cpp'
       - 'testGp.cpp'
       - 'testSvgp.cpp'
+      - 'testSvgpStart.cpp'
       - 'testInterchange.cpp'
       - 'testOptimisable.cpp'
       - 'makefile'
@@ -137,7 +139,7 @@ jobs:
         run: |
           make clean || true
           make USE_MATIO=1 SANITIZE=address \
-            testCGp testGp testSvgp testInterchange testOptimisable
+            testCGp testGp testSvgp testSvgpStart testInterchange testOptimisable
 
       - name: Run Tier B under ASan/LSan
         run: |
@@ -146,4 +148,5 @@ jobs:
           ./testGp
           ./testCGp
           ./testSvgp
+          ./testSvgpStart
           ./testInterchange

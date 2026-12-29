@@ -2101,16 +2101,15 @@ void CGp::getOptParamNames(vector<string>& names) const
       for(unsigned int j=0; j<pInducing->domainDim(); j++)
         for(unsigned int i=0; i<pInducing->numInducing(); i++)
           names.push_back(string("inducing_inputs.")+ndlstrutil::itoa(i)+"."+ndlstrutil::itoa(j));
-      if(pInducing->learnsWindowWidth())
+      // Whatever follows the centres in getParams is learnt window widths.
+      const unsigned int nWidths = pInducing->getNumParams() - pInducing->domainDim()*pInducing->numInducing();
+      if(nWidths > 0 && pInducing->isWindowWidthUntied())
       {
-        if(pInducing->isWindowWidthUntied())
-        {
-          for(unsigned int m=0; m<pInducing->numLearnedWindowWidths(); m++)
-            names.push_back(string("inducing.window_width.")+ndlstrutil::itoa(m));
-        }
-        else
-          names.push_back("inducing.window_width");
+        for(unsigned int m=0; m<nWidths; m++)
+          names.push_back(string("inducing.window_width.")+ndlstrutil::itoa(m));
       }
+      else if(nWidths > 0)
+        names.push_back("inducing.window_width");
     }
   }
   for(unsigned int i=0; i<pkern->getNumParams(); i++)

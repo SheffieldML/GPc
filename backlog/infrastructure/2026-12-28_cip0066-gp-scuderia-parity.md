@@ -1,10 +1,10 @@
 ---
 id: "2026-12-28_cip0066-gp-scuderia-parity"
 title: "CIP-0066: Compare GPyc with GPy 1.16.0 through gp-scuderia in CI"
-status: "In Progress"
+status: "Completed"
 priority: "High"
 created: "2026-12-28"
-last_updated: "2026-12-28"
+last_updated: "2026-12-29"
 category: "infrastructure"
 related_cips: ["0066", "0016"]
 owner: "Neil Lawrence"
@@ -26,7 +26,7 @@ tags:
 
 GPc's own CI does not check out gp-scuderia, so `testInterchange` skips its golden checks there. Add a workflow that installs GPyc from the tree and the gp-scuderia package, and compares them with the stored GPy 1.16.0 numbers. GPy has the same job (GPy CIP-001F).
 
-gp-scuderia is pinned to a commit and is a CI tool only, not a GPyc dependency.
+gp-scuderia is pinned to a release and is a CI tool only, not a GPyc dependency.
 
 ## Acceptance Criteria
 
@@ -36,7 +36,7 @@ gp-scuderia is pinned to a commit and is a CI tool only, not a GPyc dependency.
 - [x] The job passes on GitHub (#288)
 - [x] Sparse benchmarks included
 - [x] Bayesian GP-LVM bound and psi statistics included
-- [ ] Pin moved from a commit to gp-scuderia `v0.1.0` once that is tagged
+- [x] Pin moved from a commit to gp-scuderia `v0.1.0`
 
 ## Implementation Notes
 
@@ -59,3 +59,7 @@ Workflow written and its steps run locally on macOS. 11 of 11 goldens that have 
 The first version of the job left out the sparse benchmarks, which gp-scuderia labelled `models.gp_regression`, and skipped the Bayesian GP-LVM, which gp-scuderia did not declare for GPc. SheffieldML/gp-scuderia#27 fixed both, and the pin now includes it and SheffieldML/gp-scuderia#29 and SheffieldML/gp-scuderia#31, which make NaN always fail.
 
 The job's comparison steps run locally give 12 goldens and 30 benchmarks matching, and 10 known. Adding 0.001 to the sparse log likelihood and the GP-LVM bound fails 4 goldens and 10 benchmarks. A NaN planted in the same places fails 4 goldens and 24 benchmarks, including every `known` case (SheffieldML/gp-scuderia#31).
+
+### 2026-12-29
+
+Completed. Pin moved to gp-scuderia `v0.1.0`; the comparisons run locally give the same result as before (12 goldens and 30 benchmarks match, 10 known). The job passes on `main`.

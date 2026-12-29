@@ -773,7 +773,7 @@ ndlfortran.o: ndlfortran.f $(BUILDFLAGS)
 clean:
 	rm -f $(BUILDFLAGS) *.o *.d *.gcda *.gcno *.gcov coverage.info
 	rm -f tools/*.o tools/*.d tools/*.gcda tools/*.gcno
-	rm -f examples/*.o examples/*.d bench/*.o bench/*.d numerical_stability/*.o numerical_stability/*.d
+	rm -f examples/*.o examples/*.d bench/*.o bench/*.d bench/precision/*.o bench/precision/*.d numerical_stability/*.o numerical_stability/*.d
 	rm -f $(ALL_BINARIES) libgp$(LIBSEXT) libgp$(LIBDEXT)
 	rm -rf coverage-html
 

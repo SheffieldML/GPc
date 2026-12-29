@@ -56,7 +56,14 @@ class StageKern : public Tr::Base
   using Base::compute;
   void compute(CMatrix& K, const CMatrix& X) const override
   {
+    // K_uu stays in double under every policy: only K_uf is the kernel stage. Its
+    // distances also go through GEMM, so switch the redirection off here.
+    const bool on = prec::st.single[prec::KERNEL];
+    prec::st.single[prec::KERNEL] = false;
+    const prec::State before = prec::st;
     Base::compute(K, X);
+    prec::st = before;
+    prec::st.single[prec::KERNEL] = on;
     if(jitter > 0.0)
       K.addDiag(jitter);
   }

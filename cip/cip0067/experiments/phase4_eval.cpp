@@ -1,7 +1,9 @@
 // CIP-0067 Phase 4: the start, one-off Z, step decay and lower jitter beyond the
 // Phase 0 cases. Uses the library functions, with CSvgp's natural-gradient step by LQ.
 //
-//   phase4_eval problem seed [steps]
+//   phase4_eval problem seed [steps [M [arm]]]
+//
+// M overrides the most inducing points allowed; arm runs only arms whose name contains it.
 //
 // problem: rbf1 (1-D, noise sd 0.1), low1 (1-D, noise sd 0.01), ard5 (5 inputs, 2
 // matter), mat2 (2-D Matern 3/2), probit2 (2-D binary labels).
@@ -62,6 +64,9 @@ int main(int argc, char** argv)
   else if(name == "mat2") p = {"matern32", 2, 150, 0.2, false, {0.3, 0.3}};
   else if(name == "probit2") p = {"rbf", 2, 100, 0.0, true, {0.2, 0.2}};
   else return 2;
+
+  if(argc > 4) p.M = atoi(argv[4]);
+  const string only = argc > 5 ? argv[5] : "";
 
   // Random-feature draw; Student-t frequencies with 3 degrees of freedom give Matern 3/2.
   mt19937_64 rng(1000 + seed);
@@ -166,7 +171,7 @@ int main(int argc, char** argv)
   for(const Arm& a : arms)
   {
     const bool grid = string(a.name).compare(0, 4, "grid") == 0;
-    if(grid && p.q != 1)
+    if((grid && p.q != 1) || string(a.name).find(only) == string::npos)
       continue;
     try
     {
@@ -199,6 +204,8 @@ int main(int argc, char** argv)
       const double sec = double(clock() - t) / CLOCKS_PER_SEC + (a.start ? startSec : 0);
       CMatrix mu(Ns, 1), v(Ns, 1);
       m.latentMeanVar(mu, v, Xs);
+      if(p.probit)  // CProbitNoise adds its own bias to f
+        for(unsigned int i = 0; i < Ns; i++) mu.setVal(mu.getVal(i) + lik.getBiasVal(0), i);
       printf("%s seed %u %-22s M %3u excess %9.2f elbo %12.1f l %.3g sec %5.1f\n", name.c_str(), seed,
              a.name, m.getNumInducing(), excess(mu, v, 1.0 / m.getBeta()), m.elbo(),
              kernLengthscale(*k), sec);

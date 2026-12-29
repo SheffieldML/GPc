@@ -63,8 +63,9 @@ m.optimize(iters=1000, batch_size=500, adam_lr=0.02,
   problems far fewer may be kept. Points are discarded for good, so you are warned
   if the lengthscale later falls below half its starting value.
 - **Fixing them.** Adam moves inducing points by up to `adam_lr` per step in the units
-  of `X`, which can spoil well-placed points. Hold chosen points fixed with
-  `--fix-inducing 1` or `fix_inducing=True`, or scale the inputs and use a small rate.
+  of `X`, which can spoil well-placed points. If fewer points were chosen than you allowed,
+  hold them fixed with `--fix-inducing 1` or `fix_inducing=True`. If the limit was
+  reached, there may be too few: allow more, or let them be learned.
 - **Step size.** With minibatches, a constant step of 0.5 leaves \(q(\mathbf{u})\)
   following the last few batches. Decay it, and use batches of several hundred.
 - **Jitter.** `--jitter-start` or `jitter_start` lowers the first jitter tried when

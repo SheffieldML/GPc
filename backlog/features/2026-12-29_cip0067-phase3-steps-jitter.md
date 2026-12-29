@@ -1,7 +1,7 @@
 ---
 id: "2026-12-29_cip0067-phase3-steps-jitter"
 title: "CIP-0067 Phase 3: Natural-gradient decay and starting jitter"
-status: "Ready"
+status: "Completed"
 priority: "High"
 created: "2026-12-29"
 last_updated: "2026-12-29"
@@ -23,11 +23,11 @@ Add an optional decay of the natural-gradient step, and an optional lower starti
 
 ## Acceptance Criteria
 
-- [ ] Decay reaches a stated final step; default is no decay
-- [ ] Starting jitter is configurable; default 1e-6
-- [ ] Lower jitter compared with 1e-6 in training, result recorded in the CIP
-- [ ] Default results are bit-identical to before
-- [ ] Unit tests
+- [x] Decay reaches a stated final step; default is no decay
+- [x] Starting jitter is configurable; default 1e-6
+- [x] Lower jitter compared with 1e-6 in training, result recorded in the CIP
+- [x] Default results are bit-identical to before
+- [x] Unit tests
 
 ## Related
 
@@ -38,3 +38,5 @@ Add an optional decay of the natural-gradient step, and an optional lower starti
 ### 2026-12-29
 
 Task created when CIP-0067 was accepted.
+
+Completed: `setNatGradDecay`, `setJitterStart`. Lower jitter gave no failures in training and little gain; see the CIP. Default models from `svgp` and all `testSvgp` output are identical to before. `setInducingFixed` was added because learning well-placed inducing points made fits worse.

@@ -4238,6 +4238,60 @@ int testOptParamNames()
     toy.model->setInducingFixed(false);
     fail += checkOptNames(*toy.model, "white-noise inducing");
   }
+  // Remaining blocks: latent X, observation noise, mean function, window widths.
+  {
+    ToyGp toy(CGp::FTC);
+    toy.model->fixLikelihoodVariance(false);
+    toy.model->setAllowWhiteAndLikelihoodNoise(true);
+    toy.model->setOptimiseX(true);
+    fail += checkOptNames(*toy.model, "FTC with latent X");
+    vector<string> names;
+    toy.model->getOptParamNames(names);
+    fail += failTrue(names[1] == "X.1.0" && names.back() == "likelihood.variance",
+                     "latent X comes first and noise last");
+  }
+  {
+    ToyGp toy(CGp::FTC);
+    CLinearMean mean(Q, 1);
+    toy.model->setMean(mean);
+    fail += checkOptNames(*toy.model, "FTC with mean function");
+    vector<string> names;
+    toy.model->getOptParamNames(names);
+    const string last = names.back();
+    fail += failTrue(last.compare(0, 14, "mean_function.") == 0, "mean function comes last");
+    toy.model->fix(last);
+    fail += checkOptNames(*toy.model, "FTC with fixed mean parameter");
+  }
+  for(int untied = 0; untied < 2; untied++)
+  {
+    CMatrix X(N, Q);
+    CMatrix y(N, 1);
+    fillXy(X, y);
+    CCmpndKern kern(X);
+    kern.addKern(std::unique_ptr<CKern>(new CMlpKern(X)));
+    CGaussianNoise noise(&y);
+    noise.setBiasVal(0.0, 0);
+    CGp model(&kern, &noise, &X, CGp::DTCVAR, M_ACTIVE, 0);
+    CMatrix W(M_ACTIVE, Q + 2);
+    for(unsigned int i = 0; i < M_ACTIVE; i++)
+    {
+      W.setVal(1.0, i, 0);
+      W.setVal(0.3 * i - 0.2, i, 1);
+      W.setVal(0.5 * i - 0.5, i, 2);
+    }
+    CInducingWeightSpace* ind = new CInducingWeightSpace(W, 0.4, true, true);
+    if(untied)
+      ind->setWindowWidthUntied(true);
+    model.setInducing(ind);
+    model.setInducingFixed(false);
+    fail += checkOptNames(model, untied ? "untied window widths" : "tied window width");
+    vector<string> names;
+    model.getOptParamNames(names);
+    fail += failTrue(std::find(names.begin(), names.end(),
+                               string(untied ? "inducing.window_width.2" : "inducing.window_width"))
+                       != names.end(),
+                     "window width is named");
+  }
   // PITC has no Python constructor, so its entry-by-entry check is here. M=100 is in the
   // range that DTRANSR handles (#285).
   {

@@ -247,16 +247,16 @@ def _compare(ours, theirs):
 @pytest.mark.parametrize("name", KERNELS)
 def test_gradients_match_gpy(name, sparse):
     GPy = _gpy()
-    if name == "MLP" and sparse:
-        # GPy 1.20.0.dev0 caches MLP gradients without regard to dL_dK, so its sparse ones
-        # are wrong. test_sparse_mlp_gradient checks ours by differences.
-        pytest.skip("GPy's sparse MLP gradients are wrong")
     ours = _model("dtcvar" if sparse else "dense", getattr(gpc.kern, name)(1, **KERNELS[name]))
     ours.set_by_path("beta" if sparse else "likelihood.variance", 5.0 if sparse else 0.2)
     k = getattr(GPy.kern, name)(1, **KERNELS[name])
     if sparse:
         theirs = GPy.models.SparseGPRegression(X, Y, k, Z=Z.copy())
+        theirs.inference_method.const_jitter = 1e-12  # GPc adds none here
         theirs.likelihood.variance = 0.2
+        # GPy may hold MLP gradients from before the noise changed; changing the kernel clears them.
+        theirs.kern.variance = 2.0
+        theirs.kern.variance = 1.3
     else:
         theirs = GPy.models.GPRegression(X, Y, k, noise_var=0.2)
     _compare(ours.parameter_gradients(), _gpy_gradients(theirs))

@@ -46,7 +46,7 @@ Implemented. Set to Completed once the wheel tests pass on every platform and th
   - `CComponentKern` had no `addPriorGrad`, so gradients that add priors separately lost those of sums and products.
 - GPc counts a prior once for each tied member that has one; GPy requires the members to share the prior and counts it once. The difference is documented, as changing it would alter the objective of existing models. A prior on one member gives GPy's objective.
 - Sparse EP does not use `beta`, so its gradient is zero. After a switch to EP it could keep the value from an earlier evaluation. Fixed here.
-- GPy 1.20.0.dev0 caches `MLP` gradients without regard to `dL_dK`, so its sparse `MLP` gradients are wrong. That comparison is skipped, and GPc is checked against finite differences.
+- GPy 1.20.0.dev0 caches `MLP` gradients without regard to `dL_dK`, so they are out of date after a change to the noise variance alone. The parity test changes the kernel afterwards to clear them.
 
 ## Related
 

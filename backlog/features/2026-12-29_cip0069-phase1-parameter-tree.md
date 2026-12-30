@@ -46,4 +46,4 @@ Implemented. Set to Completed once the wheel tests pass on every platform and th
 
 - The gaps were wider than described. Only kernels with a parameter block had leaves, so `Matern32`, `Linear` and most others gave an empty tree, and a model's fixes and ties were not shown. The snapshot is now built from the kernel's parameter list.
 - `sde_RatQuad` could not be used in a model, because its `power` path was not recognised. Fixed here.
-- `RatQuad` and `MLP` leaves match GPy by value, but the kernels are defined differently: GPc's `RatQuad` with lengthscale `l` is GPy's with `l * sqrt(power)`, and the `MLP` covariances differ by a factor of pi/2. This matters for Phase 3.
+- `RatQuad` and `MLP` leaves match GPy by value, but the kernels are defined differently: GPc's `RatQuad` with lengthscale `l` is GPy's with `l * sqrt(power)`, and the `MLP` covariances differ by a factor of pi/2. CIP-0070 brings them into line.

@@ -600,8 +600,8 @@ void applyAtomicParams(CKern& k, const py::dict& d)
   if(isType(type, {"poly", "Poly", "polyard"}))
   {
     k.setByPath("variance", dictGet(d, "variance", 1.0));
-    k.setByPath("weight_variance", dictGet(d, "weight_variance", 1.0));
-    k.setByPath("bias_variance", dictGet(d, "bias_variance", 1.0));
+    k.setByPath("scale", dictGet(d, "scale", 1.0));
+    k.setByPath("bias", dictGet(d, "bias", 1.0));
     return;
   }
   if(isType(type, {"coregionalize", "Coregionalize", "coregion"}))
@@ -1013,17 +1013,17 @@ makeAtomicKernFromPart(const CMatrix& X, const py::dict& d)
   }
   else if(isType(type, {"poly", "Poly", "polyard"}))
   {
-    const unsigned int degree = dictGetUInt(d, "degree", 2);
+    const double order = dictGet(d, "order", 3.0);
     if(ard)
     {
       auto p = std::make_unique<CPolyardKern>(inDim);
-      p->setDegree(static_cast<double>(degree));
+      p->setDegree(order);
       k = std::move(p);
     }
     else
     {
       auto p = std::make_unique<CPolyKern>(inDim);
-      p->setDegree(static_cast<double>(degree));
+      p->setDegree(order);
       k = std::move(p);
     }
     label = ard ? "polyard" : "poly";

@@ -175,6 +175,93 @@ int main()
     expect(varHas, "constrainPositive restores variance transform");
   }
 
+  // --- CIP-0070: RatQuad, MLP and Poly in GPy's conventions ---
+  {
+    // Streams from before CIP-0070 have no form key; their lengthscale is GPy's over sqrt(alpha).
+    CMatrix X(4, 2);
+    for(unsigned int i=0; i<4; i++)
+    {
+      X.setVal(0.3*i*i, i, 0);
+      X.setVal(1.0-0.4*i, i, 1);
+    }
+    CRatQuadKern iso(X);
+    CRatQuadardKern ard(X);
+    CSdeRatQuadKern sde(1);
+    CKern* kerns[] = {&iso, &ard, &sde};
+    for(unsigned int n=0; n<3; n++)
+    {
+      CKern& kern = *kerns[n];
+      kern.setByPath("power", 4.0);
+      kern.setByPath("lengthscale", 0.8);
+      std::ostringstream out;
+      kern.toStream(out);
+      std::istringstream now(out.str());
+      std::unique_ptr<CKern> same(readKernFromStream(now));
+      expect(same->equals(kern), kern.getType()+" stream round trip");
+      const string key = "lengthScaleForm=gpy\n";
+      string text = out.str();
+      const size_t pos = text.find(key);
+      expect(pos!=string::npos, kern.getType()+" stream names its form");
+      string old = text;
+      old.erase(pos, key.size());
+      std::istringstream before(old);
+      std::unique_ptr<CKern> converted(readKernFromStream(before));
+      expectNear(converted->getByPath("lengthscale"), 1.6, 1e-12, kern.getType()+" old stream converts");
+      expectNear(converted->getByPath("power"), 4.0, 1e-12, kern.getType()+" old stream keeps power");
+      text.replace(pos, key.size(), "lengthScaleForm=other\n");
+      std::istringstream bad(text);
+      bool threw = false;
+      try { std::unique_ptr<CKern> k(readKernFromStream(bad)); }
+      catch(ndlexceptions::Error&) { threw = true; }
+      expect(threw, kern.getType()+" unknown form throws");
+    }
+    CMatrix K(4, 4);
+    iso.compute(K, X);
+    expectNear(K.getVal(1, 0), pow(1.0 + 0.5*(0.09+0.16)/0.64, -4.0), 1e-12, "RatQuad covariance is GPy's");
+
+    CCmpndKern sum(2);
+    CMlpKern mlp(2);
+    CWhiteKern white(2);
+    sum.addKern(&white);
+    sum.addKern(&mlp);
+    sum.setByPath("mlp.variance", 1.0);
+    expectNear(sum.getByPath("mlp.variance"), 1.0, tol, "mlp.variance round trip");
+    expectNear(sum.getParam(3), 2.0/M_PI, tol, "stored MLP variance is unchanged");
+    expect(sum.pathScale(0)==1.0 && sum.pathScale(99)==1.0, "other parameters are not scaled");
+    sum.constrainBounded("mlp.variance", 0.5, 2.0);
+    expectNear(sum.getByPath("mlp.variance"), 1.0, tol, "bounds on mlp.variance are in GPy units");
+    sum.setByPath("mlp.variance", 0.5);
+    sum.constrainZeroOne("mlp.variance");
+    expectNear(sum.getByPath("mlp.variance"), 0.5, tol, "zero-one on mlp.variance is in GPy units");
+
+    // Wrappers report the units of the kernel they wrap.
+    CMlpKern base(1);
+    base.setByPath("variance", 1.3);
+    CExpKern expBase(1);
+    expBase.setByPath("lengthscale", 0.8);
+    CMatrix flip(1, 1, -1.0);
+    CSymmetricKern sym(base, flip);
+    expectNear(sym.getByPath("variance"), 1.3, tol, "Symmetric(MLP) variance");
+    CSymmetricKern symExp(expBase, flip);
+    expectNear(symExp.getByPath("lengthscale"), 0.8, tol, "Symmetric(Exponential) lengthscale");
+
+    CPolyKern poly(2);
+    poly.setByPath("scale", 0.7);
+    expectNear(poly.getByPath("weight_variance"), 0.7, tol, "Poly scale has its stored name as an alias");
+    expect(poly.paramPaths()[1]=="bias", "Poly bias path");
+
+    CScaleViewDist view(new CGammaDist(), 2.0);
+    view.setParam(3.0, 1);
+    std::ostringstream vout;
+    view.toStream(vout);
+    std::istringstream vin(vout.str());
+    std::unique_ptr<CDist> back(readDistFromStream(vin));
+    const double x = 0.7, h = 1e-6;
+    expectNear(back->logProb(x), view.getInner().logProb(2.0*x)+log(2.0), 1e-12, "scale view density");
+    expectNear(back->getGradInput(x), (view.logProb(x+h)-view.logProb(x-h))/(2.0*h), 1e-7, "scale view gradient");
+    expectNear(back->getParam(0), 2.0, tol, "scale view stream");
+  }
+
   // --- MLP name aliases ---
   {
     CMlpKern mlp(1);

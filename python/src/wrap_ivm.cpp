@@ -33,6 +33,7 @@ std::unique_ptr<CCmpndKern> makeIvmKern(const std::string& kernel, const CMatrix
   else if(kl == "mlp")
   {
     CMlpKern mlp(X);
+    mlp.setByPath("variance", 1.0); // GPy units (CIP-0070)
     kern->addKern(&mlp);
   }
   else if(kl == "linear" || kl == "lin")

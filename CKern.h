@@ -542,6 +542,13 @@ class CKern : public CMatInterface, public CStreamInterface, public CTransformab
   // CIP-003B: c > 0 if parameter `index` is an inverse width whose GPy view is
   // the lengthscale x^(-c) (RBF family 1/2, exponential 1); 0 otherwise.
   virtual double lengthscalePower(unsigned int index) const;
+  // The kernel that a parameter belongs to; index becomes its index there. Kernels
+  // that wrap others and copy their parameter names override this, so that paths
+  // convert in the units of the wrapped kernel.
+  virtual const CKern& paramOwner(unsigned int& index) const { return *this; }
+  // CIP-0070: the value a path reports is pathScale(index) times the stored one
+  // (pi/2 for the MLP variance, 1 otherwise). Not used with lengthscalePower.
+  virtual double pathScale(unsigned int index) const;
   // CIP-003B: attach a prior to parameter `index`, stated in the units of the
   // path it was named by. A path ending in `lengthscale` on an inverse-width
   // parameter wraps the prior in CPowerViewDist so it is stated on the
@@ -565,6 +572,8 @@ class CKern : public CMatInterface, public CStreamInterface, public CTransformab
 
   // Write out the kernel parameters to a stream.
   virtual void writeParamsToStream(ostream& out) const;
+  // Written after the type, for kernels whose stored form has changed (CIP-0070).
+  virtual void writeFormToStream(ostream&) const {}
   // Read in the kernel parameters from a stream.
   virtual void readParamsFromStream(istream& in);
   // Get the gradients of the parameters associated with the priors.
@@ -781,6 +790,7 @@ class CComponentKern : public CKern
   virtual string getParamName(unsigned int paramNo) const;
   virtual string getSampleParamName(unsigned int paramNo) const;
   virtual double lengthscalePower(unsigned int paramNo) const;
+  virtual double pathScale(unsigned int paramNo) const;
   virtual vector<string> paramPaths() const;
   virtual unsigned int paramIndex(const string& path) const;
   virtual double getByPath(const string& path) const;
@@ -1386,6 +1396,11 @@ class CRatQuadKern: public CStationaryKern {
   {
     return new CRatQuadKern(*this);
   }
+  void readParamsFromStream(istream& in);
+#ifdef _NDLMATLAB
+  void addParamToMxArray(mxArray* matlabArray) const;
+  void extractParamFromMxArray(const mxArray* matlabArray);
+#endif
   double getVariance() const;
   void setVariance(double val)
   {
@@ -1395,7 +1410,7 @@ class CRatQuadKern: public CStationaryKern {
   double scaleFactor() const { return 1.0 / lengthScale; }
   double K_of_r(double r) const
   {
-    return variance * pow(1.0 + 0.5 * r * r / alpha, -alpha);
+    return variance * pow(1.0 + 0.5 * r * r, -alpha);
   }
   void setInitParam();
   double diagComputeElement(const CMatrix& X, unsigned int index) const;
@@ -1410,6 +1425,8 @@ class CRatQuadKern: public CStationaryKern {
   double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
   double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const;
   
+ protected:
+  void writeFormToStream(ostream& out) const override;
  private:
   void _init();
   double variance;
@@ -2232,6 +2249,11 @@ class CRatQuadardKern: public CArdKern {
   {
     return new CRatQuadardKern(*this);
   }
+  void readParamsFromStream(istream& in);
+#ifdef _NDLMATLAB
+  void addParamToMxArray(mxArray* matlabArray) const;
+  void extractParamFromMxArray(const mxArray* matlabArray);
+#endif
   double getVariance() const;
   void setVariance(double val)
   {
@@ -2252,6 +2274,8 @@ class CRatQuadardKern: public CArdKern {
   double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const;
   
   
+ protected:
+  void writeFormToStream(ostream& out) const override;
  private:
   void _init();
   double variance;
@@ -3069,6 +3093,7 @@ class CSymmetricKern: public CKern {
   void setInitParam();
   double diagComputeElement(const CMatrix& X, unsigned int index) const;
   void setParam(double val, unsigned int paramNo);
+  const CKern& paramOwner(unsigned int& index) const override;
   double getParam(unsigned int paramNo) const;
   void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
   void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
@@ -3171,6 +3196,7 @@ class CSplitKern: public CKern {
   void setInitParam();
   double diagComputeElement(const CMatrix& X, unsigned int index) const;
   void setParam(double val, unsigned int paramNo);
+  const CKern& paramOwner(unsigned int& index) const override;
   double getParam(unsigned int paramNo) const;
   void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
   void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
@@ -3219,6 +3245,7 @@ class CDeTimeKern: public CKern {
   void setInitParam();
   double diagComputeElement(const CMatrix& X, unsigned int index) const;
   void setParam(double val, unsigned int paramNo);
+  const CKern& paramOwner(unsigned int& index) const override;
   double getParam(unsigned int paramNo) const;
   void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
   void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
@@ -3386,6 +3413,7 @@ class CDiffKern: public CKern {
   void setInitParam();
   double diagComputeElement(const CMatrix& X, unsigned int index) const;
   void setParam(double val, unsigned int paramNo);
+  const CKern& paramOwner(unsigned int& index) const override;
   double getParam(unsigned int paramNo) const;
   void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
   void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
@@ -3441,6 +3469,7 @@ class CIndependentOutputsKern: public CKern {
   void setInitParam();
   double diagComputeElement(const CMatrix& X, unsigned int index) const;
   void setParam(double val, unsigned int paramNo);
+  const CKern& paramOwner(unsigned int& index) const override;
   double getParam(unsigned int paramNo) const;
   void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
   void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
@@ -3487,6 +3516,7 @@ class CHierarchicalKern: public CKern {
   void setInitParam();
   double diagComputeElement(const CMatrix& X, unsigned int index) const;
   void setParam(double val, unsigned int paramNo);
+  const CKern& paramOwner(unsigned int& index) const override;
   double getParam(unsigned int paramNo) const;
   void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
   void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
@@ -3534,6 +3564,7 @@ class CMultioutputKern: public CKern {
   void setInitParam();
   double diagComputeElement(const CMatrix& X, unsigned int index) const;
   void setParam(double val, unsigned int paramNo);
+  const CKern& paramOwner(unsigned int& index) const override;
   double getParam(unsigned int paramNo) const;
   void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
   void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
@@ -3592,6 +3623,7 @@ class CMultioutputDerivKern: public CKern {
   void setInitParam();
   double diagComputeElement(const CMatrix& X, unsigned int index) const;
   void setParam(double val, unsigned int paramNo);
+  const CKern& paramOwner(unsigned int& index) const override;
   double getParam(unsigned int paramNo) const;
   void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
   void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;

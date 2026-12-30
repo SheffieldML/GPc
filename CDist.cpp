@@ -299,6 +299,75 @@ void CPowerViewDist::readParamsFromStream(istream& in)
   _init();
 }
 
+// Prior on y = s*x of the stored parameter x (CIP-0070).
+CScaleViewDist::CScaleViewDist() : inner(new CGammaDist()), s(1.0)
+{
+  _init();
+}
+CScaleViewDist::CScaleViewDist(CDist* in, double scale) : inner(in), s(scale)
+{
+  if(!inner)
+    throw ndlexceptions::Error("CScaleViewDist needs an inner distribution.");
+  if(!(s>0.0))
+    throw ndlexceptions::Error("CScaleViewDist needs a positive scale.");
+  _init();
+}
+CScaleViewDist::CScaleViewDist(const CScaleViewDist& dist) : inner(dist.inner->clone()), s(dist.s)
+{
+  _init();
+}
+CScaleViewDist::~CScaleViewDist()
+{
+}
+void CScaleViewDist::_init()
+{
+  setNumParams(1+inner->getNumParams());
+  setType("scaleview");
+  setName("prior on scale*x");
+  setParamName("scale", 0);
+  for(unsigned int i=0; i<inner->getNumParams(); i++)
+    setParamName(inner->getParamName(i), i+1);
+}
+void CScaleViewDist::setInitParam()
+{
+  s=1.0;
+  inner->setInitParam();
+}
+double CScaleViewDist::getParam(unsigned int index) const
+{
+  BOUNDCHECK(index<getNumParams());
+  return index==0 ? s : inner->getParam(index-1);
+}
+void CScaleViewDist::setParam(double val, unsigned int index)
+{
+  BOUNDCHECK(index<getNumParams());
+  if(index==0)
+    s=val;
+  else
+    inner->setParam(val, index-1);
+}
+double CScaleViewDist::logProb(double x) const
+{
+  return inner->logProb(s*x)+log(s);
+}
+double CScaleViewDist::getGradInput(double x) const
+{
+  return s*inner->getGradInput(s*x);
+}
+void CScaleViewDist::writeParamsToStream(ostream& out) const
+{
+  writeToStream(out, "baseType", getBaseType());
+  writeToStream(out, "type", getType());
+  writeToStream(out, "scale", s);
+  writeDistToStream(*inner, out);
+}
+void CScaleViewDist::readParamsFromStream(istream& in)
+{
+  s=readDoubleFromStream(in, "scale");
+  inner.reset(readDistFromStream(in));
+  _init();
+}
+
 // Wang's unusual prior from the GPDM thesis.
 CWangDist::CWangDist()
 {
@@ -913,6 +982,8 @@ CDist* readDistFromStream(istream& in)
     pdist = new CWangDist();
   else if(type=="powerview")
     pdist = new CPowerViewDist();
+  else if(type=="scaleview")
+    pdist = new CScaleViewDist();
   else if(type=="normal")
     pdist = new CNormalDist();
   else if(type=="loggaussian")

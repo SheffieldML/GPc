@@ -31,8 +31,13 @@ namespace {
 enum LeafConv {
   LEAF_NATIVE = 0,
   LEAF_RBF_LENGTHSCALE = 1,
-  LEAF_EXP_LENGTHSCALE = 2
+  LEAF_EXP_LENGTHSCALE = 2,
+  LEAF_MLP_VARIANCE = 3
 };
+
+// GPy's MLP covariance is (2/pi)*variance*asin(...). GPc, like GPmat, stores the
+// factor of the arcsine itself, so GPy's variance is pi/2 times the stored one.
+const double MLP_VARIANCE_SCALE = M_PI/2.0;
 
 double toGpyValue(double native, LeafConv conv)
 {
@@ -46,6 +51,8 @@ double toGpyValue(double native, LeafConv conv)
     if(!(native>0.0))
       throw ndlexceptions::Error("inverseWidth must be positive to convert to lengthscale.");
     return 1.0/native;
+  case LEAF_MLP_VARIANCE:
+    return MLP_VARIANCE_SCALE*native;
   case LEAF_NATIVE:
   default:
     return native;
@@ -64,6 +71,8 @@ double fromGpyValue(double gpy, LeafConv conv)
     if(!(gpy>0.0))
       throw ndlexceptions::Error("lengthscale must be positive.");
     return 1.0/gpy;
+  case LEAF_MLP_VARIANCE:
+    return gpy/MLP_VARIANCE_SCALE;
   case LEAF_NATIVE:
   default:
     return gpy;
@@ -257,6 +266,13 @@ string canonicalLeafName(const CKern& kern, unsigned int index)
     return "lengthscale";
   if(native=="lengthScale")
     return "lengthscale";
+  if(t=="poly" || t=="polyard")
+  {
+    if(native=="weightVariance")
+      return "scale";
+    if(native=="biasVariance")
+      return "bias";
+  }
   if(native=="weightVariance")
     return "weight_variance";
   if(native=="biasVariance")
@@ -299,10 +315,15 @@ bool matchAtomicLeaf(const CKern& kern, unsigned int index, const string& leaf, 
   if(leaf=="lengthscale" && native=="inverseWidth")
   {
     // CExpKern and CIP-004B CSdeExpKern store inverseWidth = 1/ℓ (not 1/ℓ²).
-    if(t=="exp" || t=="sde_exp")
+    if(kern.lengthscalePower(index)==1.0)
       conv = LEAF_EXP_LENGTHSCALE;
     else
       conv = LEAF_RBF_LENGTHSCALE; // rbf / rbfard / sde_rbf shared width
+    return true;
+  }
+  if((leaf==canon || leaf==native) && kern.pathScale(index)!=1.0)
+  {
+    conv = LEAF_MLP_VARIANCE;
     return true;
   }
   if(leaf==canon || leaf==native)
@@ -400,7 +421,11 @@ void CKern::constrainPositive(const string& path)
 
 void CKern::constrainZeroOne(const string& path)
 {
-  replaceTransform(CTransform::defaultZeroOne(), paramIndex(path));
+  const unsigned int index=paramIndex(path);
+  if(pathScale(index)!=1.0)
+    constrainBounded(path, 0.0, 1.0);
+  else
+    replaceTransform(CTransform::defaultZeroOne(), index);
 }
 
 void CKern::constrainBounded(const string& path, double lower, double upper)
@@ -410,7 +435,12 @@ void CKern::constrainBounded(const string& path, double lower, double upper)
   resolveAtomicPath(*this, path, index, conv);
   double lo = lower;
   double hi = upper;
-  if(conv != LEAF_NATIVE)
+  if(conv == LEAF_MLP_VARIANCE)
+  {
+    lo = fromGpyValue(lower, conv);
+    hi = fromGpyValue(upper, conv);
+  }
+  else if(conv != LEAF_NATIVE)
   {
     if(!(lower > 0.0) || !(lower < upper))
       throw ndlexceptions::Error("constrainBounded on lengthscale requires 0 < lower < upper");
@@ -487,16 +517,43 @@ CDist* CKern::addPriorInPathUnits(CDist* prior, unsigned int index, const string
   const double c=lengthscalePower(index);
   if(nameIsLengthscale && c>0.0)
     prior=new CPowerViewDist(prior, c); // takes ownership of the inner prior
+  else if(pathScale(index)!=1.0)
+    prior=new CScaleViewDist(prior, pathScale(index));
   addPriorAt(prior, index);
   return prior;
 }
 
 double CKern::lengthscalePower(unsigned int index) const
 {
+  const CKern& owner = paramOwner(index);
+  if(&owner!=this)
+    return owner.lengthscalePower(index);
   if(getParamName(index)!="inverseWidth")
     return 0.0;
   const string t = getType();
   return (t=="exp" || t=="sde_exp") ? 1.0 : 0.5;
+}
+
+double CKern::pathScale(unsigned int index) const
+{
+  const CKern& owner = paramOwner(index);
+  if(&owner!=this)
+    return owner.pathScale(index);
+  const string t = getType();
+  return ((t=="mlp" || t=="mlpard") && getParamName(index)=="variance") ? MLP_VARIANCE_SCALE : 1.0;
+}
+
+double CComponentKern::pathScale(unsigned int paramNo) const
+{
+  unsigned int start=0;
+  for(size_t i=0; i<components.size(); i++)
+  {
+    const unsigned int end=start+components[i]->getNumParams();
+    if(paramNo<end)
+      return components[i]->pathScale(paramNo-start);
+    start=end;
+  }
+  return 1.0;
 }
 
 double CComponentKern::lengthscalePower(unsigned int paramNo) const
@@ -729,6 +786,7 @@ void CKern::writeParamsToStream(ostream& out) const
 {
   writeToStream(out, "baseType", getBaseType());
   writeToStream(out, "type", getType());
+  writeFormToStream(out);
   writeToStream(out, "inputDim", getInputDim());
   writeToStream(out, "numParams", getNumParams());
   CMatrix par(1, getNumParams());
@@ -2844,7 +2902,43 @@ double CExpKern::getGradParam(unsigned int index, const CMatrix& X, const CMatri
 //////////////////////////////////////////////////////////////////////////////////////////////
 
 
-// the Rational Quadratic kernel.
+// the Rational Quadratic kernel, in GPy's form (CIP-0070):
+//   k = variance*(1 + r^2/2)^(-alpha),  r = |x-x'|/lengthScale.
+// GPmat, and streams written before CIP-0070, divide r^2 by alpha as well, so
+// their lengthscale is lengthScale/sqrt(alpha).
+namespace {
+
+const char* const RATQUAD_FORM_KEY = "lengthScaleForm";
+
+// True if the stream holds the GPy form; older streams have no key.
+bool readRatQuadForm(istream& in)
+{
+  const streampos pos = in.tellg();
+  string line;
+  if(ndlstrutil::getline(in, line))
+  {
+    vector<string> tokens;
+    ndlstrutil::tokenise(tokens, line, "=");
+    if(tokens.size() == 2 && tokens[0] == RATQUAD_FORM_KEY)
+    {
+      if(tokens[1] != "gpy")
+        throw ndlexceptions::StreamFormatError(RATQUAD_FORM_KEY, "Unknown rational quadratic form, " + tokens[1] + ".");
+      return true;
+    }
+  }
+  in.clear();
+  in.seekg(pos);
+  return false;
+}
+
+// Parameters 0 and 1 are alpha and lengthScale.
+void ratQuadFromGpmat(CKern& kern)
+{
+  kern.setParam(kern.getParam(1)*sqrt(kern.getParam(0)), 1);
+}
+
+} // namespace
+
 CRatQuadKern::CRatQuadKern() : CStationaryKern()
 {
   _init();
@@ -2871,6 +2965,29 @@ CRatQuadKern::CRatQuadKern(const CRatQuadKern& kern) : CStationaryKern(kern)
 CRatQuadKern::~CRatQuadKern()
 {
 }
+void CRatQuadKern::writeFormToStream(ostream& out) const
+{
+  writeToStream(out, RATQUAD_FORM_KEY, "gpy");
+}
+void CRatQuadKern::readParamsFromStream(istream& in)
+{
+  const bool isGpyForm = readRatQuadForm(in);
+  CKern::readParamsFromStream(in);
+  if(!isGpyForm)
+    ratQuadFromGpmat(*this);
+}
+#ifdef _NDLMATLAB
+void CRatQuadKern::addParamToMxArray(mxArray* matlabArray) const
+{
+  CKern::addParamToMxArray(matlabArray);
+  mxSetField(matlabArray, 0, "lengthScale", convertMxArray(lengthScale/sqrt(alpha)));
+}
+void CRatQuadKern::extractParamFromMxArray(const mxArray* matlabArray)
+{
+  CKern::extractParamFromMxArray(matlabArray);
+  ratQuadFromGpmat(*this);
+}
+#endif
 double CRatQuadKern::getVariance() const
 {
   return variance;
@@ -2949,11 +3066,11 @@ void CRatQuadKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, con
   DIMENSIONMATCH(gX.getRows() == X2.getRows());
   BOUNDCHECK(row < X.getRows());
   DIMENSIONMATCH(X.getCols()==X2.getCols());
-  double wi2 = 0.5/(lengthScale*lengthScale*alpha);
+  double wi2 = 0.5/(lengthScale*lengthScale);
   for(unsigned int k=0; k<X2.getRows(); k++)
   {
     double n2 = X.dist2Row(row, X2, k);
-    double ratquadPart = variance*pow((1+n2*wi2),-(alpha+1))/(lengthScale*lengthScale);
+    double ratquadPart = alpha*variance*pow((1+n2*wi2),-(alpha+1))/(lengthScale*lengthScale);
     for(unsigned int j=0; j<X2.getCols(); j++)
     {
       double val = ratquadPart*(X2.getVal(k, j)-X.getVal(row, j));
@@ -2984,7 +3101,7 @@ void CRatQuadKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2
   double g1=0.0;
   double g2=0.0;
   double g3=0.0;
-  double wi2=0.5/(lengthScale*lengthScale*alpha);
+  double wi2=0.5/(lengthScale*lengthScale);
   const unsigned int nrows = X.getRows();
   const unsigned int ncols = X2.getRows();
   const bool useWork = hasRectWorkspace(X, X2);
@@ -3010,7 +3127,7 @@ void CRatQuadKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2
       double kbase2 = -alpha*kbase/baseVal;
       double cgVal = covGrad.getVal(j,i);
       double kcg_ij = kbase*cgVal;
-      g1 -= cgVal*(dist2*wi2/alpha*kbase2 + log(baseVal)*kbase); 
+      g1 -= cgVal*log(baseVal)*kbase;
       g2 -= cgVal*(dist2*kbase2);
       g3 += kcg_ij;                   
     }
@@ -3030,7 +3147,7 @@ void CRatQuadKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& co
   double g1=0.0;
   double g2=0.0;
   double g3=0.0;
-  double wi2=0.5/(lengthScale*lengthScale*alpha);
+  double wi2=0.5/(lengthScale*lengthScale);
   const unsigned int nrows = X.getRows();
   const bool useWork = hasSymWorkspace(X);
   const double invVar = (variance == 0.0) ? 0.0 : 1.0 / variance;
@@ -3055,7 +3172,7 @@ void CRatQuadKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& co
       double kbase2 = -alpha*kbase/baseVal;
       double cgVal = covGrad.getVal(j,i);
       double kcg_ij = kbase*cgVal;
-      g1 -= cgVal*(dist2*wi2/alpha*kbase2 + log(baseVal)*kbase); 
+      g1 -= cgVal*log(baseVal)*kbase;
       g2 -= cgVal*(dist2*kbase2);
       g3 += kcg_ij;                   
     }
@@ -8488,6 +8605,29 @@ CRatQuadardKern::CRatQuadardKern(const CRatQuadardKern& kern) : CArdKern(kern)
 CRatQuadardKern::~CRatQuadardKern()
 {
 }
+void CRatQuadardKern::writeFormToStream(ostream& out) const
+{
+  writeToStream(out, RATQUAD_FORM_KEY, "gpy");
+}
+void CRatQuadardKern::readParamsFromStream(istream& in)
+{
+  const bool isGpyForm = readRatQuadForm(in);
+  CKern::readParamsFromStream(in);
+  if(!isGpyForm)
+    ratQuadFromGpmat(*this);
+}
+#ifdef _NDLMATLAB
+void CRatQuadardKern::addParamToMxArray(mxArray* matlabArray) const
+{
+  CArdKern::addParamToMxArray(matlabArray);
+  mxSetField(matlabArray, 0, "lengthScale", convertMxArray(lengthScale/sqrt(alpha)));
+}
+void CRatQuadardKern::extractParamFromMxArray(const mxArray* matlabArray)
+{
+  CArdKern::extractParamFromMxArray(matlabArray);
+  ratQuadFromGpmat(*this);
+}
+#endif
 double CRatQuadardKern::getVariance() const
 {
   return variance;
@@ -8583,7 +8723,7 @@ void CRatQuadardKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, 
   DIMENSIONMATCH(gX.getRows() == X2.getRows());
   BOUNDCHECK(row < X.getRows());
   DIMENSIONMATCH(X.getCols()==X2.getCols());
-  double wi2 = 0.5/(lengthScale*lengthScale*alpha);
+  double wi2 = 0.5/(lengthScale*lengthScale);
   for(unsigned int k=0; k<X2.getRows(); k++)
   {
     double r2 = 0.0;
@@ -8592,7 +8732,7 @@ void CRatQuadardKern::getGradX(CMatrix& gX, const CMatrix& X, unsigned int row, 
       double dx = X.getVal(row, j)-X2.getVal(k, j);
       r2 += scales.getVal(j)*dx*dx;
     }
-    double ratquadPart = variance*pow((1+r2*wi2),-(alpha+1))/(lengthScale*lengthScale);
+    double ratquadPart = alpha*variance*pow((1+r2*wi2),-(alpha+1))/(lengthScale*lengthScale);
     for(unsigned int j=0; j<X2.getCols(); j++)
     {
       double val = ratquadPart*scales.getVal(j)*(X2.getVal(k, j)-X.getVal(row, j));
@@ -8623,7 +8763,7 @@ double CRatQuadardKern::computeElement(const CMatrix& X1, unsigned int index1,
     double dx = X1.getVal(index1, j)-X2.getVal(index2, j);
     r2 += scales.getVal(j)*dx*dx;
   }
-  double wi2 = 0.5/(lengthScale*lengthScale*alpha);
+  double wi2 = 0.5/(lengthScale*lengthScale);
   return variance*pow(1+r2*wi2, -alpha);
 }
 
@@ -8637,7 +8777,7 @@ void CRatQuadardKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix&
   double g2=0.0;
   double g3=0.0;
   gscales.zeros();
-  double wi2=0.5/(lengthScale*lengthScale*alpha);
+  double wi2=0.5/(lengthScale*lengthScale);
   unsigned int nrows = X.getRows();
   for(unsigned int j=0; j<nrows; j++)
   {
@@ -8653,7 +8793,7 @@ void CRatQuadardKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix&
       double kbase = pow(baseVal, -alpha);
       double kbase2 = -alpha*kbase/baseVal;
       double cgVal = covGrad.getVal(j,i);
-      g1 -= cgVal*(r2*wi2/alpha*kbase2 + log(baseVal)*kbase); 
+      g1 -= cgVal*log(baseVal)*kbase;
       g2 -= cgVal*(r2*kbase2);
       g3 += kbase*cgVal;
       for(unsigned int k=0; k<getInputDim(); k++)
@@ -8683,7 +8823,7 @@ void CRatQuadardKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix&
   double g2=0.0;
   double g3=0.0;
   gscales.zeros();
-  double wi2=0.5/(lengthScale*lengthScale*alpha);
+  double wi2=0.5/(lengthScale*lengthScale);
   unsigned int nrows = X.getRows();
   for(unsigned int j=0; j<nrows; j++)
   {
@@ -8699,7 +8839,7 @@ void CRatQuadardKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix&
       double kbase = pow(baseVal, -alpha);
       double kbase2 = -alpha*kbase/baseVal;
       double cgVal = covGrad.getVal(j,i);
-      g1 -= cgVal*(r2*wi2/alpha*kbase2 + log(baseVal)*kbase); 
+      g1 -= cgVal*log(baseVal)*kbase;
       g2 -= cgVal*(r2*kbase2);
       g3 += kbase*cgVal;
       for(unsigned int k=0; k<getInputDim(); k++)
@@ -12795,6 +12935,12 @@ void CSymmetricKern::setParam(double val, unsigned int paramNo)
   BOUNDCHECK(paramNo<nParams);
   baseKern->setParam(val, paramNo);
 }
+const CKern& CSymmetricKern::paramOwner(unsigned int& index) const
+{
+  if(!baseKern)
+    return *this;
+  return baseKern->paramOwner(index);
+}
 double CSymmetricKern::getParam(unsigned int paramNo) const
 {
   if(!baseKern)
@@ -13329,6 +13475,12 @@ void CSplitKern::setParam(double val, unsigned int paramNo)
   BOUNDCHECK(paramNo<nParams);
   baseKern->setParam(val, paramNo);
 }
+const CKern& CSplitKern::paramOwner(unsigned int& index) const
+{
+  if(!baseKern)
+    return *this;
+  return baseKern->paramOwner(index);
+}
 double CSplitKern::getParam(unsigned int paramNo) const
 {
   if(!baseKern)
@@ -13672,6 +13824,10 @@ void CDeTimeKern::setParam(double val, unsigned int paramNo)
 {
   BOUNDCHECK(paramNo<nParams);
   splitKern.setParam(val, paramNo);
+}
+const CKern& CDeTimeKern::paramOwner(unsigned int& index) const
+{
+  return splitKern.paramOwner(index);
 }
 double CDeTimeKern::getParam(unsigned int paramNo) const
 {
@@ -14625,6 +14781,12 @@ void CDiffKern::setParam(double val, unsigned int paramNo)
   BOUNDCHECK(paramNo < nParams);
   baseKern->setParam(val, paramNo);
 }
+const CKern& CDiffKern::paramOwner(unsigned int& index) const
+{
+  if(!baseKern)
+    return *this;
+  return baseKern->paramOwner(index);
+}
 double CDiffKern::getParam(unsigned int paramNo) const
 {
   BOUNDCHECK(paramNo < nParams);
@@ -14921,6 +15083,30 @@ void CIndependentOutputsKern::setParam(double val, unsigned int paramNo)
     offset += k->getNumParams();
   }
 }
+namespace {
+
+// The kernel in a list, whose parameters are concatenated, that owns one of them.
+const CKern& ownerInList(const CKern& self, const std::vector<std::unique_ptr<CKern>>& kerns, unsigned int& index)
+{
+  unsigned int offset = 0;
+  for(const auto& k : kerns)
+  {
+    if(index < offset + k->getNumParams())
+    {
+      index -= offset;
+      return k->paramOwner(index);
+    }
+    offset += k->getNumParams();
+  }
+  return self;
+}
+
+} // namespace
+
+const CKern& CIndependentOutputsKern::paramOwner(unsigned int& index) const
+{
+  return ownerInList(*this, kerns, index);
+}
 double CIndependentOutputsKern::getParam(unsigned int paramNo) const
 {
   BOUNDCHECK(paramNo < nParams);
@@ -15176,6 +15362,10 @@ void CHierarchicalKern::setParam(double val, unsigned int paramNo)
     }
     offset += k->getNumParams();
   }
+}
+const CKern& CHierarchicalKern::paramOwner(unsigned int& index) const
+{
+  return ownerInList(*this, kerns, index);
 }
 double CHierarchicalKern::getParam(unsigned int paramNo) const
 {
@@ -15468,6 +15658,10 @@ void CMultioutputKern::setParam(double val, unsigned int paramNo)
     }
     offset += k->getNumParams();
   }
+}
+const CKern& CMultioutputKern::paramOwner(unsigned int& index) const
+{
+  return ownerInList(*this, kerns, index);
 }
 double CMultioutputKern::getParam(unsigned int paramNo) const
 {
@@ -15767,6 +15961,21 @@ void CMultioutputDerivKern::setParam(double val, unsigned int paramNo)
     }
     offset += np;
   }
+}
+const CKern& CMultioutputDerivKern::paramOwner(unsigned int& index) const
+{
+  unsigned int offset = 0;
+  for(unsigned int own : uniqueOwners)
+  {
+    const unsigned int np = kerns[own]->getNumParams();
+    if(index < offset + np)
+    {
+      index -= offset;
+      return kerns[own]->paramOwner(index);
+    }
+    offset += np;
+  }
+  return *this;
 }
 double CMultioutputDerivKern::getParam(unsigned int paramNo) const
 {

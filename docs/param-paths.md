@@ -13,7 +13,9 @@ Path get/set is a façade over indexed `setParam` / `getParam`. Canonical leaf a
 | `ExpQuad.lengthscale`, `ExpQuad.variance` | `CEqKern` / compound | GPy ExpQuad lengthscale-first SE (CIP-0024); stream type `eq`; same maths as RBF |
 | `rbf.variance`, `rbf_1.…` | `CCmpndKern` | GPy component labels; `_k` for duplicates |
 | `tensor.rbf.…`, `indexwhite.…` | ICM + `indexwhite` cmpnd | Nested child labels; own-type prefixes (`cmpnd.` / `tensor.`) strip only on that root type |
-| `weight_variance` / `bias_variance` | MLP / Poly | GPy spelling; legacy camelCase aliases accepted |
+| `weight_variance` / `bias_variance` | MLP | GPy spelling; legacy camelCase aliases accepted |
+| `variance` | MLP | π/2 times the stored value, as GPy's covariance has a factor 2/π ([CIP-0070](../cip/cip0070.md)) |
+| `scale` / `bias` | Poly | GPy spelling; `weight_variance` / `bias_variance` accepted |
 | `power` | RatQuad | alias of stored `alpha` |
 
 `paramPaths()` lists GPy canonical names. Ambiguous or missing paths throw `ndlexceptions::Error`.
@@ -81,7 +83,7 @@ Models with a tree: `GPRegression`, `SparseGPRegression`, `CSvgp` and `SVGP` ([C
 - **`aliases`** maps each tied follower to the parameter it follows.
 - An SVGP tree leaves out the variational parameters.
 
-Leaf values agree with GPy 1.20 by name, but two kernels define their parameters differently: GPc's `RatQuad` with lengthscale `l` is GPy's with lengthscale `l * sqrt(power)`, and the `MLP` covariances differ by a constant factor of π/2.
+Leaf values agree with GPy 1.20 by name, and the same values give the same covariance ([CIP-0070](../cip/cip0070.md)).
 
 JAX pytree registration is optional: if JAX is importable, `ParameterTree` flattens to the optimiser vector. `paramz` attribute graphs remain a non-goal.
 

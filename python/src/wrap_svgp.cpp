@@ -33,6 +33,7 @@ std::unique_ptr<CCmpndKern> makeKern(const std::string& type, unsigned int din)
     throw ndlexceptions::Error(
         "CSvgp kernel='" + type + "' is not supported. Use rbf, rbfard, matern32, or mlp.");
   leaf->setInitParam();
+  leaf->setByPath("variance", 1.0); // GPy units (CIP-0070)
   cmpnd->addKern(leaf);
   CBiasKern* bias = new CBiasKern(din);
   bias->setInitParam();

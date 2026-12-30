@@ -1,5 +1,6 @@
 #include "param_tree.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <sstream>
@@ -13,32 +14,37 @@
 namespace {
 
 // stored = lengthscale^(-1/c), from CKern::lengthscalePower; c is 0 for a
-// parameter that is stored in the units of its name.
-double storedToNatural(double stored, double c)
+// other parameters, whose value is scale*stored (CKern::pathScale).
+double storedToNatural(double stored, double c, double scale)
 {
   if(!(c > 0.0))
-    return stored;
+    return scale * stored;
   return c == 0.5 ? 1.0 / std::sqrt(stored) : std::pow(stored, -c);
 }
 
-std::string transformLabel(const CTransform* transform, double c)
+std::string transformLabel(const CTransform* transform, double c, double scale)
 {
   const CBoundedTransform* bounded = dynamic_cast<const CBoundedTransform*>(transform);
-  if(bounded == 0 || !(c > 0.0))
+  if(bounded == 0 || (!(c > 0.0) && scale == 1.0))
     return transform->getType();
-  // The map is decreasing, so the bounds swap.
+  // The lengthscale map is decreasing, so its bounds swap.
+  const double a = storedToNatural(bounded->getLower(), c, scale);
+  const double b = storedToNatural(bounded->getUpper(), c, scale);
   std::ostringstream label;
   label.precision(17);
-  label << "bounded:" << storedToNatural(bounded->getUpper(), c) << ","
-        << storedToNatural(bounded->getLower(), c);
+  label << "bounded:" << std::min(a, b) << "," << std::max(a, b);
   return label.str();
 }
 
-std::string priorLabel(const CDist* prior, double c)
+std::string priorLabel(const CDist* prior, double c, double scale)
 {
-  // A prior given for the lengthscale is held as a view of the stored value.
+  // A prior given in natural units is held as a view of the stored value.
   if(const CPowerViewDist* view = dynamic_cast<const CPowerViewDist*>(prior))
     return view->getInner().getType();
+  if(const CScaleViewDist* view = dynamic_cast<const CScaleViewDist*>(prior))
+    return view->getInner().getType();
+  if(scale != 1.0)
+    return prior->getType() + "(stored value)";
   return c > 0.0 ? prior->getType() + "(inv_lengthscale)" : prior->getType();
 }
 
@@ -152,13 +158,14 @@ void appendKernLeaves(std::vector<SnapLeaf>& out, const CKern& kern,
   for(unsigned int i = 0; i < kern.getNumParams(); i++)
   {
     const double c = kern.lengthscalePower(i);
-    SnapLeaf leaf = scalarLeaf(prefix + names[i], storedToNatural(kern.getParam(i), c),
+    const double scale = kern.pathScale(i);
+    SnapLeaf leaf = scalarLeaf(prefix + names[i], storedToNatural(kern.getParam(i), c, scale),
                                i < fixed.size() && fixed[i]);
     if(const CTransform* transform = kern.getParamTransform(i))
-      leaf.transforms.push_back({transformLabel(transform, c), {0}});
+      leaf.transforms.push_back({transformLabel(transform, c, scale), {0}});
     for(size_t p = 0; p < priors.size(); p++)
       if(priors[p].first == i && priors[p].second != 0)
-        leaf.priors.push_back({priorLabel(priors[p].second, c), {0}});
+        leaf.priors.push_back({priorLabel(priors[p].second, c, scale), {0}});
     out.push_back(leaf);
   }
 }

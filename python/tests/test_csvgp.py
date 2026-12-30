@@ -164,7 +164,7 @@ def test_natgrad_gamma_final_changes_training():
 
 def test_start_options_are_checked():
     X, Y, Z = _toy()
-    for bad in (dict(start="median"), dict(inducing_tol=2.0), dict(jitter_start=0.0),
+    for bad in (dict(start="median"), dict(start="subset", subset_size=1), dict(inducing_tol=2.0), dict(jitter_start=0.0),
                 dict(kernel="mlp", start="variogram"),
                 dict(inducing="weightspace", inducing_tol=1e-6)):
         with pytest.raises(Exception):

@@ -127,6 +127,8 @@ static void testVariogram()
   expect(throws([&]() { fitVariogram(X, Y); }), "constant Y is refused");
   CMatrix Yn(19, 1, 1.0);
   expect(throws([&]() { fitVariogram(X, Yn); }), "row mismatch is refused");
+  CMatrix few(5, 1, 1.0);
+  expect(throws([&]() { fitVariogram(few, few); }), "too few rows are refused");
 }
 
 static void testKernels()
@@ -151,6 +153,9 @@ static void testKernels()
   }
   unique_ptr<CCmpndKern> m = make(new CMlpKern(2), 2);
   expect(throws([&]() { setKernStart(*m, 1.0, 1.0); }), "a kernel without a lengthscale is refused");
+  CRbfKern r(1);
+  expect(throws([&]() { setKernStart(r, 0.0, 1.0); }), "zero variance is refused");
+  expect(throws([&]() { setKernStart(r, 1.0, -1.0); }), "a negative lengthscale is refused");
   unique_ptr<CCmpndKern> two = make(new CRbfKern(2), 2);
   two->addKern(unique_ptr<CKern>(new CRbfKern(2)));
   expect(throws([&]() { kernLengthscale(*two); }), "two stationary components are refused");
@@ -176,6 +181,28 @@ static void testSubset()
   n2 = startSvgpKern(*b, X, Y, 200, 5, true);
   const double L2 = fitSubset(*b, n2, X, Y, 200, 5, 1);
   expect(L2 >= L1 - 1e-3, "several starts are no worse than one");
+
+  double n = 0.1, zero = 0.0;
+  CMatrix Yshort(10, 1, 0.0);
+  expect(throws([&]() { fitSubset(*k, n, X, Yshort, 100); }), "subset fit: row mismatch is refused");
+  expect(throws([&]() { fitSubset(*k, zero, X, Y, 100); }), "subset fit: zero noise is refused");
+  expect(throws([&]() { startSvgpKern(*k, X, Y, 1); }), "a subset of one row is refused, not ignored");
+
+  // Without noise the fit can fail numerically from some starts; the others are used.
+  CMatrix Xf(300, 1), Yf(300, 1);
+  for(unsigned int i = 0; i < 300; i++)
+  {
+    Xf.setVal(i / 300.0, i, 0);
+    Yf.setVal(sin(12.0 * i / 300.0), i, 0);
+  }
+  bool sane = true;
+  for(unsigned int seed = 1; seed <= 4; seed++)
+  {
+    CRbfKern kf(1);
+    const double nf = startSvgpKern(kf, Xf, Yf, 150, seed);
+    sane = sane && nf > 0.0 && nf < 1e-3 && within(kernLengthscale(kf), 0.2, 3.0);
+  }
+  expect(sane, "noise-free data still gives a usable start");
 
   // ARD: the second input does not matter much.
   CMatrix Xa(3000, 2), Ya(3000, 1);
@@ -205,6 +232,10 @@ static void testSelect()
   expect(coarse.size() < all.size(), "a larger tolerance keeps fewer points");
   CMatrix twice(10, 1, 0.5);
   expect(selectInducing(k, twice, 10).size() == 1, "repeated candidates are chosen once");
+  expect(throws([&]() { selectInducing(k, X, 0); }), "no inducing points is refused");
+  expect(throws([&]() { selectInducing(k, X, 5, -1.0); }), "a negative tolerance is refused");
+  k.setParam(0.0, 1);
+  expect(throws([&]() { selectInducing(k, X, 5); }), "a zero kernel is refused");
 }
 
 static double lastStep(CSvgp& m, const vector<unsigned int>& batch, unsigned int n)
@@ -273,6 +304,17 @@ static void testStepsAndJitter()
 
   stringstream s;
   m.toStream(s);
+  string text = s.str();
+  const size_t at = text.find("jitterStart=");
+  expect(at != string::npos, "a non-default starting jitter is written");
+  if(at != string::npos)
+  {
+    stringstream bad(text.replace(at, text.find('\n', at) - at, "jitterStart=0.5"));
+    CMatrix tb(1, 1, 0.0);
+    CRbfKern kb(1);
+    CSvgp mb(&kb, &tb, &tb, tb, 1.0, 0);
+    expect(throws([&]() { mb.fromStream(bad); }), "an out-of-range jitter in the stream is refused");
+  }
   CMatrix t(1, 1, 0.0);
   CRbfKern kt(1);
   CSvgp back(&kt, &t, &t, t, 1.0, 0);

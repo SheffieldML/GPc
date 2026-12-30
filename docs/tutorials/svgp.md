@@ -61,7 +61,9 @@ m.optimize(iters=1000, batch_size=500, adam_lr=0.02,
 - **Inducing points.** With a tolerance, they are chosen once from the candidates by
   pivoted Cholesky. In Python, the rows of `Z` are the candidates, and in smooth
   problems far fewer may be kept. Points are discarded for good, so you are warned
-  if the lengthscale later falls below half its starting value.
+  if the lengthscale later falls below half its starting value. Use this with a start
+  from the data: if the starting lengthscale is far too long, the few points chosen may
+  hide the pattern, and then the lengthscale does not fall and there is no warning.
 - **Fixing them.** Adam moves inducing points by up to `adam_lr` per step in the units
   of `X`, which can spoil well-placed points. If fewer points were chosen than you allowed,
   hold them fixed with `--fix-inducing 1` or `fix_inducing=True`. If the limit was

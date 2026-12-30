@@ -277,9 +277,9 @@ double startSvgpKern(CKern& kern, const CMatrix& X, const CMatrix& Y,
     {
       L = fitSubset(*k, noise, X, Y, subsetSize, seed);
     }
-    catch(ndlexceptions::Error&)
+    catch(ndlexceptions::MatrixError&)
     {
-      continue;  // this start failed; keep the best of the others
+      continue;  // numerical failure from this start; keep the best of the others
     }
     if(L > bestL)
     {

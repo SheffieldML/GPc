@@ -346,7 +346,7 @@ class Bias(_Atomic):
 
 
 class MLP(_Atomic):
-    """Williams infinite-MLP (arcsin) covariance (GPy ``kern.MLP`` defaults)."""
+    """Williams infinite-MLP (arcsin) covariance, ``(2/pi)*variance*asin(...)`` as in GPy."""
 
     _type = "mlp"
     _ard_type = "mlpard"
@@ -507,7 +507,7 @@ OU = Exponential
 
 
 class RatQuad(_Atomic):
-    """Rational quadratic (GPy ``RatQuad``; leaf ``power`` aliases stored ``alpha``)."""
+    """Rational quadratic ``variance*(1 + r**2/2)**-power``, ``r = |x-x'|/lengthscale`` (GPy ``RatQuad``)."""
 
     _type = "ratquad"
     _ard_type = "ratquadard"
@@ -1026,7 +1026,7 @@ class Linear(_Atomic):
 
 
 class Poly(_Atomic):
-    """Polynomial kernel (GPy ``Poly``)."""
+    """Polynomial kernel ``variance*(scale*x'y + bias)**order`` (GPy ``Poly``)."""
 
     _type = "poly"
     _ard_type = "polyard"
@@ -1035,20 +1035,22 @@ class Poly(_Atomic):
         self,
         input_dim: int,
         variance: float = 1.0,
-        weight_variance: float = 1.0,
-        bias_variance: float = 1.0,
-        degree: float = 2.0,
+        scale: float = 1.0,
+        bias: float = 1.0,
+        order: float = 3.0,
         ARD: bool = False,
         active_dims: Sequence[int] | None = None,
     ) -> None:
-        """Create a Poly descriptor (``degree`` is integer-valued)."""
+        """Create a Poly descriptor. ``order`` is fixed: it is not optimised."""
+        if not order >= 1:
+            raise ValueError("The order of the polynomial has to be at least 1.")
         super().__init__(
             input_dim,
             ARD=ARD,
             variance=variance,
-            weight_variance=weight_variance,
-            bias_variance=bias_variance,
-            degree=float(int(degree)),
+            scale=scale,
+            bias=bias,
+            order=order,
             active_dims=active_dims,
         )
 

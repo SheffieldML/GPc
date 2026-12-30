@@ -221,6 +221,10 @@ public:
   
   virtual unsigned int getOptNumParams() const;
   virtual void getOptParams(CMatrix& param) const;
+  // CIP-0069: one name per getOptParams entry, in the same order. Kernel names
+  // are the stored coordinate (inv_lengthscale, not lengthscale); a tie group
+  // is named after its canonical member.
+  void getOptParamNames(vector<string>& names) const;
   virtual void setOptParams(const CMatrix& param);
   // CIP-0046: bit-exact snapshot of the sparse-GP optimiser state. Same layout as
   // getOptParams, but every block is raw (kernel params, beta and inducing W and widths

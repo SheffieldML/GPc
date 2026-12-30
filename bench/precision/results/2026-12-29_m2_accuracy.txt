@@ -1,0 +1,355 @@
+METRIC name=wrap_off_dtrsm category=A_machine value=0 budget=0 unit=rel cell=local
+OUTCOME name=wrap_off_dtrsm result=passed
+METRIC name=wrap_on_error_dtrsm category=A_machine value=8.48584e-08 budget=1e-05 unit=rel cell=local
+OUTCOME name=wrap_on_error_dtrsm result=passed
+METRIC name=wrap_on_is_single_dtrsm category=A_machine value=0 budget=0 unit=abs cell=local
+OUTCOME name=wrap_on_is_single_dtrsm result=passed
+METRIC name=wrap_off_dsyrk category=A_machine value=0 budget=0 unit=rel cell=local
+OUTCOME name=wrap_off_dsyrk result=passed
+METRIC name=wrap_on_error_dsyrk category=A_machine value=1.8548e-07 budget=1e-05 unit=rel cell=local
+OUTCOME name=wrap_on_error_dsyrk result=passed
+METRIC name=wrap_on_is_single_dsyrk category=A_machine value=0 budget=0 unit=abs cell=local
+OUTCOME name=wrap_on_is_single_dsyrk result=passed
+METRIC name=wrap_off_dgemm category=A_machine value=0 budget=0 unit=rel cell=local
+OUTCOME name=wrap_off_dgemm result=passed
+METRIC name=wrap_on_error_dgemm category=A_machine value=1.90065e-07 budget=1e-05 unit=rel cell=local
+OUTCOME name=wrap_on_error_dgemm result=passed
+METRIC name=wrap_on_is_single_dgemm category=A_machine value=0 budget=0 unit=abs cell=local
+OUTCOME name=wrap_on_is_single_dgemm result=passed
+CALLS model=cgp_dtcvar kernel=2 solve=4 product=12 factor=18
+METRIC name=redirect_cgp_dtcvar_kernel category=A_machine value=0 budget=0 unit=abs cell=local
+OUTCOME name=redirect_cgp_dtcvar_kernel result=passed
+METRIC name=redirect_cgp_dtcvar_solve category=A_machine value=0 budget=0 unit=abs cell=local
+OUTCOME name=redirect_cgp_dtcvar_solve result=passed
+METRIC name=redirect_cgp_dtcvar_product category=A_machine value=0 budget=0 unit=abs cell=local
+OUTCOME name=redirect_cgp_dtcvar_product result=passed
+METRIC name=redirect_cgp_dtcvar_factor category=A_machine value=0 budget=0 unit=abs cell=local
+OUTCOME name=redirect_cgp_dtcvar_factor result=passed
+CALLS model=csvgp_gram kernel=2 solve=3 product=10 factor=11
+METRIC name=redirect_csvgp_gram_kernel category=A_machine value=0 budget=0 unit=abs cell=local
+OUTCOME name=redirect_csvgp_gram_kernel result=passed
+METRIC name=redirect_csvgp_gram_solve category=A_machine value=0 budget=0 unit=abs cell=local
+OUTCOME name=redirect_csvgp_gram_solve result=passed
+METRIC name=redirect_csvgp_gram_product category=A_machine value=0 budget=0 unit=abs cell=local
+OUTCOME name=redirect_csvgp_gram_product result=passed
+METRIC name=redirect_csvgp_gram_factor category=A_machine value=0 budget=0 unit=abs cell=local
+OUTCOME name=redirect_csvgp_gram_factor result=passed
+CALLS model=csvgp_lq kernel=2 solve=3 product=8 factor=11
+METRIC name=redirect_csvgp_lq_kernel category=A_machine value=0 budget=0 unit=abs cell=local
+OUTCOME name=redirect_csvgp_lq_kernel result=passed
+METRIC name=redirect_csvgp_lq_solve category=A_machine value=0 budget=0 unit=abs cell=local
+OUTCOME name=redirect_csvgp_lq_solve result=passed
+METRIC name=redirect_csvgp_lq_product category=A_machine value=0 budget=0 unit=abs cell=local
+OUTCOME name=redirect_csvgp_lq_product result=passed
+METRIC name=redirect_csvgp_lq_factor category=A_machine value=0 budget=0 unit=abs cell=local
+OUTCOME name=redirect_csvgp_lq_factor result=passed
+METRIC name=kuu_stays_double category=A_machine value=0 budget=0 unit=abs cell=local
+OUTCOME name=kuu_stays_double result=passed
+METRIC name=kuf_single_error category=A_machine value=1.54903e-05 budget=0.0001 unit=abs cell=local
+OUTCOME name=kuf_single_error result=passed
+METRIC name=kuf_is_single category=A_machine value=0 budget=0 unit=abs cell=local
+OUTCOME name=kuf_is_single result=passed
+METRIC name=fp64_rbf_stable_easy_bound category=B_linalg value=1.82911e-16 budget=1e-10 unit=rel cell=local
+OUTCOME name=fp64_rbf_stable_easy_bound result=passed
+METRIC name=fp64_rbf_stable_easy_grad category=B_linalg value=9.66821e-12 budget=1e-09 unit=rel cell=local
+OUTCOME name=fp64_rbf_stable_easy_grad result=passed
+METRIC name=fp64_rbf_lq_easy_bound category=B_linalg value=1.82911e-16 budget=1e-10 unit=rel cell=local
+OUTCOME name=fp64_rbf_lq_easy_bound result=passed
+METRIC name=fp64_rbf_lq_easy_grad category=B_linalg value=9.55314e-12 budget=1e-09 unit=rel cell=local
+OUTCOME name=fp64_rbf_lq_easy_grad result=passed
+METRIC name=fp64_rbf_legacy_easy_bound category=B_linalg value=9.14555e-16 budget=1e-10 unit=rel cell=local
+OUTCOME name=fp64_rbf_legacy_easy_bound result=passed
+METRIC name=fp64_rbf_legacy_easy_grad category=B_linalg value=3.00361e-11 budget=1e-09 unit=rel cell=local
+OUTCOME name=fp64_rbf_legacy_easy_grad result=passed
+METRIC name=fp64_rbf_svgp_easy_bound category=B_linalg value=1.82911e-16 budget=1e-10 unit=rel cell=local
+OUTCOME name=fp64_rbf_svgp_easy_bound result=passed
+METRIC name=fp64_rbf_svgp_easy_grad category=B_linalg value=9.59915e-12 budget=1e-09 unit=rel cell=local
+OUTCOME name=fp64_rbf_svgp_easy_grad result=passed
+METRIC name=fp64_rbf_svgp_lq_easy_bound category=B_linalg value=1.82911e-16 budget=1e-10 unit=rel cell=local
+OUTCOME name=fp64_rbf_svgp_lq_easy_bound result=passed
+METRIC name=fp64_rbf_svgp_lq_easy_grad category=B_linalg value=9.36918e-12 budget=1e-09 unit=rel cell=local
+OUTCOME name=fp64_rbf_svgp_lq_easy_grad result=passed
+METRIC name=fp64_rbf_stable_hard_bound category=B_linalg value=9.16805e-14 budget=1e-10 unit=rel cell=local
+OUTCOME name=fp64_rbf_stable_hard_bound result=passed
+METRIC name=fp64_rbf_stable_hard_grad category=B_linalg value=1.06773e-10 budget=1e-09 unit=rel cell=local
+OUTCOME name=fp64_rbf_stable_hard_grad result=passed
+METRIC name=fp64_rbf_lq_hard_bound category=B_linalg value=9.1551e-14 budget=1e-10 unit=rel cell=local
+OUTCOME name=fp64_rbf_lq_hard_bound result=passed
+METRIC name=fp64_rbf_lq_hard_grad category=B_linalg value=1.02839e-10 budget=1e-09 unit=rel cell=local
+OUTCOME name=fp64_rbf_lq_hard_grad result=passed
+METRIC name=fp64_rbf_legacy_hard_bound category=B_linalg value=3.05084e-11 budget=1e-10 unit=rel cell=local
+METRIC name=fp64_rbf_legacy_hard_grad category=B_linalg value=6.74344e-07 budget=1e-09 unit=rel cell=local
+METRIC name=fp64_rbf_svgp_hard_bound category=B_linalg value=9.0515e-14 budget=1e-10 unit=rel cell=local
+OUTCOME name=fp64_rbf_svgp_hard_bound result=passed
+METRIC name=fp64_rbf_svgp_hard_grad category=B_linalg value=1.02492e-10 budget=1e-09 unit=rel cell=local
+OUTCOME name=fp64_rbf_svgp_hard_grad result=passed
+METRIC name=fp64_rbf_svgp_lq_hard_bound category=B_linalg value=9.1033e-14 budget=1e-10 unit=rel cell=local
+OUTCOME name=fp64_rbf_svgp_lq_hard_bound result=passed
+METRIC name=fp64_rbf_svgp_lq_hard_grad category=B_linalg value=1.06513e-10 budget=1e-09 unit=rel cell=local
+OUTCOME name=fp64_rbf_svgp_lq_hard_grad result=passed
+METRIC name=fp64_matern32_stable_easy_bound category=B_linalg value=5.13886e-14 budget=1e-10 unit=rel cell=local
+OUTCOME name=fp64_matern32_stable_easy_bound result=passed
+METRIC name=fp64_matern32_stable_easy_grad category=B_linalg value=3.03519e-14 budget=1e-09 unit=rel cell=local
+OUTCOME name=fp64_matern32_stable_easy_grad result=passed
+METRIC name=fp64_matern32_lq_easy_bound category=B_linalg value=5.11633e-14 budget=1e-10 unit=rel cell=local
+OUTCOME name=fp64_matern32_lq_easy_bound result=passed
+METRIC name=fp64_matern32_lq_easy_grad category=B_linalg value=3.55186e-14 budget=1e-09 unit=rel cell=local
+OUTCOME name=fp64_matern32_lq_easy_grad result=passed
+METRIC name=fp64_matern32_legacy_easy_bound category=B_linalg value=1.11714e-12 budget=1e-10 unit=rel cell=local
+OUTCOME name=fp64_matern32_legacy_easy_bound result=passed
+METRIC name=fp64_matern32_legacy_easy_grad category=B_linalg value=3.25413e-11 budget=1e-09 unit=rel cell=local
+OUTCOME name=fp64_matern32_legacy_easy_grad result=passed
+METRIC name=fp64_matern32_svgp_easy_bound category=B_linalg value=5.31918e-14 budget=1e-10 unit=rel cell=local
+OUTCOME name=fp64_matern32_svgp_easy_bound result=passed
+METRIC name=fp64_matern32_svgp_easy_grad category=B_linalg value=6.92862e-14 budget=1e-09 unit=rel cell=local
+OUTCOME name=fp64_matern32_svgp_easy_grad result=passed
+METRIC name=fp64_matern32_svgp_lq_easy_bound category=B_linalg value=5.35298e-14 budget=1e-10 unit=rel cell=local
+OUTCOME name=fp64_matern32_svgp_lq_easy_bound result=passed
+METRIC name=fp64_matern32_svgp_lq_easy_grad category=B_linalg value=6.96962e-14 budget=1e-09 unit=rel cell=local
+OUTCOME name=fp64_matern32_svgp_lq_easy_grad result=passed
+METRIC name=fp64_matern32_stable_hard_bound category=B_linalg value=9.24074e-14 budget=1e-10 unit=rel cell=local
+OUTCOME name=fp64_matern32_stable_hard_bound result=passed
+METRIC name=fp64_matern32_stable_hard_grad category=B_linalg value=1.5507e-12 budget=1e-09 unit=rel cell=local
+OUTCOME name=fp64_matern32_stable_hard_grad result=passed
+METRIC name=fp64_matern32_lq_hard_bound category=B_linalg value=9.28402e-14 budget=1e-10 unit=rel cell=local
+OUTCOME name=fp64_matern32_lq_hard_bound result=passed
+METRIC name=fp64_matern32_lq_hard_grad category=B_linalg value=1.71263e-12 budget=1e-09 unit=rel cell=local
+OUTCOME name=fp64_matern32_lq_hard_grad result=passed
+METRIC name=fp64_matern32_legacy_hard_bound category=B_linalg value=5.45733e-10 budget=1e-10 unit=rel cell=local
+METRIC name=fp64_matern32_legacy_hard_grad category=B_linalg value=1.17016e-06 budget=1e-09 unit=rel cell=local
+METRIC name=fp64_matern32_svgp_hard_bound category=B_linalg value=9.56536e-14 budget=1e-10 unit=rel cell=local
+OUTCOME name=fp64_matern32_svgp_hard_bound result=passed
+METRIC name=fp64_matern32_svgp_hard_grad category=B_linalg value=1.01429e-12 budget=1e-09 unit=rel cell=local
+OUTCOME name=fp64_matern32_svgp_hard_grad result=passed
+METRIC name=fp64_matern32_svgp_lq_hard_bound category=B_linalg value=9.43551e-14 budget=1e-10 unit=rel cell=local
+OUTCOME name=fp64_matern32_svgp_lq_hard_bound result=passed
+METRIC name=fp64_matern32_svgp_lq_hard_grad category=B_linalg value=1.56082e-12 budget=1e-09 unit=rel cell=local
+OUTCOME name=fp64_matern32_svgp_lq_hard_grad result=passed
+
+Change from FP64 by the stages in FP32: DTCVAR bound (nats), then the relative change in
+the gradient of the kernel parameters and noise, then of all parameters including Z.
+Jitter is what the test adds to K_uu; GPc itself adds none unless a factorisation fails.
+"Refused": the guard would keep FP64.
+
+| Kernel | Jitter | N | M | Lengthscale | Noise sd | eta | product | kernel | kernel+product | kernel+solve+product |
+|---|---|---|---|---|---|---|---|---|---|---|
+| rbf | 0e+00 | 500 | 50 | 0.1 | 1.00 | 3.0e-05 | 1.5e-05, 1.3e-07, 1.2e-05 | 7.4e-04, 9.8e-06, 1.4e-03 | 7.3e-04, 9.8e-06, 1.4e-03 | 7.3e-04, 9.8e-06, 1.4e-03 |
+| rbf | 0e+00 | 500 | 50 | 0.1 | 0.30 | 3.3e-04 | 1.8e-04, 3.2e-07, 7.8e-06 | 3.2e-03, 3.4e-06, 7.3e-04 | 3.1e-03, 3.4e-06, 7.3e-04 | 3.0e-03, 3.4e-06, 7.3e-04 |
+| rbf | 0e+00 | 500 | 50 | 0.1 | 0.10 | 3.0e-03 | 6.2e-04, 1.8e-07, 8.8e-06 | 1.8e-02, 2.5e-06, 3.0e-04 (refused) | 1.9e-02, 2.6e-06, 3.0e-04 (refused) | 1.8e-02, 2.5e-06, 3.0e-04 (refused) |
+| rbf | 0e+00 | 500 | 50 | 0.1 | 0.01 | 3.0e-01 | 1.6e-01, 2.8e-07, 7.6e-06 (refused) | 1.7e+00, 2.6e-06, 1.8e-04 (refused) | 1.6e+00, 2.7e-06, 1.8e-04 (refused) | 1.6e+00, 2.7e-06, 1.9e-04 (refused) |
+| rbf | 0e+00 | 500 | 50 | 0.5 | 1.00 | 3.0e-05 | 4.7e-05, 3.4e-05, 2.6e-04 | 1.0e-01, 2.1e-02, 9.7e-01 | 1.0e-01, 1.9e-02, 9.4e-01 | 5.6e-01, 1.2e-01, 1.3e+00 |
+| rbf | 0e+00 | 500 | 50 | 0.5 | 0.30 | 3.3e-04 | 1.1e-03, 1.6e-04, 1.8e-03 | 2.0e+00, 1.2e-01, 3.5e+00 | 2.0e+00, 1.3e-01, 3.6e+00 | 7.3e+00, 4.2e-01, 5.0e+00 |
+| rbf | 0e+00 | 500 | 50 | 0.5 | 0.10 | 3.0e-03 | 8.2e-03, 7.1e-04, 8.1e-03 | 2.8e+01, 3.4e-01, 9.2e+00 (refused) | 2.8e+01, 3.3e-01, 9.1e+00 (refused) | 7.5e+01, 9.4e-01, 1.2e+01 (refused) |
+| rbf | 0e+00 | 500 | 50 | 0.5 | 0.01 | 3.0e-01 | 1.5e+00, 6.6e-03, 8.2e-02 (refused) | 3.3e+03, 8.9e+00, 2.4e+02 (refused) | 3.3e+03, 8.9e+00, 2.4e+02 (refused) | 7.8e+03, 2.3e+01, 3.1e+02 (refused) |
+| rbf | 0e+00 | 500 | 200 | 0.1 | 1.00 | 3.0e-05 | 3.6e-05, 8.8e-05, 7.3e-03 | 8.0e-04, 2.6e-04, 9.8e-03 | 8.4e-04, 1.5e-04, 9.7e-03 | 8.1e-04, 1.8e-04, 1.1e-02 |
+| rbf | 0e+00 | 500 | 200 | 0.1 | 0.30 | 3.3e-04 | 2.9e-04, 6.1e-04, 1.3e-02 | 7.6e-03, 7.9e-04, 2.2e-02 | 7.8e-03, 1.4e-03, 2.5e-02 | 8.0e-03, 1.3e-03, 2.7e-02 |
+| rbf | 0e+00 | 500 | 200 | 0.1 | 0.10 | 3.0e-03 | 5.0e-04, 7.9e-04, 2.0e-02 | 1.2e-01, 1.9e-03, 2.3e-02 (refused) | 1.2e-01, 1.1e-03, 2.5e-02 (refused) | 1.2e-01, 3.8e-03, 2.5e-02 (refused) |
+| rbf | 0e+00 | 500 | 200 | 0.1 | 0.01 | 3.0e-01 | 1.7e-01, 1.6e-03, 1.0e-02 (refused) | 1.6e+01, 5.1e-03, 2.0e-02 (refused) | 1.6e+01, 4.7e-03, 2.2e-02 (refused) | 1.7e+01, 5.3e-03, 2.7e-02 (refused) |
+| rbf | 0e+00 | 500 | 200 | 0.5 | 1.00 | 3.0e-05 | 4.1e-05, 1.0e-06, 9.8e-06 | 2.8e-04, 2.2e-05, 2.5e-05 | 2.1e-04, 2.4e-05, 3.1e-05 | 7.1e-04, 3.9e-05, 4.8e-05 |
+| rbf | 0e+00 | 500 | 200 | 0.5 | 0.30 | 3.3e-04 | 2.1e-04, 3.7e-06, 4.8e-05 | 3.8e-03, 6.5e-05, 8.2e-05 | 2.9e-03, 7.4e-05, 1.2e-04 | 1.1e-02, 1.4e-04, 1.8e-04 |
+| rbf | 0e+00 | 500 | 200 | 0.5 | 0.10 | 3.0e-03 | 2.0e-03, 9.7e-06, 1.3e-04 | 3.5e-02, 1.2e-04, 2.0e-04 (refused) | 2.5e-02, 1.4e-04, 3.4e-04 (refused) | 1.1e-01, 3.3e-04, 4.3e-04 (refused) |
+| rbf | 0e+00 | 500 | 200 | 0.5 | 0.01 | 3.0e-01 | 1.2e-01, 6.2e-04, 4.5e-03 (refused) | 2.5e+00, 2.6e-03, 4.0e-03 (refused) | 6.5e-01, 3.5e-03, 1.1e-02 (refused) | 9.4e+00, 1.2e-02, 1.5e-02 (refused) |
+| rbf | 0e+00 | 2000 | 50 | 0.1 | 1.00 | 1.2e-04 | 1.0e-04, 1.5e-07, 6.7e-06 | 2.2e-04, 8.6e-07, 2.5e-04 | 1.3e-04, 1.0e-06, 2.5e-04 | 1.3e-04, 9.6e-07, 2.5e-04 |
+| rbf | 0e+00 | 2000 | 50 | 0.1 | 0.30 | 1.3e-03 | 1.7e-03, 3.8e-07, 6.0e-06 | 5.0e-03, 1.5e-06, 6.7e-05 | 4.1e-03, 1.5e-06, 7.0e-05 | 3.8e-03, 1.6e-06, 6.7e-05 |
+| rbf | 0e+00 | 2000 | 50 | 0.1 | 0.10 | 1.2e-02 | 2.1e-04, 1.0e-07, 4.1e-06 | 5.1e-02, 1.6e-06, 3.7e-05 (refused) | 5.5e-02, 1.8e-06, 3.7e-05 (refused) | 5.2e-02, 1.7e-06, 3.8e-05 (refused) |
+| rbf | 0e+00 | 2000 | 50 | 0.1 | 0.01 | 1.2e+00 | 1.0e+00, 2.1e-07, 5.4e-06 (refused) | 5.2e+00, 1.7e-06, 4.9e-05 (refused) | 4.0e+00, 1.7e-06, 4.8e-05 (refused) | 4.0e+00, 1.7e-06, 4.9e-05 (refused) |
+| rbf | 0e+00 | 2000 | 50 | 0.5 | 1.00 | 1.2e-04 | 1.0e-05, 3.0e-04, 1.6e-03 | 6.7e-01, 1.1e-01, 3.2e+00 | 6.7e-01, 1.0e-01, 3.2e+00 | 1.9e+00, 3.5e-01, 4.0e+00 |
+| rbf | 0e+00 | 2000 | 50 | 0.5 | 0.30 | 1.3e-03 | 3.2e-03, 1.1e-03, 6.5e-03 | 1.2e+01, 2.4e-01, 6.8e+00 | 1.2e+01, 2.3e-01, 6.8e+00 | 3.1e+01, 6.4e-01, 8.8e+00 |
+| rbf | 0e+00 | 2000 | 50 | 0.5 | 0.10 | 1.2e-02 | 1.2e-02, 1.9e-03, 1.9e-02 | 1.3e+02, 8.4e-01, 2.3e+01 (refused) | 1.3e+02, 8.7e-01, 2.3e+01 (refused) | 3.2e+02, 2.1e+00, 3.0e+01 (refused) |
+| rbf | 0e+00 | 2000 | 50 | 0.5 | 0.01 | 1.2e+00 | 5.5e-01, 2.6e-02, 4.8e-01 (refused) | 1.4e+04, 3.0e+01, 8.3e+02 (refused) | 1.4e+04, 3.0e+01, 8.3e+02 (refused) | 3.3e+04, 7.5e+01, 1.1e+03 (refused) |
+| rbf | 0e+00 | 2000 | 200 | 0.1 | 1.00 | 1.2e-04 | 1.6e-04, 2.1e-04, 1.4e-02 | 3.8e-03, 2.5e-04, 2.0e-02 | 3.9e-03, 2.1e-04, 2.4e-02 | 3.8e-03, 3.5e-04, 2.2e-02 |
+| rbf | 0e+00 | 2000 | 200 | 0.1 | 0.30 | 1.3e-03 | 2.1e-03, 1.5e-03, 1.7e-02 | 3.3e-02, 6.4e-04, 2.0e-02 | 3.4e-02, 7.8e-04, 3.1e-02 | 3.1e-02, 9.1e-04, 2.1e-02 |
+| rbf | 0e+00 | 2000 | 200 | 0.1 | 0.10 | 1.2e-02 | 1.9e-04, 1.0e-03, 1.1e-02 | 4.9e-01, 2.0e-03, 1.9e-02 (refused) | 4.8e-01, 1.5e-03, 3.5e-02 (refused) | 4.7e-01, 3.6e-03, 3.0e-02 (refused) |
+| rbf | 0e+00 | 2000 | 200 | 0.1 | 0.01 | 1.2e+00 | 1.3e+00, 1.3e-03, 1.7e-02 (refused) | 6.9e+01, 4.0e-03, 2.2e-02 (refused) | 7.0e+01, 7.7e-03, 2.9e-02 (refused) | 7.1e+01, 5.7e-03, 2.4e-02 (refused) |
+| rbf | 0e+00 | 2000 | 200 | 0.5 | 1.00 | 1.2e-04 | 2.0e-04, 5.3e-06, 3.1e-05 | 1.1e-03, 5.8e-05, 7.0e-05 | 7.5e-04, 5.7e-05, 8.0e-05 | 2.9e-03, 1.1e-04, 1.5e-04 |
+| rbf | 0e+00 | 2000 | 200 | 0.5 | 0.30 | 1.3e-03 | 2.4e-03, 9.3e-06, 8.3e-05 | 1.4e-02, 8.5e-05, 1.2e-04 | 1.1e-02, 8.0e-05, 1.4e-04 | 4.0e-02, 1.9e-04, 2.6e-04 |
+| rbf | 0e+00 | 2000 | 200 | 0.5 | 0.10 | 1.2e-02 | 2.8e-03, 2.3e-05, 3.3e-04 | 1.3e-01, 2.6e-04, 3.7e-04 (refused) | 1.1e-01, 2.6e-04, 4.6e-04 (refused) | 3.9e-01, 6.4e-04, 9.0e-04 (refused) |
+| rbf | 0e+00 | 2000 | 200 | 0.5 | 0.01 | 1.2e+00 | 9.6e-01, 9.6e-04, 1.0e-02 (refused) | 8.6e+00, 8.1e-03, 1.1e-02 (refused) | 7.2e+00, 9.3e-03, 1.8e-02 (refused) | 2.8e+01, 1.7e-02, 2.3e-02 (refused) |
+| rbf | 0e+00 | 10000 | 50 | 0.1 | 1.00 | 6.0e-04 | 9.6e-04, 3.8e-07, 4.7e-06 | 5.5e-04, 5.1e-07, 3.3e-04 | 3.9e-04, 7.8e-07, 3.3e-04 | 4.1e-04, 7.7e-07, 3.3e-04 |
+| rbf | 0e+00 | 10000 | 50 | 0.1 | 0.30 | 6.6e-03 | 3.7e-03, 1.6e-07, 7.9e-06 | 1.2e-02, 7.2e-07, 1.1e-04 (refused) | 7.8e-03, 8.5e-07, 1.1e-04 (refused) | 7.1e-03, 8.3e-07, 1.1e-04 (refused) |
+| rbf | 0e+00 | 10000 | 50 | 0.1 | 0.10 | 6.0e-02 | 9.5e-02, 3.9e-07, 7.0e-06 (refused) | 1.2e-01, 9.2e-07, 6.1e-05 (refused) | 4.6e-02, 9.8e-07, 6.0e-05 (refused) | 3.8e-02, 9.8e-07, 6.0e-05 (refused) |
+| rbf | 0e+00 | 10000 | 50 | 0.1 | 0.01 | 6.0e+00 | 1.5e+00, 3.2e-07, 1.3e-05 (refused) | 1.3e+01, 1.1e-06, 4.5e-05 (refused) | 1.5e+01, 1.4e-06, 4.5e-05 (refused) | 1.4e+01, 1.4e-06, 4.6e-05 (refused) |
+| rbf | 0e+00 | 10000 | 50 | 0.5 | 1.00 | 6.0e-04 | 7.6e-04, 4.0e-04, 5.1e-03 | 8.9e+00, 1.5e-01, 5.1e+00 | 8.9e+00, 1.5e-01, 5.1e+00 | 1.4e+01, 3.7e-01, 5.9e+00 |
+| rbf | 0e+00 | 10000 | 50 | 0.5 | 0.30 | 6.6e-03 | 8.2e-03, 2.3e-03, 2.2e-02 | 8.0e+01, 5.6e-01, 1.7e+01 (refused) | 8.0e+01, 5.5e-01, 1.7e+01 (refused) | 1.7e+02, 1.4e+00, 2.0e+01 (refused) |
+| rbf | 0e+00 | 10000 | 50 | 0.5 | 0.10 | 6.0e-02 | 5.4e-02, 4.7e-03, 8.1e-02 (refused) | 7.3e+02, 2.8e+00, 8.3e+01 (refused) | 7.3e+02, 2.8e+00, 8.3e+01 (refused) | 1.6e+03, 6.7e+00, 9.9e+01 (refused) |
+| rbf | 0e+00 | 10000 | 50 | 0.5 | 0.01 | 6.0e+00 | 3.1e+01, 2.7e-01, 1.4e+00 (refused) | 7.4e+04, 1.3e+02, 3.8e+03 (refused) | 7.4e+04, 1.3e+02, 3.8e+03 (refused) | 1.6e+05, 3.1e+02, 4.6e+03 (refused) |
+| rbf | 0e+00 | 10000 | 200 | 0.1 | 1.00 | 6.0e-04 | 1.4e-03, 3.7e-04, 9.6e-03 | 4.6e-02, 7.7e-04, 3.0e-02 | 4.7e-02, 6.6e-04, 3.7e-02 | 4.7e-02, 6.2e-04, 2.9e-02 |
+| rbf | 0e+00 | 10000 | 200 | 0.1 | 0.30 | 6.6e-03 | 6.2e-03, 4.6e-04, 1.3e-02 | 4.4e-01, 2.2e-03, 3.1e-02 (refused) | 4.5e-01, 3.4e-03, 3.7e-02 (refused) | 4.5e-01, 1.4e-03, 3.5e-02 (refused) |
+| rbf | 0e+00 | 10000 | 200 | 0.1 | 0.10 | 6.0e-02 | 9.7e-02, 2.6e-03, 2.0e-02 (refused) | 3.2e+00, 3.1e-03, 2.4e-02 (refused) | 3.3e+00, 4.6e-03, 3.1e-02 (refused) | 3.4e+00, 1.3e-03, 2.9e-02 (refused) |
+| rbf | 0e+00 | 10000 | 200 | 0.1 | 0.01 | 6.0e+00 | 2.1e+00, 2.1e-03, 1.5e-02 (refused) | 3.2e+02, 3.4e-03, 1.6e-02 (refused) | 3.2e+02, 3.0e-03, 2.6e-02 (refused) | 3.3e+02, 4.1e-03, 2.0e-02 (refused) |
+| rbf | 0e+00 | 10000 | 200 | 0.5 | 1.00 | 6.0e-04 | 1.3e-05, 6.7e-06, 5.7e-05 | 7.6e-03, 7.0e-05, 1.2e-04 | 8.6e-03, 7.0e-05, 1.5e-04 | 2.0e-02, 1.3e-04, 2.0e-04 |
+| rbf | 0e+00 | 10000 | 200 | 0.5 | 0.30 | 6.6e-03 | 4.3e-03, 8.7e-06, 2.3e-04 | 8.4e-02, 2.4e-04, 4.2e-04 (refused) | 7.5e-02, 2.6e-04, 5.1e-04 (refused) | 2.3e-01, 4.3e-04, 7.4e-04 (refused) |
+| rbf | 0e+00 | 10000 | 200 | 0.5 | 0.10 | 6.0e-02 | 3.0e-01, 3.3e-04, 1.6e-03 (refused) | 6.9e-01, 1.1e-03, 1.8e-03 (refused) | 6.9e-01, 1.1e-03, 2.2e-03 (refused) | 2.3e+00, 2.6e-03, 3.8e-03 (refused) |
+| rbf | 0e+00 | 10000 | 200 | 0.5 | 0.01 | 6.0e+00 | 1.4e+01, 4.5e-03, 3.7e-02 (refused) | 3.9e+01, 3.8e-02, 4.6e-02 (refused) | 5.7e+01, 3.4e-02, 8.6e-02 (refused) | 1.3e+02, 4.4e-02, 9.1e-02 (refused) |
+| matern32 | 0e+00 | 500 | 50 | 0.1 | 1.00 | 3.0e-05 | 4.3e-05, 2.0e-07, 6.4e-07 | 1.0e-04, 9.8e-07, 4.6e-04 | 6.8e-05, 1.1e-06, 4.6e-04 | 7.3e-05, 1.0e-06, 4.6e-04 |
+| matern32 | 0e+00 | 500 | 50 | 0.1 | 0.30 | 3.3e-04 | 2.3e-04, 9.8e-08, 7.2e-07 | 1.7e-03, 1.3e-06, 2.5e-04 | 1.4e-03, 1.3e-06, 2.5e-04 | 1.5e-03, 1.3e-06, 2.5e-04 |
+| matern32 | 0e+00 | 500 | 50 | 0.1 | 0.10 | 3.0e-03 | 4.0e-04, 6.8e-08, 6.0e-07 | 1.7e-02, 1.5e-06, 2.2e-04 (refused) | 1.8e-02, 1.5e-06, 2.2e-04 (refused) | 1.8e-02, 1.5e-06, 2.2e-04 (refused) |
+| matern32 | 0e+00 | 500 | 50 | 0.1 | 0.01 | 3.0e-01 | 1.6e-01, 7.3e-08, 6.5e-07 (refused) | 1.7e+00, 1.5e-06, 2.2e-04 (refused) | 1.5e+00, 1.5e-06, 2.2e-04 (refused) | 1.5e+00, 1.5e-06, 2.2e-04 (refused) |
+| matern32 | 0e+00 | 500 | 50 | 0.5 | 1.00 | 3.0e-05 | 3.0e-05, 1.8e-06, 8.0e-06 | 4.9e-05, 2.8e-06, 4.7e-04 | 9.5e-05, 4.5e-06, 4.7e-04 | 7.9e-05, 4.2e-06, 3.8e-04 |
+| matern32 | 0e+00 | 500 | 50 | 0.5 | 0.30 | 3.3e-04 | 1.8e-04, 6.9e-06, 1.8e-05 | 7.0e-04, 8.7e-06, 1.0e-03 | 8.9e-04, 8.7e-06, 1.0e-03 | 6.1e-04, 6.9e-06, 8.7e-04 |
+| matern32 | 0e+00 | 500 | 50 | 0.5 | 0.10 | 3.0e-03 | 4.0e-04, 3.6e-06, 2.6e-05 | 7.4e-03, 8.8e-06, 1.5e-03 (refused) | 8.7e-03, 1.2e-05, 1.5e-03 (refused) | 7.9e-03, 8.6e-06, 1.4e-03 (refused) |
+| matern32 | 0e+00 | 500 | 50 | 0.5 | 0.01 | 3.0e-01 | 7.4e-02, 3.7e-06, 1.9e-05 (refused) | 1.5e-01, 3.3e-06, 4.0e-04 (refused) | 2.8e-01, 7.7e-06, 4.0e-04 (refused) | 4.1e-01, 9.4e-06, 4.1e-04 (refused) |
+| matern32 | 0e+00 | 500 | 200 | 0.1 | 1.00 | 3.0e-05 | 5.6e-05, 3.3e-07, 2.7e-06 | 6.1e-04, 1.6e-05, 1.0e-03 | 5.6e-04, 1.6e-05, 1.0e-03 | 5.4e-04, 1.5e-05, 1.1e-03 |
+| matern32 | 0e+00 | 500 | 200 | 0.1 | 0.30 | 3.3e-04 | 2.5e-04, 2.6e-07, 2.7e-06 | 3.6e-03, 8.6e-06, 6.9e-04 | 3.3e-03, 8.8e-06, 6.9e-04 | 3.0e-03, 8.3e-06, 6.9e-04 |
+| matern32 | 0e+00 | 500 | 200 | 0.1 | 0.10 | 3.0e-03 | 1.8e-04, 2.5e-07, 3.7e-06 | 2.1e-02, 6.9e-06, 7.6e-04 (refused) | 2.1e-02, 7.1e-06, 7.6e-04 (refused) | 1.9e-02, 6.8e-06, 7.7e-04 (refused) |
+| matern32 | 0e+00 | 500 | 200 | 0.1 | 0.01 | 3.0e-01 | 9.5e-02, 3.3e-07, 1.7e-06 (refused) | 2.0e+00, 7.9e-06, 7.1e-04 (refused) | 1.9e+00, 8.0e-06, 7.1e-04 (refused) | 1.7e+00, 7.7e-06, 7.1e-04 (refused) |
+| matern32 | 0e+00 | 500 | 200 | 0.5 | 1.00 | 3.0e-05 | 3.0e-05, 2.3e-06, 1.1e-05 | 4.7e-05, 6.5e-06, 5.6e-04 | 9.0e-05, 5.7e-06, 5.6e-04 | 7.9e-05, 6.2e-06, 7.7e-04 |
+| matern32 | 0e+00 | 500 | 200 | 0.5 | 0.30 | 3.3e-04 | 1.6e-04, 2.5e-05, 6.4e-05 | 4.7e-04, 5.9e-05, 3.2e-03 | 6.7e-04, 4.6e-05, 3.2e-03 | 3.2e-04, 6.1e-05, 4.9e-03 |
+| matern32 | 0e+00 | 500 | 200 | 0.5 | 0.10 | 3.0e-03 | 7.1e-04, 3.8e-05, 1.1e-04 | 3.7e-03, 6.9e-05, 4.0e-03 (refused) | 5.2e-03, 4.6e-05, 4.0e-03 (refused) | 2.5e-03, 3.2e-05, 5.0e-03 (refused) |
+| matern32 | 0e+00 | 500 | 200 | 0.5 | 0.01 | 3.0e-01 | 8.7e-02, 5.1e-05, 1.5e-04 (refused) | 2.2e-01, 3.8e-05, 2.2e-03 (refused) | 3.5e-01, 5.4e-05, 2.2e-03 (refused) | 5.2e-02, 2.8e-05, 3.6e-03 (refused) |
+| matern32 | 0e+00 | 2000 | 50 | 0.1 | 1.00 | 1.2e-04 | 1.4e-05, 9.4e-08, 1.0e-06 | 4.4e-04, 7.1e-07, 1.9e-04 | 4.2e-04, 6.9e-07, 1.9e-04 | 4.2e-04, 7.0e-07, 1.9e-04 |
+| matern32 | 0e+00 | 2000 | 50 | 0.1 | 0.30 | 1.3e-03 | 5.7e-04, 1.1e-07, 8.1e-07 | 4.9e-03, 8.2e-07, 6.1e-05 | 4.1e-03, 8.3e-07, 6.1e-05 | 4.0e-03, 8.2e-07, 6.1e-05 |
+| matern32 | 0e+00 | 2000 | 50 | 0.1 | 0.10 | 1.2e-02 | 1.4e-03, 9.7e-08, 8.4e-07 | 4.9e-02, 9.0e-07, 5.2e-05 (refused) | 5.1e-02, 9.3e-07, 5.2e-05 (refused) | 5.0e-02, 9.2e-07, 5.2e-05 (refused) |
+| matern32 | 0e+00 | 2000 | 50 | 0.1 | 0.01 | 1.2e+00 | 2.7e-01, 7.0e-08, 6.0e-07 (refused) | 5.0e+00, 9.3e-07, 5.6e-05 (refused) | 4.7e+00, 9.6e-07, 5.7e-05 (refused) | 4.8e+00, 9.4e-07, 5.6e-05 (refused) |
+| matern32 | 0e+00 | 2000 | 50 | 0.5 | 1.00 | 1.2e-04 | 1.1e-04, 2.0e-06, 9.9e-06 | 1.3e-04, 3.5e-06, 1.2e-04 | 3.6e-05, 3.2e-06, 1.2e-04 | 1.0e-04, 7.6e-06, 2.0e-04 |
+| matern32 | 0e+00 | 2000 | 50 | 0.5 | 0.30 | 1.3e-03 | 1.5e-03, 5.0e-06, 2.2e-05 | 1.1e-03, 2.9e-06, 2.5e-04 | 1.4e-04, 2.8e-06, 2.4e-04 | 8.0e-04, 5.4e-06, 1.4e-04 |
+| matern32 | 0e+00 | 2000 | 50 | 0.5 | 0.10 | 1.2e-02 | 4.5e-03, 3.9e-06, 3.4e-05 | 8.0e-03, 2.1e-06, 2.1e-04 (refused) | 2.2e-03, 2.4e-06, 2.1e-04 (refused) | 1.5e-04, 7.0e-06, 9.0e-05 (refused) |
+| matern32 | 0e+00 | 2000 | 50 | 0.5 | 0.01 | 1.2e+00 | 1.6e+00, 3.0e-06, 2.4e-05 (refused) | 3.2e-01, 1.7e-06, 7.2e-05 (refused) | 1.4e+00, 4.7e-06, 7.6e-05 (refused) | 1.4e+00, 6.0e-06, 7.3e-05 (refused) |
+| matern32 | 0e+00 | 2000 | 200 | 0.1 | 1.00 | 1.2e-04 | 8.2e-05, 4.0e-07, 3.6e-06 | 3.2e-05, 2.6e-06, 4.4e-04 | 1.2e-04, 2.6e-06, 4.4e-04 | 1.9e-04, 2.7e-06, 4.4e-04 |
+| matern32 | 0e+00 | 2000 | 200 | 0.1 | 0.30 | 1.3e-03 | 7.5e-04, 2.4e-07, 3.4e-06 | 9.9e-04, 2.8e-06, 2.7e-04 | 2.1e-04, 2.8e-06, 2.7e-04 | 9.3e-04, 2.9e-06, 2.7e-04 |
+| matern32 | 0e+00 | 2000 | 200 | 0.1 | 0.10 | 1.2e-02 | 5.1e-04, 1.7e-07, 2.3e-06 | 1.9e-02, 1.6e-06, 1.7e-04 (refused) | 2.1e-02, 1.7e-06, 1.7e-04 (refused) | 1.3e-02, 1.6e-06, 1.7e-04 (refused) |
+| matern32 | 0e+00 | 2000 | 200 | 0.1 | 0.01 | 1.2e+00 | 5.3e-01, 2.7e-07, 1.3e-06 (refused) | 2.2e+00, 1.4e-06, 1.6e-04 (refused) | 2.3e+00, 1.5e-06, 1.6e-04 (refused) | 1.5e+00, 1.4e-06, 1.6e-04 (refused) |
+| matern32 | 0e+00 | 2000 | 200 | 0.5 | 1.00 | 1.2e-04 | 1.4e-04, 1.4e-05, 9.5e-05 | 3.0e-04, 4.9e-05, 3.9e-03 | 4.7e-04, 5.6e-05, 3.9e-03 | 2.3e-04, 4.8e-05, 8.5e-03 |
+| matern32 | 0e+00 | 2000 | 200 | 0.5 | 0.30 | 1.3e-03 | 1.5e-03, 2.2e-05, 9.8e-05 | 2.0e-03, 3.7e-05, 3.8e-03 | 3.4e-03, 3.9e-05, 3.8e-03 | 3.3e-03, 4.7e-05, 8.0e-03 |
+| matern32 | 0e+00 | 2000 | 200 | 0.5 | 0.10 | 1.2e-02 | 6.9e-03, 2.9e-05, 1.6e-04 | 1.3e-02, 4.9e-05, 2.7e-03 (refused) | 1.6e-02, 5.1e-05, 2.7e-03 (refused) | 2.5e-02, 6.7e-05, 5.0e-03 (refused) |
+| matern32 | 0e+00 | 2000 | 200 | 0.5 | 0.01 | 1.2e+00 | 1.5e+00, 2.4e-05, 1.3e-04 (refused) | 1.6e-02, 7.2e-06, 5.6e-04 (refused) | 1.7e+00, 3.8e-05, 5.8e-04 (refused) | 3.0e+00, 5.5e-05, 8.0e-04 (refused) |
+| matern32 | 0e+00 | 10000 | 50 | 0.1 | 1.00 | 6.0e-04 | 6.4e-04, 1.7e-07, 3.3e-06 | 6.1e-04, 5.0e-07, 1.0e-04 | 1.2e-04, 4.6e-07, 9.9e-05 | 8.3e-06, 4.8e-07, 9.9e-05 |
+| matern32 | 0e+00 | 10000 | 50 | 0.1 | 0.30 | 6.6e-03 | 1.8e-02, 4.8e-07, 2.4e-06 | 1.6e-02, 5.1e-07, 1.4e-05 (refused) | 3.5e-02, 8.1e-07, 1.4e-05 (refused) | 3.4e-02, 8.0e-07, 1.4e-05 (refused) |
+| matern32 | 0e+00 | 10000 | 50 | 0.1 | 0.10 | 6.0e-02 | 3.8e-02, 2.2e-07, 2.8e-06 (refused) | 1.6e-01, 5.6e-07, 2.1e-05 (refused) | 2.0e-01, 6.2e-07, 2.1e-05 (refused) | 1.9e-01, 6.1e-07, 2.1e-05 (refused) |
+| matern32 | 0e+00 | 10000 | 50 | 0.1 | 0.01 | 6.0e+00 | 3.9e+00, 3.3e-07, 3.9e-06 (refused) | 1.7e+01, 6.0e-07, 2.9e-05 (refused) | 1.5e+01, 5.8e-07, 2.9e-05 (refused) | 1.5e+01, 5.9e-07, 2.9e-05 (refused) |
+| matern32 | 0e+00 | 10000 | 50 | 0.5 | 1.00 | 6.0e-04 | 1.8e-03, 7.6e-06, 3.3e-05 | 1.3e-03, 4.7e-06, 1.4e-03 | 2.0e-04, 8.6e-06, 1.4e-03 | 9.0e-04, 1.8e-05, 1.1e-03 |
+| matern32 | 0e+00 | 10000 | 50 | 0.5 | 0.30 | 6.6e-03 | 1.5e-02, 8.8e-06, 6.9e-05 | 1.7e-02, 8.0e-06, 1.2e-03 (refused) | 8.9e-04, 7.1e-06, 1.2e-03 (refused) | 3.0e-03, 8.2e-06, 9.6e-04 (refused) |
+| matern32 | 0e+00 | 10000 | 50 | 0.5 | 0.10 | 6.0e-02 | 1.1e-01, 4.7e-06, 2.9e-05 (refused) | 9.3e-02, 5.0e-06, 5.6e-04 (refused) | 9.5e-03, 4.3e-06, 5.7e-04 (refused) | 6.5e-03, 5.7e-06, 4.8e-04 (refused) |
+| matern32 | 0e+00 | 10000 | 50 | 0.5 | 0.01 | 6.0e+00 | 2.7e+00, 3.2e-06, 5.2e-05 (refused) | 2.6e+00, 1.3e-06, 1.1e-04 (refused) | 3.9e+00, 3.5e-06, 1.1e-04 (refused) | 1.2e+00, 2.9e-06, 1.2e-04 (refused) |
+| matern32 | 0e+00 | 10000 | 200 | 0.1 | 1.00 | 6.0e-04 | 5.8e-04, 5.3e-07, 8.1e-06 | 2.3e-04, 2.1e-06, 3.3e-04 | 8.0e-04, 2.7e-06, 3.3e-04 | 1.3e-03, 2.7e-06, 3.3e-04 |
+| matern32 | 0e+00 | 10000 | 200 | 0.1 | 0.30 | 6.6e-03 | 1.6e-02, 1.1e-06, 8.0e-06 | 6.5e-03, 1.1e-06, 5.6e-05 (refused) | 2.4e-02, 1.8e-06, 5.5e-05 (refused) | 1.9e-02, 1.6e-06, 5.5e-05 (refused) |
+| matern32 | 0e+00 | 10000 | 200 | 0.1 | 0.10 | 6.0e-02 | 3.3e-02, 6.9e-07, 6.2e-06 (refused) | 5.5e-02, 8.1e-07, 6.4e-05 (refused) | 6.4e-02, 6.2e-07, 6.5e-05 (refused) | 1.9e-02, 4.2e-07, 6.5e-05 (refused) |
+| matern32 | 0e+00 | 10000 | 200 | 0.1 | 0.01 | 6.0e+00 | 4.9e+00, 1.1e-06, 7.2e-06 (refused) | 5.2e+00, 7.7e-07, 6.7e-05 (refused) | 1.8e+00, 7.5e-07, 6.7e-05 (refused) | 2.2e+00, 6.3e-07, 6.7e-05 (refused) |
+| matern32 | 0e+00 | 10000 | 200 | 0.5 | 1.00 | 6.0e-04 | 1.7e-03, 2.4e-05, 9.6e-05 | 1.6e-03, 3.4e-05, 1.5e-03 | 3.0e-03, 3.8e-05, 1.5e-03 | 2.8e-03, 3.5e-05, 1.5e-03 |
+| matern32 | 0e+00 | 10000 | 200 | 0.5 | 0.30 | 6.6e-03 | 1.7e-02, 4.1e-05, 1.6e-04 | 9.6e-03, 5.3e-05, 3.3e-03 (refused) | 2.8e-02, 7.8e-05, 3.3e-03 (refused) | 3.0e-02, 8.4e-05, 3.3e-03 (refused) |
+| matern32 | 0e+00 | 10000 | 200 | 0.5 | 0.10 | 6.0e-02 | 8.7e-02, 2.8e-05, 2.1e-04 (refused) | 3.1e-02, 2.0e-05, 1.6e-03 (refused) | 1.1e-01, 3.0e-05, 1.7e-03 (refused) | 1.7e-01, 7.8e-05, 2.0e-03 (refused) |
+| matern32 | 0e+00 | 10000 | 200 | 0.5 | 0.01 | 6.0e+00 | 1.0e+00, 1.7e-05, 1.1e-04 (refused) | 1.6e-01, 1.7e-06, 2.9e-04 (refused) | 1.7e+00, 1.0e-05, 2.9e-04 (refused) | 1.1e+01, 3.9e-05, 4.5e-04 (refused) |
+| rbf | 1e-06 | 500 | 50 | 0.1 | 1.00 | 3.0e-05 | 2.7e-05, 2.2e-07, 1.4e-05 | 7.4e-04, 9.8e-06, 1.4e-03 | 7.2e-04, 9.8e-06, 1.4e-03 | 7.1e-04, 9.8e-06, 1.4e-03 |
+| rbf | 1e-06 | 500 | 50 | 0.1 | 0.30 | 3.3e-04 | 1.1e-04, 2.1e-07, 1.1e-05 | 3.2e-03, 3.4e-06, 7.3e-04 | 2.9e-03, 3.5e-06, 7.3e-04 | 2.9e-03, 3.4e-06, 7.3e-04 |
+| rbf | 1e-06 | 500 | 50 | 0.1 | 0.10 | 3.0e-03 | 8.1e-04, 2.1e-07, 7.8e-06 | 1.8e-02, 2.5e-06, 3.0e-04 (refused) | 1.7e-02, 2.5e-06, 3.0e-04 (refused) | 1.7e-02, 2.5e-06, 3.0e-04 (refused) |
+| rbf | 1e-06 | 500 | 50 | 0.1 | 0.01 | 3.0e-01 | 1.7e-01, 2.2e-07, 7.5e-06 (refused) | 1.7e+00, 2.6e-06, 1.8e-04 (refused) | 1.5e+00, 2.7e-06, 1.8e-04 (refused) | 1.5e+00, 2.6e-06, 1.8e-04 (refused) |
+| rbf | 1e-06 | 500 | 50 | 0.5 | 1.00 | 3.0e-05 | 4.1e-05, 1.5e-06, 1.6e-05 | 1.4e-05, 2.4e-06, 9.3e-05 | 6.2e-05, 2.5e-06, 9.6e-05 | 3.7e-05, 4.9e-06, 1.0e-04 |
+| rbf | 1e-06 | 500 | 50 | 0.5 | 0.30 | 3.3e-04 | 2.1e-04, 5.3e-06, 6.5e-05 | 9.9e-04, 3.3e-05, 8.9e-04 | 1.9e-03, 2.6e-05, 9.0e-04 | 4.8e-04, 3.7e-05, 1.2e-03 |
+| rbf | 1e-06 | 500 | 50 | 0.5 | 0.10 | 3.0e-03 | 2.1e-03, 2.4e-05, 2.0e-04 | 1.8e-02, 6.2e-05, 5.1e-03 (refused) | 2.7e-02, 4.7e-05, 5.1e-03 (refused) | 7.4e-03, 9.4e-05, 6.8e-03 (refused) |
+| rbf | 1e-06 | 500 | 50 | 0.5 | 0.01 | 3.0e-01 | 1.3e-01, 6.0e-04, 4.7e-03 (refused) | 1.2e+00, 1.4e-03, 2.8e-02 (refused) | 3.1e+00, 2.5e-03, 3.0e-02 (refused) | 2.8e+00, 2.4e-03, 3.6e-02 (refused) |
+| rbf | 1e-06 | 500 | 200 | 0.1 | 1.00 | 3.0e-05 | 4.6e-05, 9.1e-06, 3.6e-04 | 1.4e-05, 5.8e-05, 7.8e-03 | 2.5e-05, 6.2e-05, 7.9e-03 | 6.6e-05, 5.6e-05, 7.8e-03 |
+| rbf | 1e-06 | 500 | 200 | 0.1 | 0.30 | 3.3e-04 | 2.2e-04, 4.1e-05, 6.9e-04 | 5.8e-04, 1.3e-04, 1.4e-02 | 3.0e-04, 1.6e-04, 1.4e-02 | 6.4e-04, 1.1e-04, 1.4e-02 |
+| rbf | 1e-06 | 500 | 200 | 0.1 | 0.10 | 3.0e-03 | 1.2e-03, 1.1e-04, 9.4e-04 | 3.3e-02, 3.2e-04, 8.1e-03 (refused) | 3.3e-02, 3.5e-04, 8.3e-03 (refused) | 4.2e-02, 3.9e-04, 8.2e-03 (refused) |
+| rbf | 1e-06 | 500 | 200 | 0.1 | 0.01 | 3.0e-01 | 2.0e-01, 2.5e-05, 1.3e-03 (refused) | 2.3e+00, 5.7e-04, 4.9e-03 (refused) | 2.5e+00, 4.8e-04, 5.0e-03 (refused) | 2.9e+00, 7.7e-04, 5.0e-03 (refused) |
+| rbf | 1e-06 | 500 | 200 | 0.5 | 1.00 | 3.0e-05 | 4.1e-05, 1.0e-06, 9.8e-06 | 2.8e-04, 2.2e-05, 2.5e-05 | 2.1e-04, 2.4e-05, 3.1e-05 | 7.1e-04, 3.9e-05, 4.8e-05 |
+| rbf | 1e-06 | 500 | 200 | 0.5 | 0.30 | 3.3e-04 | 2.1e-04, 3.7e-06, 4.8e-05 | 3.8e-03, 6.5e-05, 8.2e-05 | 2.9e-03, 7.4e-05, 1.2e-04 | 1.1e-02, 1.4e-04, 1.8e-04 |
+| rbf | 1e-06 | 500 | 200 | 0.5 | 0.10 | 3.0e-03 | 2.0e-03, 9.7e-06, 1.3e-04 | 3.5e-02, 1.2e-04, 2.0e-04 (refused) | 2.5e-02, 1.4e-04, 3.4e-04 (refused) | 1.1e-01, 3.3e-04, 4.3e-04 (refused) |
+| rbf | 1e-06 | 500 | 200 | 0.5 | 0.01 | 3.0e-01 | 1.2e-01, 6.2e-04, 4.5e-03 (refused) | 2.5e+00, 2.6e-03, 4.0e-03 (refused) | 6.5e-01, 3.5e-03, 1.1e-02 (refused) | 9.4e+00, 1.2e-02, 1.5e-02 (refused) |
+| rbf | 1e-06 | 2000 | 50 | 0.1 | 1.00 | 1.2e-04 | 1.4e-04, 2.4e-07, 4.2e-06 | 2.2e-04, 8.6e-07, 2.5e-04 | 1.2e-04, 1.0e-06, 2.5e-04 | 9.6e-05, 1.0e-06, 2.5e-04 |
+| rbf | 1e-06 | 2000 | 50 | 0.1 | 0.30 | 1.3e-03 | 2.0e-03, 4.0e-07, 4.6e-06 | 5.0e-03, 1.5e-06, 6.8e-05 | 3.4e-03, 1.6e-06, 7.0e-05 | 3.1e-03, 1.5e-06, 7.0e-05 |
+| rbf | 1e-06 | 2000 | 50 | 0.1 | 0.10 | 1.2e-02 | 1.4e-03, 5.1e-08, 4.5e-06 | 5.1e-02, 1.6e-06, 3.7e-05 (refused) | 5.0e-02, 1.7e-06, 3.7e-05 (refused) | 4.9e-02, 1.7e-06, 3.6e-05 (refused) |
+| rbf | 1e-06 | 2000 | 50 | 0.1 | 0.01 | 1.2e+00 | 1.4e+00, 2.9e-07, 6.4e-06 (refused) | 5.2e+00, 1.7e-06, 4.9e-05 (refused) | 3.8e+00, 1.7e-06, 4.9e-05 (refused) | 3.6e+00, 1.7e-06, 4.8e-05 (refused) |
+| rbf | 1e-06 | 2000 | 50 | 0.5 | 1.00 | 1.2e-04 | 2.0e-04, 1.3e-05, 6.9e-05 | 1.6e-04, 1.7e-05, 1.7e-04 | 5.1e-04, 1.6e-05, 1.6e-04 | 8.6e-05, 9.5e-06, 3.4e-04 |
+| rbf | 1e-06 | 2000 | 50 | 0.5 | 0.30 | 1.3e-03 | 2.4e-03, 7.8e-05, 3.1e-04 | 6.2e-03, 2.9e-05, 1.2e-03 | 9.7e-03, 3.1e-05, 1.2e-03 | 3.0e-03, 6.2e-05, 2.3e-03 |
+| rbf | 1e-06 | 2000 | 50 | 0.5 | 0.10 | 1.2e-02 | 3.0e-03, 4.7e-05, 1.3e-03 | 6.8e-02, 1.5e-04, 3.8e-03 (refused) | 8.0e-02, 1.6e-04, 3.8e-03 (refused) | 7.0e-02, 1.7e-04, 7.3e-03 (refused) |
+| rbf | 1e-06 | 2000 | 50 | 0.5 | 0.01 | 1.2e+00 | 9.1e-01, 9.8e-04, 1.0e-02 (refused) | 3.9e+00, 1.2e-02, 3.5e-02 (refused) | 5.3e+00, 1.3e-02, 3.7e-02 (refused) | 1.1e+01, 2.5e-02, 4.9e-02 (refused) |
+| rbf | 1e-06 | 2000 | 200 | 0.1 | 1.00 | 1.2e-04 | 1.7e-04, 1.7e-05, 9.7e-04 | 8.0e-04, 1.3e-04, 7.7e-03 | 6.8e-04, 1.3e-04, 7.8e-03 | 3.3e-04, 1.3e-04, 8.0e-03 |
+| rbf | 1e-06 | 2000 | 200 | 0.1 | 0.30 | 1.3e-03 | 2.1e-03, 1.1e-04, 1.1e-03 | 3.9e-03, 2.0e-04, 8.1e-03 | 2.0e-03, 1.5e-04, 8.4e-03 | 1.9e-04, 2.8e-04, 8.9e-03 |
+| rbf | 1e-06 | 2000 | 200 | 0.1 | 0.10 | 1.2e-02 | 1.9e-03, 2.3e-04, 1.4e-03 | 1.3e-01, 1.9e-04, 5.1e-03 (refused) | 1.3e-01, 2.4e-04, 5.2e-03 (refused) | 1.5e-01, 3.6e-04, 6.1e-03 (refused) |
+| rbf | 1e-06 | 2000 | 200 | 0.1 | 0.01 | 1.2e+00 | 1.8e+00, 1.3e-04, 1.1e-03 (refused) | 1.9e+01, 5.2e-04, 2.7e-03 (refused) | 2.1e+01, 6.8e-04, 3.1e-03 (refused) | 2.2e+01, 6.8e-04, 3.2e-03 (refused) |
+| rbf | 1e-06 | 2000 | 200 | 0.5 | 1.00 | 1.2e-04 | 2.0e-04, 5.3e-06, 3.1e-05 | 1.1e-03, 5.8e-05, 7.0e-05 | 7.5e-04, 5.7e-05, 8.0e-05 | 2.9e-03, 1.1e-04, 1.5e-04 |
+| rbf | 1e-06 | 2000 | 200 | 0.5 | 0.30 | 1.3e-03 | 2.4e-03, 9.3e-06, 8.3e-05 | 1.4e-02, 8.5e-05, 1.2e-04 | 1.1e-02, 8.0e-05, 1.4e-04 | 4.0e-02, 1.9e-04, 2.6e-04 |
+| rbf | 1e-06 | 2000 | 200 | 0.5 | 0.10 | 1.2e-02 | 2.8e-03, 2.3e-05, 3.3e-04 | 1.3e-01, 2.6e-04, 3.7e-04 (refused) | 1.1e-01, 2.6e-04, 4.6e-04 (refused) | 3.9e-01, 6.4e-04, 9.0e-04 (refused) |
+| rbf | 1e-06 | 2000 | 200 | 0.5 | 0.01 | 1.2e+00 | 9.6e-01, 9.6e-04, 1.0e-02 (refused) | 8.6e+00, 8.1e-03, 1.1e-02 (refused) | 7.2e+00, 9.3e-03, 1.8e-02 (refused) | 2.8e+01, 1.7e-02, 2.3e-02 (refused) |
+| rbf | 1e-06 | 10000 | 50 | 0.1 | 1.00 | 6.0e-04 | 9.9e-04, 3.8e-07, 4.3e-06 | 5.5e-04, 5.1e-07, 3.3e-04 | 3.4e-05, 6.7e-07, 3.3e-04 | 2.5e-04, 6.7e-07, 3.3e-04 |
+| rbf | 1e-06 | 10000 | 50 | 0.1 | 0.30 | 6.6e-03 | 3.6e-03, 2.1e-07, 7.7e-06 | 1.2e-02, 7.2e-07, 1.1e-04 (refused) | 6.6e-03, 8.3e-07, 1.1e-04 (refused) | 5.6e-03, 8.1e-07, 1.1e-04 (refused) |
+| rbf | 1e-06 | 10000 | 50 | 0.1 | 0.10 | 6.0e-02 | 8.5e-02, 3.7e-07, 5.8e-06 (refused) | 1.2e-01, 9.2e-07, 6.1e-05 (refused) | 3.5e-02, 1.0e-06, 6.0e-05 (refused) | 2.5e-02, 1.0e-06, 6.2e-05 (refused) |
+| rbf | 1e-06 | 10000 | 50 | 0.1 | 0.01 | 6.0e+00 | 1.7e-01, 3.2e-07, 8.6e-06 (refused) | 1.3e+01, 1.1e-06, 4.4e-05 (refused) | 1.6e+01, 1.4e-06, 4.5e-05 (refused) | 1.5e+01, 1.4e-06, 4.6e-05 (refused) |
+| rbf | 1e-06 | 10000 | 50 | 0.5 | 1.00 | 6.0e-04 | 1.4e-05, 1.3e-05, 1.7e-04 | 2.6e-03, 2.6e-05, 1.1e-03 | 3.6e-03, 3.9e-05, 1.1e-03 | 3.8e-03, 3.7e-05, 1.4e-03 |
+| rbf | 1e-06 | 10000 | 50 | 0.5 | 0.30 | 6.6e-03 | 4.4e-03, 1.9e-05, 9.2e-04 | 1.6e-02, 8.0e-05, 4.6e-03 (refused) | 7.0e-03, 1.2e-04, 4.5e-03 (refused) | 2.6e-02, 8.1e-05, 6.0e-03 (refused) |
+| rbf | 1e-06 | 10000 | 50 | 0.5 | 0.10 | 6.0e-02 | 3.0e-01, 6.1e-04, 2.3e-03 (refused) | 6.8e-02, 3.7e-04, 1.3e-02 (refused) | 7.1e-02, 3.9e-04, 1.4e-02 (refused) | 3.8e-01, 9.8e-04, 1.8e-02 (refused) |
+| rbf | 1e-06 | 10000 | 50 | 0.5 | 0.01 | 6.0e+00 | 1.4e+01, 4.6e-03, 9.8e-03 (refused) | 3.7e+01, 1.1e-01, 8.4e-02 (refused) | 1.8e+01, 1.0e-01, 8.5e-02 (refused) | 8.5e+01, 2.3e-01, 1.4e-01 (refused) |
+| rbf | 1e-06 | 10000 | 200 | 0.1 | 1.00 | 6.0e-04 | 1.6e-03, 3.3e-05, 9.4e-04 | 5.1e-02, 5.7e-04, 1.9e-02 | 5.2e-02, 5.9e-04, 2.0e-02 | 5.3e-02, 6.0e-04, 2.0e-02 |
+| rbf | 1e-06 | 10000 | 200 | 0.1 | 0.30 | 6.6e-03 | 5.2e-03, 2.8e-05, 9.6e-04 | 3.7e-01, 9.6e-04, 1.6e-02 (refused) | 3.7e-01, 1.1e-03, 1.6e-02 (refused) | 3.8e-01, 8.8e-04, 1.6e-02 (refused) |
+| rbf | 1e-06 | 10000 | 200 | 0.1 | 0.10 | 6.0e-02 | 9.9e-02, 6.0e-05, 8.6e-04 (refused) | 1.6e+00, 7.0e-04, 5.7e-03 (refused) | 1.7e+00, 7.1e-04, 5.8e-03 (refused) | 1.7e+00, 7.0e-04, 6.0e-03 (refused) |
+| rbf | 1e-06 | 10000 | 200 | 0.1 | 0.01 | 6.0e+00 | 3.3e+00, 1.1e-04, 1.1e-03 (refused) | 1.1e+02, 5.1e-04, 3.8e-03 (refused) | 1.1e+02, 8.0e-04, 4.4e-03 (refused) | 1.2e+02, 5.4e-04, 4.0e-03 (refused) |
+| rbf | 1e-06 | 10000 | 200 | 0.5 | 1.00 | 6.0e-04 | 1.3e-05, 6.7e-06, 5.7e-05 | 7.6e-03, 7.0e-05, 1.2e-04 | 8.6e-03, 7.0e-05, 1.5e-04 | 2.0e-02, 1.3e-04, 2.0e-04 |
+| rbf | 1e-06 | 10000 | 200 | 0.5 | 0.30 | 6.6e-03 | 4.3e-03, 8.7e-06, 2.3e-04 | 8.4e-02, 2.4e-04, 4.2e-04 (refused) | 7.5e-02, 2.6e-04, 5.1e-04 (refused) | 2.3e-01, 4.3e-04, 7.4e-04 (refused) |
+| rbf | 1e-06 | 10000 | 200 | 0.5 | 0.10 | 6.0e-02 | 3.0e-01, 3.3e-04, 1.6e-03 (refused) | 6.9e-01, 1.1e-03, 1.8e-03 (refused) | 6.9e-01, 1.1e-03, 2.2e-03 (refused) | 2.3e+00, 2.6e-03, 3.8e-03 (refused) |
+| rbf | 1e-06 | 10000 | 200 | 0.5 | 0.01 | 6.0e+00 | 1.4e+01, 4.5e-03, 3.7e-02 (refused) | 3.9e+01, 3.8e-02, 4.6e-02 (refused) | 5.7e+01, 3.4e-02, 8.6e-02 (refused) | 1.3e+02, 4.4e-02, 9.1e-02 (refused) |
+| matern32 | 1e-06 | 500 | 50 | 0.1 | 1.00 | 3.0e-05 | 3.9e-05, 1.7e-07, 6.6e-07 | 1.0e-04, 9.8e-07, 4.6e-04 | 6.6e-05, 1.1e-06, 4.6e-04 | 6.3e-05, 1.0e-06, 4.6e-04 |
+| matern32 | 1e-06 | 500 | 50 | 0.1 | 0.30 | 3.3e-04 | 2.4e-04, 1.1e-07, 8.9e-07 | 1.7e-03, 1.3e-06, 2.4e-04 | 1.6e-03, 1.4e-06, 2.4e-04 | 1.5e-03, 1.3e-06, 2.4e-04 |
+| matern32 | 1e-06 | 500 | 50 | 0.1 | 0.10 | 3.0e-03 | 7.6e-04, 8.2e-08, 7.3e-07 | 1.7e-02, 1.5e-06, 2.2e-04 (refused) | 1.8e-02, 1.5e-06, 2.2e-04 (refused) | 1.7e-02, 1.5e-06, 2.2e-04 (refused) |
+| matern32 | 1e-06 | 500 | 50 | 0.1 | 0.01 | 3.0e-01 | 1.8e-01, 9.3e-08, 5.5e-07 (refused) | 1.7e+00, 1.5e-06, 2.2e-04 (refused) | 1.5e+00, 1.5e-06, 2.2e-04 (refused) | 1.5e+00, 1.5e-06, 2.2e-04 (refused) |
+| matern32 | 1e-06 | 500 | 50 | 0.5 | 1.00 | 3.0e-05 | 6.7e-06, 1.9e-06, 7.2e-06 | 4.8e-05, 2.7e-06, 4.5e-04 | 7.1e-05, 3.7e-06, 4.5e-04 | 9.2e-05, 4.7e-06, 5.1e-04 |
+| matern32 | 1e-06 | 500 | 50 | 0.5 | 0.30 | 3.3e-04 | 4.1e-04, 5.2e-06, 2.1e-05 | 6.9e-04, 8.7e-06, 9.9e-04 | 8.2e-04, 1.0e-05, 9.9e-04 | 1.2e-03, 1.1e-05, 1.1e-03 |
+| matern32 | 1e-06 | 500 | 50 | 0.5 | 0.10 | 3.0e-03 | 2.9e-03, 6.8e-06, 3.1e-05 | 7.3e-03, 8.8e-06, 1.4e-03 (refused) | 7.8e-03, 8.8e-06, 1.4e-03 (refused) | 1.0e-02, 1.0e-05, 1.5e-03 (refused) |
+| matern32 | 1e-06 | 500 | 50 | 0.5 | 0.01 | 3.0e-01 | 8.5e-02, 3.2e-06, 1.7e-05 (refused) | 1.5e-01, 3.3e-06, 4.1e-04 (refused) | 1.8e-01, 5.5e-06, 3.9e-04 (refused) | 3.5e-01, 9.3e-06, 3.8e-04 (refused) |
+| matern32 | 1e-06 | 500 | 200 | 0.1 | 1.00 | 3.0e-05 | 5.3e-05, 3.7e-07, 2.3e-06 | 6.1e-04, 1.6e-05, 1.0e-03 | 5.6e-04, 1.6e-05, 1.0e-03 | 5.3e-04, 1.5e-05, 1.0e-03 |
+| matern32 | 1e-06 | 500 | 200 | 0.1 | 0.30 | 3.3e-04 | 2.4e-04, 2.6e-07, 3.2e-06 | 3.6e-03, 8.6e-06, 6.9e-04 | 3.4e-03, 8.9e-06, 6.9e-04 | 3.1e-03, 8.3e-06, 6.8e-04 |
+| matern32 | 1e-06 | 500 | 200 | 0.1 | 0.10 | 3.0e-03 | 4.1e-04, 3.3e-07, 3.0e-06 | 2.1e-02, 6.8e-06, 7.6e-04 (refused) | 2.1e-02, 6.9e-06, 7.6e-04 (refused) | 1.9e-02, 6.8e-06, 7.6e-04 (refused) |
+| matern32 | 1e-06 | 500 | 200 | 0.1 | 0.01 | 3.0e-01 | 1.3e-01, 3.4e-07, 1.6e-06 (refused) | 2.0e+00, 7.9e-06, 7.1e-04 (refused) | 1.9e+00, 7.9e-06, 7.1e-04 (refused) | 1.6e+00, 7.7e-06, 7.1e-04 (refused) |
+| matern32 | 1e-06 | 500 | 200 | 0.5 | 1.00 | 3.0e-05 | 4.3e-06, 2.6e-06, 1.1e-05 | 4.7e-05, 6.5e-06, 5.1e-04 | 6.6e-05, 5.7e-06, 5.1e-04 | 4.0e-05, 4.9e-06, 6.8e-04 |
+| matern32 | 1e-06 | 500 | 200 | 0.5 | 0.30 | 3.3e-04 | 3.6e-04, 1.9e-05, 7.2e-05 | 4.7e-04, 5.9e-05, 2.9e-03 | 5.9e-04, 5.9e-05, 2.9e-03 | 1.9e-04, 3.7e-05, 3.6e-03 |
+| matern32 | 1e-06 | 500 | 200 | 0.5 | 0.10 | 3.0e-03 | 2.8e-03, 5.6e-05, 1.0e-04 | 3.8e-03, 6.9e-05, 3.7e-03 (refused) | 4.3e-03, 6.0e-05, 3.7e-03 (refused) | 2.2e-04, 4.8e-05, 4.3e-03 (refused) |
+| matern32 | 1e-06 | 500 | 200 | 0.5 | 0.01 | 3.0e-01 | 8.5e-02, 5.6e-05, 1.0e-04 (refused) | 2.1e-01, 3.8e-05, 2.0e-03 (refused) | 2.5e-01, 3.1e-05, 2.0e-03 (refused) | 2.1e-01, 4.7e-05, 2.3e-03 (refused) |
+| matern32 | 1e-06 | 2000 | 50 | 0.1 | 1.00 | 1.2e-04 | 2.8e-05, 1.1e-07, 1.1e-06 | 4.4e-04, 7.1e-07, 1.9e-04 | 3.7e-04, 6.5e-07, 1.9e-04 | 3.5e-04, 6.4e-07, 1.9e-04 |
+| matern32 | 1e-06 | 2000 | 50 | 0.1 | 0.30 | 1.3e-03 | 8.3e-04, 1.1e-07, 8.1e-07 | 4.9e-03, 8.2e-07, 6.1e-05 | 3.9e-03, 8.2e-07, 6.2e-05 | 3.8e-03, 8.1e-07, 6.2e-05 |
+| matern32 | 1e-06 | 2000 | 50 | 0.1 | 0.10 | 1.2e-02 | 3.0e-03, 1.1e-07, 8.3e-07 | 4.9e-02, 9.0e-07, 5.2e-05 (refused) | 4.8e-02, 9.1e-07, 5.2e-05 (refused) | 4.8e-02, 8.9e-07, 5.2e-05 (refused) |
+| matern32 | 1e-06 | 2000 | 50 | 0.1 | 0.01 | 1.2e+00 | 8.3e-02, 6.4e-08, 6.5e-07 (refused) | 5.0e+00, 9.3e-07, 5.6e-05 (refused) | 5.0e+00, 9.7e-07, 5.6e-05 (refused) | 4.8e+00, 9.6e-07, 5.6e-05 (refused) |
+| matern32 | 1e-06 | 2000 | 50 | 0.5 | 1.00 | 1.2e-04 | 8.3e-05, 4.6e-06, 1.1e-05 | 1.3e-04, 3.5e-06, 1.2e-04 | 4.6e-05, 3.2e-06, 1.2e-04 | 1.9e-04, 7.7e-06, 1.8e-04 |
+| matern32 | 1e-06 | 2000 | 50 | 0.5 | 0.30 | 1.3e-03 | 1.1e-03, 4.3e-06, 1.3e-05 | 1.1e-03, 2.9e-06, 2.4e-04 | 2.2e-04, 5.2e-06, 2.4e-04 | 9.7e-04, 5.5e-06, 3.6e-04 |
+| matern32 | 1e-06 | 2000 | 50 | 0.5 | 0.10 | 1.2e-02 | 8.4e-03, 3.0e-06, 2.2e-05 | 8.0e-03, 2.1e-06, 2.1e-04 (refused) | 2.5e-03, 3.2e-06, 2.1e-04 (refused) | 1.7e-02, 5.6e-06, 2.7e-04 (refused) |
+| matern32 | 1e-06 | 2000 | 50 | 0.5 | 0.01 | 1.2e+00 | 9.4e-01, 2.0e-06, 2.0e-05 (refused) | 3.3e-01, 1.7e-06, 7.1e-05 (refused) | 8.8e-01, 5.0e-06, 5.8e-05 (refused) | 1.3e+00, 4.9e-06, 7.7e-05 (refused) |
+| matern32 | 1e-06 | 2000 | 200 | 0.1 | 1.00 | 1.2e-04 | 9.6e-05, 3.8e-07, 3.5e-06 | 3.2e-05, 2.6e-06, 4.4e-04 | 1.8e-04, 2.5e-06, 4.4e-04 | 2.7e-04, 2.7e-06, 4.4e-04 |
+| matern32 | 1e-06 | 2000 | 200 | 0.1 | 0.30 | 1.3e-03 | 1.0e-03, 3.7e-07, 3.8e-06 | 9.9e-04, 2.8e-06, 2.7e-04 | 1.2e-04, 2.7e-06, 2.7e-04 | 9.4e-04, 2.8e-06, 2.7e-04 |
+| matern32 | 1e-06 | 2000 | 200 | 0.1 | 0.10 | 1.2e-02 | 3.6e-04, 1.7e-07, 2.5e-06 | 1.9e-02, 1.6e-06, 1.7e-04 (refused) | 2.0e-02, 1.7e-06, 1.7e-04 (refused) | 1.1e-02, 1.6e-06, 1.7e-04 (refused) |
+| matern32 | 1e-06 | 2000 | 200 | 0.1 | 0.01 | 1.2e+00 | 3.3e-01, 2.3e-07, 1.4e-06 (refused) | 2.2e+00, 1.4e-06, 1.6e-04 (refused) | 2.5e+00, 1.5e-06, 1.6e-04 (refused) | 1.5e+00, 1.4e-06, 1.6e-04 (refused) |
+| matern32 | 1e-06 | 2000 | 200 | 0.5 | 1.00 | 1.2e-04 | 9.0e-05, 2.2e-05, 9.3e-05 | 3.0e-04, 4.9e-05, 3.2e-03 | 4.0e-04, 5.5e-05, 3.2e-03 | 6.1e-04, 8.1e-05, 4.2e-03 |
+| matern32 | 1e-06 | 2000 | 200 | 0.5 | 0.30 | 1.3e-03 | 1.0e-03, 3.4e-05, 1.0e-04 | 2.0e-03, 3.8e-05, 3.1e-03 | 3.2e-03, 3.5e-05, 3.1e-03 | 6.2e-03, 9.1e-05, 4.1e-03 |
+| matern32 | 1e-06 | 2000 | 200 | 0.5 | 0.10 | 1.2e-02 | 9.4e-03, 3.5e-05, 1.2e-04 | 1.3e-02, 4.9e-05, 2.3e-03 (refused) | 1.9e-02, 4.7e-05, 2.3e-03 (refused) | 3.6e-02, 8.9e-05, 4.0e-03 (refused) |
+| matern32 | 1e-06 | 2000 | 200 | 0.5 | 0.01 | 1.2e+00 | 7.0e-01, 1.4e-05, 9.7e-05 (refused) | 1.6e-02, 7.3e-06, 5.2e-04 (refused) | 1.2e+00, 2.6e-05, 5.4e-04 (refused) | 3.3e+00, 6.4e-05, 1.2e-03 (refused) |
+| matern32 | 1e-06 | 10000 | 50 | 0.1 | 1.00 | 6.0e-04 | 7.6e-04, 1.9e-07, 3.4e-06 | 6.1e-04, 5.0e-07, 1.0e-04 | 2.7e-04, 4.3e-07, 1.0e-04 | 2.6e-04, 4.2e-07, 1.0e-04 |
+| matern32 | 1e-06 | 10000 | 50 | 0.1 | 0.30 | 6.6e-03 | 1.7e-02, 4.5e-07, 2.3e-06 | 1.6e-02, 5.1e-07, 1.4e-05 (refused) | 3.4e-02, 8.1e-07, 1.3e-05 (refused) | 3.3e-02, 7.8e-07, 1.4e-05 (refused) |
+| matern32 | 1e-06 | 10000 | 50 | 0.1 | 0.10 | 6.0e-02 | 4.1e-02, 2.3e-07, 2.9e-06 (refused) | 1.6e-01, 5.6e-07, 2.1e-05 (refused) | 1.9e-01, 6.2e-07, 2.1e-05 (refused) | 1.8e-01, 6.0e-07, 2.1e-05 (refused) |
+| matern32 | 1e-06 | 10000 | 50 | 0.1 | 0.01 | 6.0e+00 | 4.4e+00, 3.5e-07, 4.0e-06 (refused) | 1.7e+01, 6.0e-07, 2.9e-05 (refused) | 1.4e+01, 5.9e-07, 2.9e-05 (refused) | 1.3e+01, 5.7e-07, 2.9e-05 (refused) |
+| matern32 | 1e-06 | 10000 | 50 | 0.5 | 1.00 | 6.0e-04 | 1.8e-03, 9.3e-06, 5.7e-05 | 1.2e-03, 4.7e-06, 1.4e-03 | 2.5e-04, 8.0e-06, 1.4e-03 | 1.3e-03, 7.3e-06, 1.6e-03 |
+| matern32 | 1e-06 | 10000 | 50 | 0.5 | 0.30 | 6.6e-03 | 1.6e-02, 8.8e-06, 7.2e-05 | 1.7e-02, 8.0e-06, 1.2e-03 (refused) | 3.5e-03, 7.5e-06, 1.2e-03 (refused) | 4.3e-03, 6.1e-06, 1.4e-03 (refused) |
+| matern32 | 1e-06 | 10000 | 50 | 0.5 | 0.10 | 6.0e-02 | 3.7e-02, 4.2e-06, 3.3e-05 (refused) | 9.3e-02, 5.0e-06, 5.7e-04 (refused) | 3.0e-02, 5.7e-06, 5.7e-04 (refused) | 4.0e-02, 4.7e-06, 7.0e-04 (refused) |
+| matern32 | 1e-06 | 10000 | 50 | 0.5 | 0.01 | 6.0e+00 | 1.2e+01, 9.1e-06, 5.1e-05 (refused) | 2.7e+00, 1.3e-06, 1.0e-04 (refused) | 8.3e+00, 6.6e-06, 1.0e-04 (refused) | 6.6e+00, 4.7e-06, 1.3e-04 (refused) |
+| matern32 | 1e-06 | 10000 | 200 | 0.1 | 1.00 | 6.0e-04 | 6.5e-04, 5.8e-07, 8.2e-06 | 2.3e-04, 2.1e-06, 3.3e-04 | 6.5e-04, 2.7e-06, 3.3e-04 | 1.0e-03, 2.8e-06, 3.3e-04 |
+| matern32 | 1e-06 | 10000 | 200 | 0.1 | 0.30 | 6.6e-03 | 1.6e-02, 1.1e-06, 7.7e-06 | 6.5e-03, 1.1e-06, 5.6e-05 (refused) | 2.3e-02, 1.8e-06, 5.5e-05 (refused) | 1.8e-02, 1.6e-06, 5.4e-05 (refused) |
+| matern32 | 1e-06 | 10000 | 200 | 0.1 | 0.10 | 6.0e-02 | 3.7e-02, 7.6e-07, 6.4e-06 (refused) | 5.5e-02, 8.1e-07, 6.4e-05 (refused) | 6.1e-02, 6.2e-07, 6.5e-05 (refused) | 1.5e-02, 4.0e-07, 6.5e-05 (refused) |
+| matern32 | 1e-06 | 10000 | 200 | 0.1 | 0.01 | 6.0e+00 | 5.8e+00, 1.2e-06, 7.4e-06 (refused) | 5.2e+00, 7.7e-07, 6.6e-05 (refused) | 1.1e+00, 6.8e-07, 6.7e-05 (refused) | 3.0e+00, 6.6e-07, 6.7e-05 (refused) |
+| matern32 | 1e-06 | 10000 | 200 | 0.5 | 1.00 | 6.0e-04 | 1.8e-03, 2.4e-05, 1.0e-04 | 1.6e-03, 3.4e-05, 1.4e-03 | 2.3e-03, 3.3e-05, 1.4e-03 | 3.0e-03, 4.1e-05, 1.7e-03 |
+| matern32 | 1e-06 | 10000 | 200 | 0.5 | 0.30 | 6.6e-03 | 1.6e-02, 5.6e-05, 2.2e-04 | 9.4e-03, 5.3e-05, 3.2e-03 (refused) | 3.2e-02, 8.8e-05, 3.1e-03 (refused) | 3.5e-02, 8.7e-05, 4.0e-03 (refused) |
+| matern32 | 1e-06 | 10000 | 200 | 0.5 | 0.10 | 6.0e-02 | 2.6e-02, 1.1e-05, 1.7e-04 (refused) | 3.0e-02, 2.0e-05, 1.6e-03 (refused) | 8.2e-02, 2.5e-05, 1.6e-03 (refused) | 1.5e-01, 4.7e-05, 2.3e-03 (refused) |
+| matern32 | 1e-06 | 10000 | 200 | 0.5 | 0.01 | 6.0e+00 | 8.9e+00, 5.5e-05, 1.6e-04 (refused) | 1.7e-01, 1.8e-06, 2.8e-04 (refused) | 1.4e+00, 2.1e-05, 3.1e-04 (refused) | 7.6e+00, 1.5e-05, 4.3e-04 (refused) |
+
+RULES jitter=0 stages=product allowed=64 bound_over_0.1=0 theta_grad_over_1e-4=14 all_grad_over_1e-4=22 worst_error_over_eta=5.27 allowed_at_N10000_sd0.3=yes
+METRIC name=fp32_product_bound category=C_model value=0.0180512 budget=0.1 unit=abs cell=local
+OUTCOME name=fp32_product_bound result=passed
+METRIC name=fp32_product_grad category=C_model value=0.02201 budget=0.0001 unit=rel cell=local
+RULES jitter=0 stages=kernel allowed=40 bound_over_0.1=4 theta_grad_over_1e-4=10 all_grad_over_1e-4=35 worst_error_over_eta=1.49e+04 allowed_at_N10000_sd0.3=no
+METRIC name=fp32_kernel_bound category=C_model value=12.4226 budget=0.1 unit=abs cell=local
+METRIC name=fp32_kernel_grad category=C_model value=6.77707 budget=0.0001 unit=rel cell=local
+RULES jitter=0 stages=kernel+product allowed=40 bound_over_0.1=4 theta_grad_over_1e-4=10 all_grad_over_1e-4=35 worst_error_over_eta=1.49e+04 allowed_at_N10000_sd0.3=no
+METRIC name=fp32_kernel+product_bound category=C_model value=12.4198 budget=0.1 unit=abs cell=local
+METRIC name=fp32_kernel+product_grad category=C_model value=6.77688 budget=0.0001 unit=rel cell=local
+RULES jitter=0 stages=kernel+solve+product allowed=40 bound_over_0.1=5 theta_grad_over_1e-4=14 all_grad_over_1e-4=36 worst_error_over_eta=2.74e+04 allowed_at_N10000_sd0.3=no
+METRIC name=fp32_kernel+solve+product_bound category=C_model value=31.4797 budget=0.1 unit=abs cell=local
+METRIC name=fp32_kernel+solve+product_grad category=C_model value=8.78987 budget=0.0001 unit=rel cell=local
+RULES jitter=1e-6 stages=product allowed=64 bound_over_0.1=0 theta_grad_over_1e-4=3 all_grad_over_1e-4=21 worst_error_over_eta=5.04 allowed_at_N10000_sd0.3=yes
+METRIC name=fp32_product_jitter_bound category=C_model value=0.0166159 budget=0.1 unit=abs cell=local
+OUTCOME name=fp32_product_jitter_bound result=passed
+METRIC name=fp32_product_jitter_grad category=C_model value=0.00140999 budget=0.0001 unit=rel cell=local
+RULES jitter=1e-6 stages=kernel allowed=40 bound_over_0.1=0 theta_grad_over_1e-4=4 all_grad_over_1e-4=34 worst_error_over_eta=84.8 allowed_at_N10000_sd0.3=no
+METRIC name=fp32_kernel_jitter_bound category=C_model value=0.0505243 budget=0.1 unit=abs cell=local
+METRIC name=fp32_kernel_jitter_grad category=C_model value=0.0193791 budget=0.0001 unit=rel cell=local
+RULES jitter=1e-6 stages=kernel+product allowed=40 bound_over_0.1=0 theta_grad_over_1e-4=4 all_grad_over_1e-4=34 worst_error_over_eta=87.3 allowed_at_N10000_sd0.3=no
+METRIC name=fp32_kernel+product_jitter_bound category=C_model value=0.0520365 budget=0.1 unit=abs cell=local
+METRIC name=fp32_kernel+product_jitter_grad category=C_model value=0.0195006 budget=0.0001 unit=rel cell=local
+RULES jitter=1e-6 stages=kernel+solve+product allowed=40 bound_over_0.1=0 theta_grad_over_1e-4=8 all_grad_over_1e-4=36 worst_error_over_eta=88.7 allowed_at_N10000_sd0.3=no
+METRIC name=fp32_kernel+solve+product_jitter_bound category=C_model value=0.0528437 budget=0.1 unit=abs cell=local
+METRIC name=fp32_kernel+solve+product_jitter_grad category=C_model value=0.0196874 budget=0.0001 unit=rel cell=local
+0 failed

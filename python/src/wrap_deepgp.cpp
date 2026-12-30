@@ -38,7 +38,7 @@ CKern* makeLayerKern(const std::string& name, unsigned int din)
     mlp->setInitParam();
     mlp->setParam(1.0, 0);
     mlp->setParam(1.0, 1);
-    mlp->setParam(1.0, 2);
+    mlp->setByPath("variance", 1.0); // GPy units (CIP-0070)
     return mlp;
   }
   if(name == "lin" || name == "linear" || name == "Linear")
@@ -58,6 +58,7 @@ CKern* makeLayerKern(const std::string& name, unsigned int din)
   {
     CMlpardKern* k = new CMlpardKern(din);
     k->setInitParam();
+    k->setByPath("variance", 1.0);
     return k;
   }
   // CIP-0043: ReLU (MLP parameterisation; same starting values as 'mlp').
@@ -117,13 +118,14 @@ std::unique_ptr<CKern> makePatchKern(const py::dict& part, unsigned int q)
     {
       std::unique_ptr<CMlpardKern> k(new CMlpardKern(q));
       k->setInitParam();
+      k->setByPath("variance", 1.0);
       return std::unique_ptr<CKern>(k.release());
     }
     std::unique_ptr<CMlpKern> k(new CMlpKern(q));
     k->setInitParam();
     k->setParam(dictNum(part, "weight_variance", 1.0), 0);
     k->setParam(dictNum(part, "bias_variance", 1.0), 1);
-    k->setParam(dictNum(part, "variance", 1.0), 2);
+    k->setByPath("variance", dictNum(part, "variance", 1.0));
     return std::unique_ptr<CKern>(k.release());
   }
   if(type == "lin" || type == "linear" || type == "Linear")

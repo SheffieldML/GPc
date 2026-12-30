@@ -268,12 +268,32 @@ int testType(const string kernelType)
   delete kern2;
   return fail;
 }
+// The fixtures hold GPmat's rational quadratic, whose lengthscale is GPy's over
+// sqrt(alpha) (CIP-0070). In the log coordinates of the fixtures the map is linear.
+bool isRatQuadPower(const CKern& kern, unsigned int i)
+{
+  const string name = kern.getParamName(i);
+  return name=="alpha" || name=="RatQuad.power";
+}
+void ratQuadParamsFromGpmat(CMatrix& transParams, const CKern& kern)
+{
+  for(unsigned int i=0; i<kern.getNumParams(); i++)
+    if(isRatQuadPower(kern, i))
+      transParams.addVal(0.5*transParams.getVal(0, i), 0, i+1);
+}
+void ratQuadGradToGpmat(CMatrix& g, const CKern& kern)
+{
+  for(unsigned int i=0; i<kern.getNumParams(); i++)
+    if(isRatQuadPower(kern, i))
+      g.addVal(0.5*g.getVal(0, i+1), 0, i);
+}
 int testKern(CKern* kern, CKern* kern2, const string fileName)
 {
   
   int fail = 0;
   CMatrix params;
   params.readMatlabFile(fileName, "params");
+  ratQuadParamsFromGpmat(params, *kern);
   CMatrix X;
   X.readMatlabFile(fileName, "X");
   CMatrix X2;
@@ -347,6 +367,7 @@ int testKern(CKern* kern, CKern* kern2, const string fileName)
   covGrad.setSymmetric(true);
   CMatrix g1(1, kern->getNumParams());
   kern->getGradTransParams(g1, X, covGrad);
+  ratQuadGradToGpmat(g1, *kern);
   CMatrix g2;
   g2.readMatlabFile(fileName, "g2");
   if(g1.equals(g2, gradTol))
@@ -368,6 +389,7 @@ int testKern(CKern* kern, CKern* kern2, const string fileName)
   covGrad.setSymmetric(true);
   CMatrix g3(1, kern->getNumParams());
   kern->getGradTransParams(g3, X, X2, covGrad2);
+  ratQuadGradToGpmat(g3, *kern);
   CMatrix g4;
   g4.readMatlabFile(fileName, "g4");
   if(g3.equals(g4, gradTol))

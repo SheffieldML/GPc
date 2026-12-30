@@ -45,6 +45,7 @@ public:
                 double natgrad_gamma_final = 0.0,
                 bool fix_inducing = false);
 
+  py::dict param_tree() const;
   double elbo() const;
   double objective() const { return -elbo(); }
 

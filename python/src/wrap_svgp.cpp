@@ -4,6 +4,7 @@
 
 #include "matrix_numpy.h"
 #include "ndlexceptions.h"
+#include "param_tree.h"
 #include "ndlutil.h"
 
 namespace {
@@ -32,6 +33,7 @@ std::unique_ptr<CCmpndKern> makeKern(const std::string& type, unsigned int din)
     throw ndlexceptions::Error(
         "CSvgp kernel='" + type + "' is not supported. Use rbf, rbfard, matern32, or mlp.");
   leaf->setInitParam();
+  leaf->setByPath("variance", 1.0); // GPy units (CIP-0070)
   cmpnd->addKern(leaf);
   CBiasKern* bias = new CBiasKern(din);
   bias->setInitParam();
@@ -146,6 +148,25 @@ py::array_t<double> PyCSvgp::inducing_points() const
   return matrixToNumpy(model->getInducingCentres());
 }
 
+py::dict PyCSvgp::param_tree() const
+{
+  std::vector<SnapLeaf> leaves;
+  appendInducingLeaves(leaves, *model->getInducing(), false);
+  if(const CMean* mean = model->getMean())
+    appendMeanLeaves(leaves, *mean);
+  appendKernLeaves(leaves, *model->getKern(), {}, true);
+  appendNoiseLeaf(leaves, 1.0 / model->getBeta(), false);
+  CMatrix opt;
+  model->getOptParams(opt);
+  py::array_t<double> flat(static_cast<py::ssize_t>(opt.getCols()));
+  auto f = flat.mutable_unchecked<1>();
+  for(unsigned int i = 0; i < opt.getCols(); i++)
+    f(i) = opt.getVal(i);
+  py::dict snap = treeSnapshot("svgp", leaves, flat);
+  snap["opt_params"] = flat;
+  return snap;
+}
+
 double PyCSvgp::elbo() const
 {
   return model->elbo();
@@ -215,6 +236,8 @@ void bind_svgp(py::module_& m)
            py::arg("natgrad_gamma_final") = 0.0,
            py::arg("fix_inducing") = false,
            "Adam on hyperparameters / Z / β with interleaved CVI natgrad on q(u).")
+      .def("param_tree", &PyCSvgp::param_tree,
+           "Snapshot of the hyperparameters in natural units; use parameter_tree() (CIP-0069).")
       .def("elbo", &PyCSvgp::elbo, "Full-batch ELBO.")
       .def("objective", &PyCSvgp::objective, "Negated ELBO (minimisation form).")
       .def("predict", &PyCSvgp::predict, py::arg("Xtest"),

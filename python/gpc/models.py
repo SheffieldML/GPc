@@ -10,6 +10,7 @@ import numpy as np
 
 from . import kern as kern_mod
 from . import mappings as mappings_mod
+from ._checkgrad import _CheckGradMixin
 from ._display import OptimiserTableProgress, format_model_description
 from ._gpc import BayesianGPLVM as _BayesianGPLVM
 from ._gpc import DeepGP as _DeepGP
@@ -27,6 +28,21 @@ from ._gpc import StateSpace as _StateSpace
 from ._gpc import SviBayesGplvm as _SviBayesGplvm
 from ._gpc import TranscriptionRegulation as _TranscriptionRegulation
 from .util import multioutput as mo
+
+
+class _ParameterTreeMixin:
+    """Adds ``parameter_tree`` to a model with ``param_tree``."""
+
+    def parameter_tree(self) -> Any:
+        """Immutable snapshot of every parameter, in natural units (CIP-005F, CIP-0069).
+
+        Includes fixed and tied parameters, inducing inputs, the mean function
+        and the noise. ``flatten()`` gives the optimiser vector. The variational
+        parameters of an SVGP are not included.
+        """
+        from .core import ParameterTree
+
+        return ParameterTree.from_model(self)
 
 
 def _optimize_restarts(
@@ -159,7 +175,7 @@ def _build_callback(
     return _fanout
 
 
-class GPRegression(_GPRegression):
+class GPRegression(_CheckGradMixin, _ParameterTreeMixin, _GPRegression):
     """FTC regression; ``str``/``repr`` use a paramz-inspired table.
 
     Default is Gaussian + exact FTC. Non-Gaussian CIP-003A families need
@@ -235,12 +251,6 @@ class GPRegression(_GPRegression):
             ),
         )
 
-    def parameter_tree(self) -> Any:
-        """Immutable CIP-005F ``ParameterTree`` snapshot (kernel + ``getOptParams``)."""
-        from .core import ParameterTree
-
-        return ParameterTree.from_model(self)
-
 
 def _emit_hermite_warnings(model: Any) -> None:
     """Surface the CIP-003D layout warnings (W1-W4) as ``UserWarning``.
@@ -252,7 +262,7 @@ def _emit_hermite_warnings(model: Any) -> None:
         warnings.warn(text, UserWarning, stacklevel=3)
 
 
-class SparseGPRegression(_SparseGPRegression):
+class SparseGPRegression(_CheckGradMixin, _ParameterTreeMixin, _SparseGPRegression):
     """Sparse Gaussian regression; ``str``/``repr`` use a paramz-inspired table.
 
     ``inducing`` is ``'points'`` (default), ``'weightspace'`` or ``'hermite'``.
@@ -1033,7 +1043,7 @@ class SviBayesianGPLVM(_SviBayesGplvm):
         )
 
 
-class CSvgp(_CSvgp):
+class CSvgp(_ParameterTreeMixin, _CSvgp):
     """Uncollapsed stochastic variational GP (CIP-002A ``CSvgp``).
 
     Distinct from :class:`SVGP`, which now wraps CSvgp (Hensman uncollapsed;
@@ -1041,6 +1051,8 @@ class CSvgp(_CSvgp):
     same uncollapsed model; ``CSvgp`` has a stricter string-only kernel API
     while ``SVGP`` accepts the GPy ``(X,Y,Z,kernel,...)`` signature.
     Use :class:`SparseGPRegression` for collapsed DTCVAR.
+
+    A bias kernel is added to the kernel named by ``kernel``.
 
     ``natgrad_linalg`` sets the factorisation for the natural-gradient step:
     ``'gram'`` (default) or ``'lq'``, which is more accurate at very low noise
@@ -1165,6 +1177,9 @@ class SVGP(CSvgp):
 
     For the **collapsed** DTCVAR model use :class:`SparseGPRegression`.
 
+    ``kernel`` is a string, to which a bias kernel is added. Arguments of GPy's
+    ``SVGP`` that GPc does not support raise an error unless left at their defaults.
+
     .. deprecated:: 0.1.0
        If you constructed ``SVGP`` before GPyc 0.1.0 and relied on the
        collapsed DTCVAR behaviour, switch to ``SparseGPRegression(X, Y, Z, ...)``
@@ -1205,14 +1220,32 @@ class SVGP(CSvgp):
             )
         if mean_function is not None:
             raise NotImplementedError("SVGP mean_function is not yet supported in GPc")
-        # Discard GPy-specific arguments silently for compat
-        _ = likelihood, Y_metadata, batchsize, num_latent_functions
-        kern_str = kernel if isinstance(kernel, str) else "rbf"
+        kwargs.pop("approx", None)  # warned about above
+        if kwargs:
+            raise TypeError(f"SVGP got unexpected keyword arguments: {sorted(kwargs)}")
+        if not isinstance(kernel, str):
+            raise TypeError(
+                "SVGP does not support kernel objects yet; pass kernel as a string "
+                "(rbf|rbfard|matern32|mlp), or use SparseGPRegression"
+            )
+        if likelihood is not None and str(likelihood).lower() != "gaussian":
+            raise NotImplementedError(
+                f"SVGP supports only the Gaussian likelihood, got {likelihood!r}; "
+                "set its precision with beta"
+            )
+        if Y_metadata is not None:
+            raise NotImplementedError("SVGP Y_metadata is not yet supported in GPc")
+        if batchsize is not None:
+            raise NotImplementedError(
+                "SVGP takes the batch size when fitting: optimize(batch_size=...)"
+            )
+        if num_latent_functions is not None and int(num_latent_functions) != np.asarray(Y).shape[1]:
+            raise NotImplementedError("SVGP has one latent function per output column in GPc")
         super().__init__(
             np.asarray(X, dtype=float),
             np.asarray(Y, dtype=float),
             np.asarray(Z, dtype=float),
-            kernel=kern_str,
+            kernel=kernel,
             beta=float(beta),
             inducing=inducing,
             verbosity=int(verbosity),
@@ -1930,7 +1963,7 @@ class InputWarpedGP:
         return self._gp.predict(Xw_new)
 
 
-class StateSpace(_StateSpace):
+class StateSpace(_CheckGradMixin, _StateSpace):
     """Continuous-discrete state-space GP (Kalman / RTS; CIP-004B).
 
     GPy-aligned entry point for 1-D temporal data. ``kernel`` must be an

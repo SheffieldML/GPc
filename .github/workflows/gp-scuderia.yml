@@ -4,7 +4,7 @@
 # CIP-002E tier 2: path-triggered + workflow_dispatch.
 #
 # gp-scuderia is a CI tool, never a GPyc dependency. Its goldens and tolerances ship with it, so
-# GP_SCUDERIA_REF pins the numbers we are compared with. Move it to v0.1.0 once that is tagged.
+# GP_SCUDERIA_REF pins the numbers we are compared with. Read its CHANGELOG.md before moving it.
 name: gp-scuderia parity
 
 on:
@@ -34,7 +34,7 @@ permissions:
   contents: read
 
 env:
-  GP_SCUDERIA_REF: 77ad333f86776e97316058cf6a91eb25d4bc01be
+  GP_SCUDERIA_REF: v0.1.0
   OPENBLAS_NUM_THREADS: "1"
 
 jobs:

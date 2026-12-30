@@ -209,6 +209,36 @@ class CPowerViewDist : public CDist {
   std::unique_ptr<CDist> inner;
   double c;
 };
+// Prior on y = scale*x of the stored parameter x (CIP-0070): used for the MLP
+// variance, which GPy scales by pi/2.
+class CScaleViewDist : public CDist {
+
+ public:
+  CScaleViewDist();
+  // Takes ownership of inner.
+  CScaleViewDist(CDist* inner, double scale);
+  CScaleViewDist(const CScaleViewDist&);
+  ~CScaleViewDist();
+  CScaleViewDist* clone() const
+    {
+      return new CScaleViewDist(*this);
+    }
+  // Parameter 0 is the scale; parameters 1.. are the inner distribution's.
+  double getParam(unsigned int paramNo) const;
+  void setParam(double val, unsigned int paramNo);
+  double getGradInput(double x) const;
+  void setInitParam();
+  double logProb(double val) const;
+  const CDist& getInner() const { return *inner; }
+  double getScale() const { return s; }
+  void writeParamsToStream(ostream& out) const;
+  void readParamsFromStream(istream& in);
+
+ private:
+  void _init();
+  std::unique_ptr<CDist> inner;
+  double s;
+};
 // A class which stores distributions in a container for priors over parameters.
 // An unusual prior used by Wang in the GPDM thesis.
 class CWangDist : public CDist {

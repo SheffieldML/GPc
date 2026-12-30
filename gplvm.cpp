@@ -430,7 +430,7 @@ void CClgplvm::learn()
       if(biasVariances[i]!=-1.0)
         kernels[i]->setParam(biasVariances[i], 1); // set `bias variance' parameter as specified.
       if(variances[i]!=-1.0)
-        kernels[i]->setParam(variances[i], 2); // set variance parameter as specified.
+        kernels[i]->setByPath("variance", variances[i]); // set variance parameter as specified.
     }
     else if(kernelTypes[i] == "bias" && kernelUsageFlag[i]!=KERNEL_USAGE_FWD)
     {

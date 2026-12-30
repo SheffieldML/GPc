@@ -3348,8 +3348,8 @@ double CGp::logLikelihoodGradient(CMatrix& g) const
   {
     if(!betaFixed)
     {
-      double gBetaVal = gBeta.getVal(0);
-      gBetaVal += noisePriorGradBeta();
+      // The sparse EP objective depends on neither beta nor its prior.
+      const double gBetaVal = epInference ? 0.0 : gBeta.getVal(0)+noisePriorGradBeta();
       g.setVal(gBetaVal*betaTransform->gradfact(getBetaVal(0,0)), 0, counter);
       counter++;
     }
@@ -3385,6 +3385,92 @@ double CGp::logLikelihoodGradient(CMatrix& g) const
   //setADupToDate(false);
   return logLikelihood();
 
+}
+double CGp::naturalGradients(NaturalGradients& g) const
+{
+  if(isOptimiseX())
+    throw ndlexceptions::NotImplementedError("naturalGradients: latent X is not covered.");
+  if(isSparseApproximation() && isOutputScaleLearnt())
+    throw ndlexceptions::NotImplementedError("naturalGradients: learnt output scales with a sparse approximation are not covered.");
+  if((epInference || laplaceInference) && !isSparseApproximation() && isGaussianNoise())
+    throw ndlexceptions::NotImplementedError("naturalGradients: EP and Laplace do not give a gradient for likelihood.variance.");
+  enforceObservationNoisePolicy();
+  if(!epInference && !laplaceInference)
+    ensureMUpToDate();
+
+  // The width gradient is only computed when widths are learnt.
+  CInducingWeightSpace* windows = isSparseApproximation() ? dynamic_cast<CInducingWeightSpace*>(pInducing) : 0;
+  struct LearnWidths
+  {
+    CInducingWeightSpace* w;
+    bool was;
+    LearnWidths(CInducingWeightSpace* in) : w(in), was(in!=0 && in->learnsWindowWidth())
+    { if(w) w->setLearnWindowWidth(true); }
+    ~LearnWidths() { if(w) w->setLearnWindowWidth(was); }
+  };
+  g.windowWidths.clear();
+  {
+    LearnWidths guard(windows);
+    updateG();
+    if(windows)
+      for(unsigned int i=0; i<windows->numLearnedWindowWidths(); i++)
+        g.windowWidths.push_back(windows->isWindowWidthUntied() ? windows->windowWidthGrads().getVal(i, 0)
+                                                                : windows->windowWidthGrad());
+  }
+
+  g.inducing.resize(1, 1);
+  g.inducing.zeros();
+  if(isSparseApproximation())
+  {
+    g.inducing.deepCopy(gX_u);
+    if(windows && windows->oddParityEnabled())
+    {
+      // gX_u is with respect to the unconstrained offsets.
+      const unsigned int col = windows->domainDim()-1;
+      for(unsigned int i=0; i<g.inducing.getRows(); i++)
+        g.inducing.setVal(gX_u.getVal(i, col)
+                          /CInducingWeightSpace::oddOffsetDaDu(windows->centres().getVal(i, col)), i, col);
+    }
+  }
+
+  // g_param holds d/d(optimiser coordinate), with priors.
+  g.kern.resize(pkern->getNumParams());
+  for(unsigned int i=0; i<pkern->getNumParams(); i++)
+    g.kern[i] = g_param.getVal(0, i)*pkern->pathGradFactor(i);
+  for(unsigned int t=0; t<pkern->getNumTransforms(); t++)
+  {
+    const unsigned int i = pkern->getTransformIndex(t);
+    g.kern[i] /= pkern->getTransformGradFact(pkern->getParam(i), t);
+  }
+
+  g.scale.clear();
+  if(isOutputScaleLearnt())
+    for(unsigned int j=0; j<getOutputDim(); j++)
+      g.scale.push_back(g_scaleBias.getVal(0, j));
+
+  g.likelihoodVariance = 0.0;
+  if(isSparseApproximation())
+  {
+    if(!epInference) // sparse EP does not use beta
+    {
+      const double b = getBetaVal(0, 0);
+      g.likelihoodVariance = -b*b*(gBeta.getVal(0)+noisePriorGradBeta());
+    }
+  }
+  else if(isGaussianNoise()) // a variance outside the Gram matrix only meets its prior
+    g.likelihoodVariance = noisePriorGradVariance()+(addsLikelihoodVarianceToGram() ? gBeta.getVal(0) : 0.0);
+
+  g.mean.clear();
+  if(pmean && pmean->getNumParams()>0)
+  {
+    CMatrix dLdMu;
+    _meanGradientWeights(dLdMu);
+    CMatrix gm(1, pmean->getNumParams());
+    pmean->gradParams(gm, dLdMu, *pX);
+    for(unsigned int i=0; i<pmean->getNumParams(); i++)
+      g.mean.push_back(gm.getVal(i));
+  }
+  return logLikelihood();
 }
 void CGp::updateG() const 
 {

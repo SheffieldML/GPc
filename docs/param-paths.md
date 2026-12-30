@@ -85,6 +85,8 @@ Models with a tree: `GPRegression`, `SparseGPRegression`, `CSvgp` and `SVGP` ([C
 
 Leaf values agree with GPy 1.20 by name, and the same values give the same covariance ([CIP-0070](../cip/cip0070.md)).
 
+`GPRegression` and `SparseGPRegression` also have `parameter_gradients()`: a dictionary with the gradient of the log likelihood for every leaf, in the same names, shapes and units.
+
 JAX pytree registration is optional: if JAX is importable, `ParameterTree` flattens to the optimiser vector. `paramz` attribute graphs remain a non-goal.
 
 ## Checks

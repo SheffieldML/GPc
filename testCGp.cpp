@@ -4183,6 +4183,215 @@ int checkOptNames(const CGp& model, const string& label)
   return fail;
 }
 
+// CIP-0069 Phase 3: the optimiser gradient against central differences, and the natural
+// gradient, once transformed, tied and fixed, against the optimiser gradient.
+int checkNaturalGradients(CGp& model, const string& label)
+{
+  int fail = 0;
+  const unsigned int n = model.getOptNumParams();
+  CMatrix x(1, n), g(1, n);
+  model.getOptParams(x);
+  model.logLikelihoodGradient(g);
+  double worst = 0.0;
+  for(unsigned int i = 0; i < n; i++)
+  {
+    const double h = 1e-5;
+    CMatrix y(x);
+    y.setVal(x.getVal(i)+h, i);
+    model.setOptParams(y);
+    const double up = model.logLikelihood();
+    y.setVal(x.getVal(i)-h, i);
+    model.setOptParams(y);
+    const double down = model.logLikelihood();
+    worst = std::max(worst, fabs((up-down)/(2.0*h)-g.getVal(i))/std::max(1.0, fabs(g.getVal(i))));
+  }
+  model.setOptParams(x);
+  model.logLikelihoodGradient(g); // again, as x is only restored to rounding
+  fail += failTrue(worst < 1e-4, label+": gradient matches differences");
+
+  const bool learnt = model.isSparseApproximation() && dynamic_cast<const CInducingWeightSpace*>(model.getInducing())
+    && dynamic_cast<const CInducingWeightSpace*>(model.getInducing())->learnsWindowWidth();
+  CGp::NaturalGradients d;
+  const double ll = model.naturalGradients(d);
+  fail += failTrue(ll == model.logLikelihood(), label+": value returned");
+  const CKern& kern = *model.getKernel();
+  vector<double> flat;
+  const CInducingWeightSpace* w = 0;
+  if(model.isSparseApproximation())
+    w = dynamic_cast<const CInducingWeightSpace*>(model.getInducing());
+  fail += failTrue(w == 0 || w->learnsWindowWidth() == learnt, label+": width learning is restored");
+  if(model.isSparseApproximation() && !model.isInducingFixed())
+  {
+    for(unsigned int j = 0; j < d.inducing.getCols(); j++)
+      for(unsigned int i = 0; i < d.inducing.getRows(); i++)
+      {
+        double v = d.inducing.getVal(i, j);
+        if(w && w->oddParityEnabled() && j+1 == d.inducing.getCols())
+          v *= CInducingWeightSpace::oddOffsetDaDu(w->centres().getVal(i, j));
+        flat.push_back(v);
+      }
+    if(learnt)
+      for(unsigned int i = 0; i < d.windowWidths.size(); i++)
+      {
+        const double lo = CInducingWeightSpace::windowWidthMin(), hi = CInducingWeightSpace::windowWidthMax();
+        const double width = w->getWindowWidthAt(i);
+        flat.push_back(d.windowWidths[i]*(width-lo)*(hi-width)/(hi-lo));
+      }
+  }
+  for(unsigned int i = 0; i < kern.getNumParams(); i++)
+  {
+    if(model.isKernParamFixed(i) || model.isKernParamTiedFollower(i))
+      continue;
+    double sum = 0.0;
+    for(unsigned int j = 0; j < kern.getNumParams(); j++)
+      if(j == i || (model.isKernParamTiedFollower(j) && kern.getParamName(j) == kern.getParamName(i)))
+      {
+        const CTransform* t = kern.getParamTransform(j);
+        sum += d.kern[j]/kern.pathGradFactor(j)*(t ? t->gradfact(kern.getParam(j)) : 1.0);
+      }
+    flat.push_back(sum);
+  }
+  flat.insert(flat.end(), d.scale.begin(), d.scale.end());
+  if(model.isSparseApproximation())
+  {
+    if(!model.isBetaFixed())
+      flat.push_back(-d.likelihoodVariance/model.getBetaVal());
+  }
+  else if(model.addsLikelihoodVarianceToGram() && !model.isLikelihoodVarianceFixed())
+    flat.push_back(d.likelihoodVariance*model.getLikelihoodVariance());
+  flat.insert(flat.end(), d.mean.begin(), d.mean.end());
+  fail += failTrue(flat.size() == n, label+": every optimiser entry is covered");
+  worst = 0.0;
+  for(unsigned int i = 0; i < n && i < flat.size(); i++)
+    worst = std::max(worst, fabs(flat[i]-g.getVal(i))/std::max(1.0, fabs(g.getVal(i))));
+  fail += failTrue(worst < 1e-10, label+": natural gradient projects to the optimiser gradient");
+  return fail;
+}
+
+int testNaturalGradients()
+{
+  int fail = 0;
+  cout << "==== testCGp natural-unit gradients and priors (CIP-0069) ====" << endl;
+  CGammaDist gamma, gammaTwo;
+  gamma.setParam(2.0, 0);
+  gamma.setParam(3.0, 1);
+  gammaTwo.setParam(3.0, 0);
+  gammaTwo.setParam(2.0, 1);
+  const int approx[] = {CGp::FTC, CGp::DTC, CGp::FITC, CGp::PITC, CGp::DTCVAR, CGp::PEP};
+  for(int a = 0; a < 6; a++)
+  {
+    ToyGp toy(approx[a]);
+    if(approx[a] != CGp::FTC)
+      toy.model->setInducingFixed(false);
+    toy.model->addPriorByPath("rbf.variance", &gamma);
+    fail += checkNaturalGradients(*toy.model, "approximation "+ndlstrutil::itoa(approx[a])+" with a prior");
+  }
+  // The other inducing families add the prior themselves.
+  for(int f = 0; f < 2; f++)
+  {
+    CMatrix X1(N, 1), y1(N, 1), Z1(M_ACTIVE, 1);
+    for(unsigned int i = 0; i < N; i++)
+    {
+      X1.setVal(0.37*i, i, 0);
+      y1.setVal(sin(0.37*i), i, 0);
+    }
+    for(unsigned int i = 0; i < M_ACTIVE; i++)
+      Z1.setVal(0.2+0.9*i, i, 0);
+    CRbfKern rbf(X1);
+    CMatern32Kern matern(X1);
+    CKern* kern = f == 0 ? static_cast<CKern*>(&rbf) : &matern;
+    CGaussianNoise noise(&y1);
+    noise.setBiasVal(0.0, 0);
+    CGp model(kern, &noise, &X1, CGp::DTCVAR, M_ACTIVE, 0);
+    if(f == 0)
+      model.setInducing(new CInducingWhiteNoise(&Z1, 0.3, false));
+    else
+      model.setInducing(new CInducingGreens(&Z1, 0.6, false));
+    model.setInducingFixed(true);
+    model.addPriorByPath("variance", &gamma);
+    fail += checkNaturalGradients(model, f == 0 ? "white-noise inducing with a prior" : "Greens inducing with a prior");
+  }
+  for(int mode = 0; mode < 4; mode++) // width: held, tied, one per unit, tied with odd windows
+  {
+    CMatrix X(N, Q), y(N, 1);
+    fillXy(X, y);
+    CCmpndKern kern(X);
+    kern.addKern(std::unique_ptr<CKern>(new CMlpKern(X)));
+    CGaussianNoise noise(&y);
+    noise.setBiasVal(0.0, 0);
+    CGp model(&kern, &noise, &X, CGp::DTCVAR, M_ACTIVE, 0);
+    CMatrix W(M_ACTIVE, Q+2);
+    for(unsigned int i = 0; i < M_ACTIVE; i++)
+    {
+      W.setVal(1.0, i, 0);
+      W.setVal(0.9*i-0.7, i, 1);
+      W.setVal(0.4*i+0.3, i, 2);
+    }
+    CInducingWeightSpace* ind = new CInducingWeightSpace(W, 0.4, mode > 0, true);
+    ind->setWindowWidthUntied(mode == 2);
+    ind->setOddParity(mode == 3);
+    model.setInducing(ind);
+    model.setInducingFixed(false);
+    model.addPriorByPath("mlp.variance", &gamma);
+    fail += checkNaturalGradients(model, "weight-space inducing, mode "+ndlstrutil::itoa(mode));
+  }
+  // Priors on the parts of a sum of products, a tie, and a fixed parameter that keeps its gradient.
+  for(int a = 0; a < 6; a += 4)
+  {
+    ToyGp toy(approx[a]);
+    CCmpndKern kern(toy.X);
+    CTensorKern product(toy.X);
+    product.addKern(std::unique_ptr<CKern>(new CRbfKern(toy.X)));
+    product.addKern(std::unique_ptr<CKern>(new CMatern32Kern(toy.X)));
+    kern.addKern(&product);
+    kern.addKern(std::unique_ptr<CKern>(new CRbfKern(toy.X)));
+    CGp model(&kern, &toy.noise, &toy.X, approx[a], a == 0 ? N : M_ACTIVE, 0);
+    if(a != 0)
+      model.setInducingVals(toy.Xu);
+    model.setInducingFixed(true);
+    const string label = a == 0 ? "dense sum of products" : "sparse sum of products";
+    const vector<string> paths = kern.paramPaths();
+    model.addPriorByPath(paths[1], &gamma);
+    model.addPriorByPath(paths[2], &gammaTwo);
+    fail += checkNaturalGradients(model, label+" with priors");
+    CGp::NaturalGradients before, after;
+    model.naturalGradients(before);
+    model.fix(paths[1]);
+    model.naturalGradients(after);
+    fail += failTrue(before.kern == after.kern, label+": fixing does not change the natural gradient");
+    model.unfix(paths[1]);
+    vector<string> tied;
+    tied.push_back(paths[0]);
+    tied.push_back(paths[4]);
+    model.tie(tied);
+    CGp::NaturalGradients d;
+    model.naturalGradients(d);
+    fail += failTrue(d.kern.size() == kern.getNumParams() && d.kern[0] != 0.0 && d.kern[4] != 0.0,
+                     label+": each tied member has its own gradient");
+  }
+  {
+    ToyGp toy(CGp::FTC);
+    CLinearMean mean(Q, 1);
+    toy.model->setMean(mean);
+    toy.model->setOutputScaleLearnt(true);
+    fail += checkNaturalGradients(*toy.model, "mean function and learnt scale");
+  }
+  {
+    ToyGp toy(CGp::DTCVAR);
+    toy.model->setOutputScaleLearnt(true);
+    CGp::NaturalGradients d;
+    bool refused = false;
+    try { toy.model->naturalGradients(d); } catch(ndlexceptions::Error&) { refused = true; }
+    fail += failTrue(refused, "sparse learnt scales are refused");
+    ToyGp latent(CGp::FTC);
+    latent.model->setOptimiseX(true);
+    refused = false;
+    try { latent.model->naturalGradients(d); } catch(ndlexceptions::Error&) { refused = true; }
+    fail += failTrue(refused, "latent X is refused");
+  }
+  return fail;
+}
+
 int testOptParamNames()
 {
   int fail = 0;
@@ -5037,6 +5246,7 @@ int main()
   try
   {
     fail += testOptParamNames();
+    fail += testNaturalGradients();
     fail += testPathTiesRawOptAndDescribe();
     fail += testHermiteLegacyElboAndPathPriors();
     fail += testCip0045UntiedSDerivative();

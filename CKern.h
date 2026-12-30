@@ -549,6 +549,10 @@ class CKern : public CMatInterface, public CStreamInterface, public CTransformab
   // CIP-0070: the value a path reports is pathScale(index) times the stored one
   // (pi/2 for the MLP variance, 1 otherwise). Not used with lengthscalePower.
   virtual double pathScale(unsigned int index) const;
+  // CIP-0069: the value a path reports for parameter `index`, and the derivative
+  // of the stored value with respect to it, which takes a gradient to path units.
+  double pathValue(unsigned int index) const;
+  double pathGradFactor(unsigned int index) const;
   // CIP-003B: attach a prior to parameter `index`, stated in the units of the
   // path it was named by. A path ending in `lengthscale` on an inverse-width
   // parameter wraps the prior in CPowerViewDist so it is stated on the
@@ -836,6 +840,8 @@ class CComponentKern : public CKern
     throw ndlexceptions::Error("addPriorAt: parameter index out of range.");
   }
   void collectPriors(unsigned int offset, vector<pair<unsigned int, CDist*> >& out) const override;
+  // Priors live on the components.
+  void addPriorGrad(CMatrix& g) const override;
 
   // CIP-003B: priors live on the components; map the compound index.
   virtual bool paramHasPrior(unsigned int paramNo) const

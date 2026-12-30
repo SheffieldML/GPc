@@ -4317,6 +4317,10 @@ int testNaturalGradients()
     fillXy(X, y);
     CCmpndKern kern(X);
     kern.addKern(std::unique_ptr<CKern>(new CMlpKern(X)));
+    // The prior is in path units, so the kernel wraps it. The wrapper is ours to delete.
+    const vector<string> paths = kern.paramPaths();
+    const unsigned int index = std::find(paths.begin(), paths.end(), "mlp.variance") - paths.begin();
+    const std::unique_ptr<CDist> prior(kern.addPriorInPathUnits(new CGammaDist(gamma), index, paths[index]));
     CGaussianNoise noise(&y);
     noise.setBiasVal(0.0, 0);
     CGp model(&kern, &noise, &X, CGp::DTCVAR, M_ACTIVE, 0);
@@ -4332,7 +4336,6 @@ int testNaturalGradients()
     ind->setOddParity(mode == 3);
     model.setInducing(ind);
     model.setInducingFixed(false);
-    model.addPriorByPath("mlp.variance", &gamma);
     fail += checkNaturalGradients(model, "weight-space inducing, mode "+ndlstrutil::itoa(mode));
   }
   // Priors on the parts of a sum of products, a tie, and a fixed parameter that keeps its gradient.

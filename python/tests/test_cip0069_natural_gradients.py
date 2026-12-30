@@ -252,11 +252,13 @@ def test_gradients_match_gpy(name, sparse):
     k = getattr(GPy.kern, name)(1, **KERNELS[name])
     if sparse:
         theirs = GPy.models.SparseGPRegression(X, Y, k, Z=Z.copy())
-        theirs.inference_method.const_jitter = 1e-12  # GPc adds none here
         theirs.likelihood.variance = 0.2
-        # GPy may hold MLP gradients from before the noise changed; changing the kernel clears them.
-        theirs.kern.variance = 2.0
-        theirs.kern.variance = 1.3
+        if name == "MLP":
+            # K_uu is ill conditioned, so GPy's jitter shows; GPc adds none here.
+            theirs.inference_method.const_jitter = 1e-12
+            # GPy may hold gradients from before these changes. Changing the kernel clears them.
+            theirs.kern.variance = 2.0
+            theirs.kern.variance = 1.3
     else:
         theirs = GPy.models.GPRegression(X, Y, k, noise_var=0.2)
     _compare(ours.parameter_gradients(), _gpy_gradients(theirs))

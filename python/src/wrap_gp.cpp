@@ -20,6 +20,7 @@
 #include "CSde.h"
 #include "CStateSpace.h"
 #include "matrix_numpy.h"
+#include "param_tree.h"
 #include "ndlexceptions.h"
 
 namespace {
@@ -599,8 +600,8 @@ void applyAtomicParams(CKern& k, const py::dict& d)
   if(isType(type, {"poly", "Poly", "polyard"}))
   {
     k.setByPath("variance", dictGet(d, "variance", 1.0));
-    k.setByPath("weight_variance", dictGet(d, "weight_variance", 1.0));
-    k.setByPath("bias_variance", dictGet(d, "bias_variance", 1.0));
+    k.setByPath("scale", dictGet(d, "scale", 1.0));
+    k.setByPath("bias", dictGet(d, "bias", 1.0));
     return;
   }
   if(isType(type, {"coregionalize", "Coregionalize", "coregion"}))
@@ -1012,17 +1013,17 @@ makeAtomicKernFromPart(const CMatrix& X, const py::dict& d)
   }
   else if(isType(type, {"poly", "Poly", "polyard"}))
   {
-    const unsigned int degree = dictGetUInt(d, "degree", 2);
+    const double order = dictGet(d, "order", 3.0);
     if(ard)
     {
       auto p = std::make_unique<CPolyardKern>(inDim);
-      p->setDegree(static_cast<double>(degree));
+      p->setDegree(order);
       k = std::move(p);
     }
     else
     {
       auto p = std::make_unique<CPolyKern>(inDim);
-      p->setDegree(static_cast<double>(degree));
+      p->setDegree(order);
       k = std::move(p);
     }
     label = ard ? "polyard" : "poly";
@@ -1520,6 +1521,70 @@ py::array_t<double> matrixRowTo1d(const CMatrix& m)
   return out;
 }
 
+// CIP-0069 Phase 1: every stored value of a CGp. Fixes and ties are the model's.
+py::dict gpSnapshot(const CGp& model, const std::string& rootName)
+{
+  const CKern& kern = *model.getKernel();
+  std::vector<SnapLeaf> leaves;
+  if(model.isSparseApproximation())
+    appendInducingLeaves(leaves, *model.getInducing(), model.isInducingFixed());
+  if(const CMean* mean = model.getMean())
+  {
+    std::vector<bool> fixed;
+    for(unsigned int i = 0; i < mean->getNumParams(); i++)
+      fixed.push_back(model.isMeanParamFixed(i));
+    appendMeanLeaves(leaves, *mean, fixed);
+  }
+  const std::string prefix =
+      dynamic_cast<const CComponentKern*>(&kern) == 0 ? kern.gpyComponentName() + "." : "";
+  std::vector<bool> fixed;
+  for(unsigned int i = 0; i < kern.getNumParams(); i++)
+    fixed.push_back(model.isKernParamFixed(i));
+  appendKernLeaves(leaves, kern, fixed, true);
+  if(model.isOutputScaleLearnt())
+    for(unsigned int j = 0; j < model.getOutputDim(); j++)
+    {
+      SnapLeaf leaf;
+      leaf.name = "scale." + std::to_string(j);
+      leaf.shape.push_back(1);
+      leaf.values.push_back(model.getScaleVal(j));
+      leaf.fixed.push_back(model.isFixed(leaf.name));
+      leaves.push_back(leaf);
+    }
+  if(model.isGaussianNoise())
+  {
+    const bool isFree = model.isSparseApproximation()
+        ? !model.isBetaFixed()
+        : model.addsLikelihoodVarianceToGram() && !model.isLikelihoodVarianceFixed();
+    const double variance =
+        model.isSparseApproximation() ? 1.0 / model.getBetaVal() : model.getLikelihoodVariance();
+    appendNoiseLeaf(leaves, variance, !isFree, model.getNoise());
+  }
+
+  const std::vector<std::string> names = kern.paramPaths();
+  py::dict aliases;
+  const std::vector<std::vector<std::string>> groups = model.ties();
+  for(size_t g = 0; g < groups.size(); g++)
+  {
+    std::vector<unsigned int> idx;
+    for(size_t m = 0; m < groups[g].size(); m++)
+    {
+      const std::string& p = groups[g][m];
+      idx.push_back(kern.paramIndex(p.compare(0, 5, "kern.") == 0 ? p.substr(5) : p));
+    }
+    for(size_t m = 1; m < idx.size(); m++)
+      aliases[py::str(prefix + names[idx[m]])] = prefix + names[idx[0]];
+  }
+
+  CMatrix opt(1, std::max(1u, model.getOptNumParams()));
+  model.getOptParams(opt);
+  py::array_t<double> flat = model.getOptNumParams() > 0
+      ? matrixRowTo1d(opt) : py::array_t<double>(static_cast<py::ssize_t>(0));
+  py::dict snap = treeSnapshot(rootName, leaves, flat, aliases);
+  snap["opt_params"] = flat;
+  return snap;
+}
+
 // CIP-0069: d log L / d opt_params as a 1-D array (CMatrix itself is 1 x P).
 template <class Model>
 py::array_t<double> optGradientTo1d(const Model& model)
@@ -1530,121 +1595,6 @@ py::array_t<double> optGradientTo1d(const Model& model)
   CMatrix g(1, n);
   model.logLikelihoodGradient(g);
   return matrixRowTo1d(g);
-}
-
-py::dict paramLeafToPy(const CParamLeaf& leaf, const CMatrix& block)
-{
-  py::dict d;
-  d["kind"] = "leaf";
-  d["name"] = leaf.name;
-  py::list shape;
-  if(leaf.shape.empty())
-    shape.append(1u);
-  else
-  {
-    for(size_t i = 0; i < leaf.shape.size(); i++)
-      shape.append(leaf.shape[i]);
-  }
-  d["shape"] = py::tuple(shape);
-  const unsigned int n = leaf.span();
-  py::array_t<double> values(static_cast<py::ssize_t>(n));
-  auto v = values.mutable_unchecked<1>();
-  for(unsigned int i = 0; i < n; i++)
-  {
-    if(block.getRows() == 1 && leaf.offset + i < block.getCols())
-      v(i) = block.getVal(leaf.offset + i);
-    else
-      v(i) = 0.0;
-  }
-  d["values"] = values;
-  d["offset"] = leaf.offset;
-  d["size"] = n;
-
-  py::list transforms;
-  for(size_t t = 0; t < leaf.transforms.size(); t++)
-  {
-    const CParamLeaf::TransformAttach& att = leaf.transforms[t];
-    const std::string ttype = (att.transform != 0) ? att.transform->getType() : std::string("none");
-    py::list idx;
-    for(size_t k = 0; k < att.localIndices.size(); k++)
-      idx.append(att.localIndices[k]);
-    transforms.append(py::make_tuple(ttype, py::tuple(idx)));
-  }
-  d["transforms"] = py::tuple(transforms);
-
-  py::array_t<bool> fixed(static_cast<py::ssize_t>(n));
-  auto f = fixed.mutable_unchecked<1>();
-  for(unsigned int i = 0; i < n; i++)
-    f(i) = (i < leaf.fixed.size() && leaf.fixed[i] != 0);
-  d["fixed"] = fixed;
-
-  py::list priors;
-  for(size_t p = 0; p < leaf.priors.size(); p++)
-  {
-    const CParamLeaf::PriorAttach& att = leaf.priors[p];
-    const std::string ptype = (att.prior != 0) ? att.prior->getType() : std::string("none");
-    py::list idx;
-    for(size_t k = 0; k < att.localIndices.size(); k++)
-      idx.append(att.localIndices[k]);
-    priors.append(py::make_tuple(ptype, py::tuple(idx)));
-  }
-  d["priors"] = py::tuple(priors);
-  return d;
-}
-
-py::object paramNodeToPy(const CParamNode& node,
-                         const std::vector<CParamLeaf>& leaves,
-                         const CMatrix& block)
-{
-  py::dict d;
-  d["kind"] = "node";
-  d["name"] = node.name;
-  py::list children;
-  for(size_t i = 0; i < node.children.size(); i++)
-    children.append(paramNodeToPy(node.children[i], leaves, block));
-  for(size_t i = 0; i < node.leafIndices.size(); i++)
-  {
-    const unsigned int li = node.leafIndices[i];
-    if(li < leaves.size())
-      children.append(paramLeafToPy(leaves[li], block));
-  }
-  d["children"] = py::tuple(children);
-  return d;
-}
-
-py::dict paramTreeSnapshot(CTransformable& obj)
-{
-  py::dict out;
-  const CMatrix& block = obj.getParamBlock();
-  const std::vector<CParamLeaf>& leaves = obj.getParamLeaves();
-  out["root"] = paramNodeToPy(obj.getParamRoot(), leaves, block);
-  py::list leafList;
-  for(size_t i = 0; i < leaves.size(); i++)
-    leafList.append(paramLeafToPy(leaves[i], block));
-  out["leaves"] = py::tuple(leafList);
-
-  CMatrix flat(1, 1);
-  obj.flattenParamTree(flat);
-  out["flatten"] = matrixRowTo1d(flat);
-
-  py::dict aliases;
-  for(unsigned int i = 0; i < obj.getNumParams(); i++)
-  {
-    if(!obj.isParamTreeFollower(i))
-      continue;
-    const int owner = obj.paramTreeOwner(i);
-    if(owner < 0)
-      continue;
-    unsigned int leafI = 0, localI = 0, leafO = 0, localO = 0;
-    if(!obj.findParamLeaf(i, leafI, localI))
-      continue;
-    if(!obj.findParamLeaf(static_cast<unsigned int>(owner), leafO, localO))
-      continue;
-    if(leafI < leaves.size() && leafO < leaves.size())
-      aliases[py::str(leaves[leafI].name)] = leaves[leafO].name;
-  }
-  out["aliases"] = aliases;
-  return out;
 }
 
 std::unique_ptr<CKern> kernFromPartsList(const py::list& parts, const CMatrix& X)
@@ -1669,7 +1619,7 @@ py::dict kern_param_tree(
   if(X.getRows() < 1 || X.getCols() < 1)
     throw ndlexceptions::Error("X must have positive shape");
   std::unique_ptr<CKern> kern = kernFromPartsList(parts, X);
-  return paramTreeSnapshot(*kern);
+  return kernSnapshot(*kern);
 }
 
 py::dict kern_unflatten_param_tree(
@@ -1686,8 +1636,8 @@ py::dict kern_unflatten_param_tree(
   CMatrix opt(1, static_cast<unsigned int>(r.shape(0)));
   for(unsigned int i = 0; i < opt.getCols(); i++)
     opt.setVal(r(i), i);
-  kern->unflattenParamTree(opt);
-  return paramTreeSnapshot(*kern);
+  kernUnflatten(*kern, opt);
+  return kernSnapshot(*kern);
 }
 
 py::list matrixListToNumpy(const std::vector<CMatrix>& mats)
@@ -2656,8 +2606,7 @@ std::vector<std::string> PyGPRegression::param_paths() const
 
 py::dict PyGPRegression::param_tree() const
 {
-  py::dict snap = paramTreeSnapshot(*kern);
-  snap["opt_params"] = opt_params();
+  py::dict snap = gpSnapshot(*model, "GP_regression");
   snap["likelihood_type"] = likelihoodType;
   return snap;
 }
@@ -3309,6 +3258,11 @@ void PySparseGPRegression::set_opt_params(
   model->setOptParams(p);
 }
 
+py::dict PySparseGPRegression::param_tree() const
+{
+  return gpSnapshot(*model, "sparse_gp");
+}
+
 std::vector<std::string> PySparseGPRegression::opt_param_names() const
 {
   std::vector<std::string> names;
@@ -3739,7 +3693,7 @@ void bind_gp(py::module_& m)
            "List trainable parameter paths for this model.")
       .def("param_tree",
            &PyGPRegression::param_tree,
-           "CIP-005F: C++ parameter-tree snapshot (kernel Node/Leaf + opt_params).")
+           "Snapshot of every stored parameter in natural units; use parameter_tree() (CIP-005F).")
       .def("opt_params",
            &PyGPRegression::opt_params,
            "Transformed optimiser vector (CGp::getOptParams).")
@@ -4040,6 +3994,8 @@ void bind_gp(py::module_& m)
       .def("inducing_windows",
            &PySparseGPRegression::inducing_windows,
            "Weight-space window centres W (M x (d+2): direction | offset; CIP-0045).")
+      .def("param_tree", &PySparseGPRegression::param_tree,
+           "Snapshot of every stored parameter in natural units; use parameter_tree() (CIP-0069).")
       .def("opt_num_params", &PySparseGPRegression::opt_num_params,
            "Length of the full optimiser vector (CIP-0046).")
       .def("opt_params", &PySparseGPRegression::opt_params,

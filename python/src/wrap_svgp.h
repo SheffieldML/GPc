@@ -37,6 +37,7 @@ public:
                 uint64_t seed = 0,
                 bool messages = false);
 
+  py::dict param_tree() const;
   double elbo() const;
   double objective() const { return -elbo(); }
 

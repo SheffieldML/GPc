@@ -234,6 +234,7 @@ public:
   void set_optimiser(const std::string& name);
   std::string get_optimiser() const;
   // CIP-0046 Phase 1/2: full optimiser vector (kernel, noise, beta, windows) for exact snapshots.
+  py::dict param_tree() const;
   unsigned int opt_num_params() const;
   py::array_t<double> opt_params() const;
   void set_opt_params(py::array_t<double, py::array::c_style | py::array::forcecast> v);

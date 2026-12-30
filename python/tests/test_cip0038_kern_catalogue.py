@@ -26,7 +26,7 @@ def test_phase_a_constructors_and_paths(tiny_xy):
         (gpc.kern.StdPeriodic(1, period=2.0, lengthscale=0.9), "std_periodic.period", 2.0),
         (gpc.kern.Cosine(1, lengthscale=1.1), "Cosine.lengthscale", 1.1),
         (gpc.kern.Linear(1, variance=0.3), "linear.variance", 0.3),
-        (gpc.kern.Poly(1, degree=3, variance=0.5), "poly.variance", 0.5),
+        (gpc.kern.Poly(1, order=3, variance=0.5), "poly.variance", 0.5),
         (gpc.kern.Brownian(1, variance=0.2), "Brownian.variance", 0.2),
     ]
     for k, path, want in cases:

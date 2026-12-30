@@ -1839,7 +1839,7 @@ void CClgp::helpInfo()
     helpArgument("--allow-white-and-noise", "CIP-0027 Phase C: allow trainable White and free likelihood.variance together on FTC. Default refuses dual free noise (legacy -k white fixes likelihood.variance).");
     helpArgument("--arccos-order int", "Arc-cosine order 0 (angular / infinite-MLP) or 1 (ReLU). Only with -k arccos. Default 0.");
     helpArgument("-g, --gamma float", "Lengthscale control: sets inverseWidth for RBF/EQ/exp, or lengthscale=1/sqrt(2γ) for ratquad/Matérn/stdperiodic/cosine (and ARD variants). Prefer -P …lengthscale=… when matching GPy.");
-    helpArgument("-@, --alpha float", "Alpha / power parameter for rational quadratic (prefer -P RatQuad.power=…).");
+    helpArgument("-@, --alpha float", "Alpha / power parameter for rational quadratic, in GPy's form (1 + r^2/2)^-alpha (prefer -P RatQuad.power=…).");
     helpArgument("-v, --variance float", "Variance parameter for covariance function.");
     helpArgument("-w, --weight float", "Weight parameter for polynomial, MLP and ReLU covariance function.");
     helpArgument("-b, --bias float", "Bias parameter for polynomial, MLP and ReLU covariance function.");

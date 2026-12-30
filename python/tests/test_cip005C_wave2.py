@@ -83,3 +83,28 @@ def test_svgp_future_warning_on_dtcvar_approx():
         warnings.simplefilter("always")
         gpc.SVGP(X, Y, Z, approx="dtcvar")
     assert any(issubclass(x.category, FutureWarning) for x in w)
+
+
+@pytest.mark.parametrize(
+    "kwargs, error",
+    [
+        (dict(kernel=gpc.kern.Matern32(1, 2.0, 0.3)), TypeError),
+        (dict(kernel=None), TypeError),
+        (dict(likelihood="bernoulli"), NotImplementedError),
+        (dict(Y_metadata={"trials": 1}), NotImplementedError),
+        (dict(batchsize=5), NotImplementedError),
+        (dict(num_latent_functions=3), NotImplementedError),
+        (dict(mean_function=object()), NotImplementedError),
+        (dict(lengthscale=2.0), TypeError),
+    ],
+)
+def test_svgp_rejects_unsupported_arguments(kwargs, error):
+    X = np.linspace(0, 1, 12)[:, None]
+    with pytest.raises(error):
+        gpc.SVGP(X, np.sin(X), X[::4], **kwargs)
+
+
+def test_svgp_accepts_supported_gpy_arguments():
+    X = np.linspace(0, 1, 12)[:, None]
+    m = gpc.SVGP(X, np.sin(X), X[::4], kernel="matern32", likelihood="Gaussian", num_latent_functions=1)
+    assert m.kernel_type == "matern32"

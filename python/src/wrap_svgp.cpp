@@ -20,24 +20,24 @@ void checkXY(const CMatrix& X, const CMatrix& Y)
 std::unique_ptr<CCmpndKern> makeKern(const std::string& type, unsigned int din)
 {
   auto cmpnd = std::make_unique<CCmpndKern>(din);
-  CKern* leaf = 0;
+  std::unique_ptr<CKern> leaf;
   if(type == "rbf" || type == "RBF")
-    leaf = new CRbfKern(din);
+    leaf.reset(new CRbfKern(din));
   else if(type == "rbfard" || type == "RBFARD")
-    leaf = new CRbfardKern(din);
+    leaf.reset(new CRbfardKern(din));
   else if(type == "matern32" || type == "Matern32")
-    leaf = new CMatern32Kern(din);
+    leaf.reset(new CMatern32Kern(din));
   else if(type == "mlp" || type == "MLP")
-    leaf = new CMlpKern(din);
+    leaf.reset(new CMlpKern(din));
   else
     throw ndlexceptions::Error(
         "CSvgp kernel='" + type + "' is not supported. Use rbf, rbfard, matern32, or mlp.");
   leaf->setInitParam();
   leaf->setByPath("variance", 1.0); // GPy units (CIP-0070)
-  cmpnd->addKern(leaf);
-  CBiasKern* bias = new CBiasKern(din);
+  cmpnd->addKern(std::move(leaf));
+  std::unique_ptr<CKern> bias(new CBiasKern(din));
   bias->setInitParam();
-  cmpnd->addKern(bias);
+  cmpnd->addKern(std::move(bias));
   return cmpnd;
 }
 

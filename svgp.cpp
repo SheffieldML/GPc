@@ -96,22 +96,22 @@ void centreColumns(CMatrix& Y)
 CKern* makeKern(const string& type, unsigned int din)
 {
   unique_ptr<CCmpndKern> cmpnd(new CCmpndKern(din));
-  CKern* leaf = 0;
+  unique_ptr<CKern> leaf;
   if(type == "rbf")
-    leaf = new CRbfKern(din);
+    leaf.reset(new CRbfKern(din));
   else if(type == "rbfard")
-    leaf = new CRbfardKern(din);
+    leaf.reset(new CRbfardKern(din));
   else if(type == "matern32")
-    leaf = new CMatern32Kern(din);
+    leaf.reset(new CMatern32Kern(din));
   else if(type == "mlp")
-    leaf = new CMlpKern(din);
+    leaf.reset(new CMlpKern(din));
   else
     throw ndlexceptions::Error("Unknown kernel type '" + type + "' (want rbf|rbfard|matern32|mlp)");
   leaf->setInitParam();
-  cmpnd->addKern(leaf);
-  CBiasKern* bias = new CBiasKern(din);
+  cmpnd->addKern(move(leaf));
+  unique_ptr<CKern> bias(new CBiasKern(din));
   bias->setInitParam();
-  cmpnd->addKern(bias);
+  cmpnd->addKern(move(bias));
   return cmpnd.release();
 }
 

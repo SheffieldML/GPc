@@ -65,14 +65,15 @@ static void draw(CMatrix& X, CMatrix& Y, const vector<double>& ell, double var,
     Y.setVal(Y.getVal(i, 0) + sqrt(noise) * nd(rng), i, 0);
 }
 
+// Takes ownership of leaf.
 static unique_ptr<CCmpndKern> make(CKern* leaf, unsigned int q)
 {
   unique_ptr<CCmpndKern> k(new CCmpndKern(q));
   leaf->setInitParam();
-  k->addKern(leaf);
+  k->addKern(unique_ptr<CKern>(leaf));
   CBiasKern* b = new CBiasKern(q);
   b->setInitParam();
-  k->addKern(b);
+  k->addKern(unique_ptr<CKern>(b));
   return k;
 }
 
@@ -151,7 +152,7 @@ static void testKernels()
   unique_ptr<CCmpndKern> m = make(new CMlpKern(2), 2);
   expect(throws([&]() { setKernStart(*m, 1.0, 1.0); }), "a kernel without a lengthscale is refused");
   unique_ptr<CCmpndKern> two = make(new CRbfKern(2), 2);
-  two->addKern(new CRbfKern(2));
+  two->addKern(unique_ptr<CKern>(new CRbfKern(2)));
   expect(throws([&]() { kernLengthscale(*two); }), "two stationary components are refused");
 }
 

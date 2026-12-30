@@ -1,10 +1,10 @@
 ---
 id: "2026-12-29_cip0069-phase1-parameter-tree"
 title: "CIP-0069 Phase 1: complete the Python parameter tree"
-status: "In Progress"
+status: "Completed"
 priority: "High"
 created: "2026-12-29"
-last_updated: "2026-12-29"
+last_updated: "2026-12-30"
 category: "features"
 related_cips: ["0069", "005F"]
 owner: "Neil Lawrence"
@@ -42,8 +42,12 @@ Use the value conversions of CIP-0014 rather than adding new ones. `unflatten()`
 
 ### 2026-12-29
 
-Implemented. Set to Completed once the wheel tests pass on every platform and the pull request is merged.
+Implemented.
 
 - The gaps were wider than described. Only kernels with a parameter block had leaves, so `Matern32`, `Linear` and most others gave an empty tree, and a model's fixes and ties were not shown. The snapshot is now built from the kernel's parameter list.
 - `sde_RatQuad` could not be used in a model, because its `power` path was not recognised. Fixed here.
 - `RatQuad` and `MLP` leaves match GPy by value, but the kernels are defined differently: GPc's `RatQuad` with lengthscale `l` is GPy's with `l * sqrt(power)`, and the `MLP` covariances differ by a factor of pi/2. CIP-0070 brings them into line.
+
+### 2026-12-30
+
+Merged in #301 with the wheel tests passing on every platform.

@@ -36,6 +36,45 @@ accuracy, because it forms a Gram matrix. Use the LQ step instead with
 `--natgrad-linalg lq` on the CLI or `natgrad_linalg="lq"` in Python. See
 [numerics.md](../numerics.md).
 
+## Starting from the data (CIP-0067)
+
+The default kernel starts with a lengthscale of 1 and `beta` of 100, whatever the
+data. Adam moves the lengthscale slowly, so a poor start can leave the fit far from
+its best. For a new problem, estimate the start instead:
+
+```bash
+./svgp -s 1 learn -M 100 '-#' 1000 --batch 500 --adam-lr 0.02 \
+  --start subset --inducing-tol 1e-6 \
+  --natgrad-gamma 0.1 --natgrad-final 0.01 --natgrad-linalg lq --fix-inducing 1 data.svml out.model
+```
+
+```python
+Y = Y - Y.mean(axis=0)
+m = gpc.models.CSvgp(X, Y, X, start="subset", inducing_tol=1e-6, natgrad_linalg="lq")
+m.optimize(iters=1000, batch_size=500, adam_lr=0.02,
+           natgrad_gamma=0.1, natgrad_gamma_final=0.01, fix_inducing=True, seed=1)
+```
+
+- **Start.** `variogram` compares pairs of points and takes under a second. `subset`
+  refines that with an exact GP on 1,000 random rows. Both replace `beta`. They work
+  for `rbf`, `rbfard` and `matern32`, with Gaussian noise.
+- **Inducing points.** With a tolerance, they are chosen once from the candidates by
+  pivoted Cholesky. In Python, the rows of `Z` are the candidates, and in smooth
+  problems far fewer may be kept. Points are discarded for good, so you are warned
+  if the lengthscale later falls below half its starting value. Use this with a start
+  from the data: if the starting lengthscale is far too long, the few points chosen may
+  hide the pattern, and then the lengthscale does not fall and there is no warning.
+- **Fixing them.** Adam moves inducing points by up to `adam_lr` per step in the units
+  of `X`, which can spoil well-placed points. If fewer points were chosen than you allowed,
+  hold them fixed with `--fix-inducing 1` or `fix_inducing=True`. If the limit was
+  reached, there may be too few: allow more, or let them be learned.
+- **Step size.** With minibatches, a constant step of 0.5 leaves \(q(\mathbf{u})\)
+  following the last few batches. Decay it, and use batches of several hundred.
+- **Jitter.** `--jitter-start` or `jitter_start` lowers the first jitter tried when
+  \(K_{uu}\) does not factorise. It is seldom needed with chosen inducing points.
+
+All of these are off by default. Evidence: [CIP-0067](../../cip/cip0067.md).
+
 ## Oracle (Phase 1)
 
 With Gaussian noise, the full batch and step size \(\gamma=1\), one natural-gradient

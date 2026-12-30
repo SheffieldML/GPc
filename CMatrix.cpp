@@ -1093,9 +1093,17 @@ void CMatrix::minRow(CMatrix& m) const
 
 unsigned int CMatrix::pivotedChol(CMatrix& R, double& discardedTrace, double relativeTol)
 {
+  std::vector<unsigned int> pivots;
+  return pivotedChol(R, discardedTrace, pivots, relativeTol);
+}
+
+unsigned int CMatrix::pivotedChol(CMatrix& R, double& discardedTrace,
+                                  std::vector<unsigned int>& pivots, double relativeTol)
+{
   // CIP-0062 Phase 0: LAPACK dpstrf wrapper. lapack-owns-linear-algebra.
   MATRIXPROPERTIES(isSquare());
   MATRIXPROPERTIES(isSymmetric());
+  pivots.clear();
   const int n = static_cast<int>(nrows);
   if(n == 0)
   {
@@ -1121,6 +1129,8 @@ unsigned int CMatrix::pivotedChol(CMatrix& R, double& discardedTrace, double rel
   dpstrf_(&uplo, n, vals, lda, piv.data(), rank, tol, work.data(), info);
   if(info < 0)
     throw ndlexceptions::Error("dpstrf: illegal argument " + ndlstrutil::itoa(-info));
+  for(size_t i = 0; i < piv.size(); i++)
+    pivots.push_back(static_cast<unsigned int>(piv[i]) - 1u);
   // info > 0: rank-deficient or algorithm stopped early — RANK still valid.
   setSymmetric(false);
 
@@ -1165,15 +1175,15 @@ unsigned int CMatrix::pivotedChol(CMatrix& R, double& discardedTrace, double rel
   return r;
 }
 
-double CMatrix::jitChol(CMatrix& A, unsigned int maxTries) 
+double CMatrix::jitChol(CMatrix& A, unsigned int maxTries, double relStart) 
 {
   // this is an upper cholesky
 
-  // set the jitter to be 1e-6 times the mean of diagonal.
+  // the jitter starts at relStart (default 1e-6) times the mean of diagonal.
   MATRIXPROPERTIES(A.isSquare());
   MATRIXPROPERTIES(A.isSymmetric());
   
-  double jitter = 1e-6*A.trace()/(double)A.getRows();
+  double jitter = relStart*A.trace()/(double)A.getRows();
   bool success = false;
   unsigned int tries = 0;
   while(!success && tries<maxTries)

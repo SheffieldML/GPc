@@ -29,4 +29,29 @@ if ./svgp learn --natgrad-linalg qr "$DATA" "$OUTDIR/bad.model" < /dev/null > /d
   exit 1
 fi
 
+# CIP-0067: start from the data, choose inducing points once, decay the step.
+for start in variogram subset; do
+  ./svgp -v 1 -s 1 learn -M 15 '-#' 20 --start "$start" --subset-size 50 --inducing-tol 1e-6 \
+    --natgrad-gamma 0.1 --natgrad-final 0.01 --fix-inducing 1 --jitter-start 1e-8 \
+    "$DATA" "$OUTDIR/sinc_$start.model" > "$OUTDIR/learn_$start.txt"
+  grep -q '^Starting lengthscale' "$OUTDIR/learn_$start.txt"
+  grep -q '^Chose [0-9]* inducing points' "$OUTDIR/learn_$start.txt"
+  ./svgp -v 1 display "$OUTDIR/sinc_$start.model" > "$OUTDIR/display_$start.txt"
+  grep -q 'jitter_start=1e-08' "$OUTDIR/display_$start.txt"
+done
+# Points chosen at the default lengthscale of 1 are too few once it shrinks: expect a warning.
+awk 'BEGIN { for(i = 0; i < 100; i++) printf "%.6f 1:%.6f\n", sin(0.12 * i), i / 100 }' > "$OUTDIR/wave.svml"
+./svgp -v 0 -s 1 learn -M 40 '-#' 100 --adam-lr 0.1 --inducing-tol 1e-6 \
+  "$OUTDIR/wave.svml" "$OUTDIR/wave.model" > "$OUTDIR/learn_wave.txt"
+grep -q '^Warning: the lengthscale fell' "$OUTDIR/learn_wave.txt"
+
+for bad in "--start median" "--start subset --subset-size 1" "--natgrad-final 0.9" "--inducing-tol 2" \
+  "--inducing weightspace --inducing-tol 1e-6" "--jitter-start 1"; do
+  # shellcheck disable=SC2086
+  if ./svgp learn $bad "$DATA" "$OUTDIR/bad.model" < /dev/null > /dev/null 2>&1; then
+    echo "ERROR: svgp accepted $bad" >&2
+    exit 1
+  fi
+done
+
 echo "svgp smoke OK: $MODEL"

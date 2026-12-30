@@ -37,6 +37,7 @@ set(GPC_LIBGP_CXX_SOURCES
   ${GPC_ROOT}/CDeepGplvm.cpp
   # CIP-0035 / CIP-002A: SVGP stack + Adam (needed by gpc.models.DeepGP).
   ${GPC_ROOT}/CSvgp.cpp
+  ${GPC_ROOT}/CSvgpStart.cpp
   ${GPC_ROOT}/CAdam.cpp
   ${GPC_ROOT}/CStochasticOptimisable.cpp
   ${GPC_ROOT}/CDeepGp.cpp

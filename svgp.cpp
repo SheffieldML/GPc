@@ -96,22 +96,22 @@ void centreColumns(CMatrix& Y)
 CKern* makeKern(const string& type, unsigned int din)
 {
   unique_ptr<CCmpndKern> cmpnd(new CCmpndKern(din));
-  CKern* leaf = 0;
+  unique_ptr<CKern> leaf;
   if(type == "rbf")
-    leaf = new CRbfKern(din);
+    leaf.reset(new CRbfKern(din));
   else if(type == "rbfard")
-    leaf = new CRbfardKern(din);
+    leaf.reset(new CRbfardKern(din));
   else if(type == "matern32")
-    leaf = new CMatern32Kern(din);
+    leaf.reset(new CMatern32Kern(din));
   else if(type == "mlp")
-    leaf = new CMlpKern(din);
+    leaf.reset(new CMlpKern(din));
   else
     throw ndlexceptions::Error("Unknown kernel type '" + type + "' (want rbf|rbfard|matern32|mlp)");
-  leaf->setInitParam();
-  cmpnd->addKern(leaf);
-  CBiasKern* bias = new CBiasKern(din);
-  bias->setInitParam();
-  cmpnd->addKern(bias);
+  // The constructor has called setInitParam(). A second call would give the
+  // ARD scales a second transform, which stays when the kernel is moved.
+  cmpnd->addKern(move(leaf));
+  unique_ptr<CKern> bias(new CBiasKern(din));
+  cmpnd->addKern(move(bias));
   return cmpnd.release();
 }
 
@@ -141,6 +141,12 @@ void CClsvgp::learn()
   int iters = 100;
   int batchSize = -1;
   double natGradGamma = 0.5;
+  double natGradFinal = 0.0;  // 0: constant step
+  string start = "none";
+  int subsetSize = 1000;
+  bool fixInducing = false;
+  double inducingTol = 0.0;  // 0: random rows of X
+  double jitterStart = 1e-6;
   string natGradLinalg = "gram";
   double adamLr = 1e-2;
   double beta = 100.0;
@@ -172,6 +178,36 @@ void CClsvgp::learn()
       {
         incrementArgument();
         natGradGamma = getDoubleFromCurrentArgument();
+      }
+      else if(isCurrentArg("--natgrad-final", "--natgrad-final"))
+      {
+        incrementArgument();
+        natGradFinal = getDoubleFromCurrentArgument();
+      }
+      else if(isCurrentArg("--start", "--start"))
+      {
+        incrementArgument();
+        start = getCurrentArgument();
+      }
+      else if(isCurrentArg("--subset-size", "--subset-size"))
+      {
+        incrementArgument();
+        subsetSize = getIntFromCurrentArgument();
+      }
+      else if(isCurrentArg("--inducing-tol", "--inducing-tol"))
+      {
+        incrementArgument();
+        inducingTol = getDoubleFromCurrentArgument();
+      }
+      else if(isCurrentArg("--fix-inducing", "--fix-inducing"))
+      {
+        incrementArgument();
+        fixInducing = getBoolFromCurrentArgument();
+      }
+      else if(isCurrentArg("--jitter-start", "--jitter-start"))
+      {
+        incrementArgument();
+        jitterStart = getDoubleFromCurrentArgument();
       }
       else if(isCurrentArg("--natgrad-linalg", "--natgrad-linalg"))
       {
@@ -232,6 +268,18 @@ void CClsvgp::learn()
     exitError("--natgrad-gamma must be in [0,1].");
   if(natGradLinalg != "gram" && natGradLinalg != "lq")
     exitError("Unknown --natgrad-linalg mode (use gram or lq): " + natGradLinalg);
+  if(natGradFinal != 0.0 && !(natGradFinal > 0.0 && natGradFinal <= natGradGamma))
+    exitError("--natgrad-final must be positive and at most --natgrad-gamma.");
+  if(start != "none" && start != "variogram" && start != "subset")
+    exitError("Unknown --start (use none, variogram or subset): " + start);
+  if(start == "subset" && subsetSize < 2)
+    exitError("--subset-size must be at least 2.");
+  if(!(inducingTol >= 0.0 && inducingTol < 1.0))
+    exitError("--inducing-tol must be in [0,1).");
+  if(inducingTol > 0.0 && inducingType != "points")
+    exitError("--inducing-tol needs --inducing points.");
+  if(!(jitterStart >= 1e-14 && jitterStart <= 1e-2))
+    exitError("--jitter-start must be between 1e-14 and 1e-2.");
   if(!(adamLr > 0.0))
     exitError("--adam-lr must be positive.");
 
@@ -242,15 +290,41 @@ void CClsvgp::learn()
   if(static_cast<unsigned int>(numInducing) > X.getRows())
     exitError("Number of inducing points exceeds N.");
 
-  CMatrix Z(static_cast<unsigned int>(numInducing), X.getCols());
-  initInducingFromData(Z, X, getSeed());
-
   unique_ptr<CKern> kern(makeKern(kernelType, X.getCols()));
+  if(start != "none")
+  {
+    const double noise = startSvgpKern(*kern, X, Y, start == "subset" ? subsetSize : 0, getSeed());
+    beta = 1.0 / noise;
+    if(getVerbosity() > 0)
+      cout << "Starting lengthscale " << kernLengthscale(*kern) << ", noise variance "
+           << noise << "." << endl;
+  }
+
+  CMatrix Z(static_cast<unsigned int>(numInducing), X.getCols());
+  double chosenAt = 0.0;  // lengthscale used to choose Z
+  if(inducingTol > 0.0)
+  {
+    const vector<unsigned int> rows = selectInducing(*kern, X, numInducing, inducingTol, getSeed());
+    Z.resize(rows.size(), X.getCols());
+    for(unsigned int m = 0; m < rows.size(); m++)
+      Z.copyRowRow(m, X, rows[m]);
+    chosenAt = kernLengthscale(*kern);
+    if(getVerbosity() > 0)
+      cout << "Chose " << rows.size() << " inducing points." << endl;
+  }
+  else
+    initInducingFromData(Z, X, getSeed());
+
   CSvgp model(kern.get(), &X, &Y, Z, beta, getVerbosity());
   model.setOwnKern(false);
   if(inducingType != "points")
     model.setInducingType(inducingType);
   model.setNatGradGamma(natGradGamma);
+  if(natGradFinal > 0.0)
+    model.setNatGradDecay(natGradFinal, static_cast<unsigned int>(iters));
+  model.setInducingFixed(fixInducing);
+  if(jitterStart != 1e-6)
+    model.setJitterStart(jitterStart);
   model.setNatGradLinalgMode(natGradLinalg == "lq" ? CSvgp::NatGradLQ : CSvgp::NatGradGram);
 
   CAdam adam(adamLr);
@@ -263,6 +337,10 @@ void CClsvgp::learn()
   }
   adam.setMaxIters(static_cast<unsigned int>(iters));
   adam.maximise(model);
+  if(chosenAt > 0.0 && kernLengthscale(*kern) < 0.5 * chosenAt)
+    cout << "Warning: the lengthscale fell from " << chosenAt << " to " << kernLengthscale(*kern)
+         << " after the inducing points were chosen. There may be too few; train again from a"
+         << " shorter starting lengthscale." << endl;
 
   if(getVerbosity() > 0)
   {
@@ -330,6 +408,12 @@ void CClsvgp::helpInfo()
   helpArgument("-a/-M int", "Number of inducing points (default 10).");
   helpArgument("--batch int", "Adam minibatch size (default N = full batch).");
   helpArgument("--natgrad-gamma float", "CVI natural-gradient step in [0,1] after each Adam step (default 0.5).");
+  helpArgument("--natgrad-final float", "Decay the natural-gradient step geometrically to this by the last iteration (default: constant step).");
+  helpArgument("--start none|variogram|subset", "Starting kernel parameters and noise, estimated from the data (default none). variogram is fast; subset refines it with an exact GP on random rows. Replaces --beta.");
+  helpArgument("--subset-size int", "Rows used by --start subset (default 1000).");
+  helpArgument("--inducing-tol float", "Choose up to -M inducing points from the data by pivoted Cholesky, stopping at this relative tolerance, e.g. 1e-6 (default: -M random rows).");
+  helpArgument("--fix-inducing bool", "Hold the inducing points fixed instead of learning them (default false).");
+  helpArgument("--jitter-start float", "First relative jitter added to K_uu if it does not factorise (default 1e-6).");
   helpArgument("--natgrad-linalg gram|lq", "Factorisation for the natural-gradient step (default gram). lq is more accurate at very low noise.");
   helpArgument("--adam-lr float", "Adam learning rate (default 1e-2).");
   helpArgument("--beta float", "Gaussian likelihood precision (default 100).");

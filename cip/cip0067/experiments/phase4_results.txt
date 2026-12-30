@@ -1,0 +1,141 @@
+# Output of phase4_eval.cpp: 1,000 steps, seeds 1-3, then mat2 with M = 300. Apple M2, one BLAS thread, busy machine; seconds are CPU time.
+rbf1 seed 1 start: lengthscale 0.0573 noise 0.011, 7.4 s
+rbf1 seed 1 defaults               M  60 excess   2362.93 elbo     -32515.1 l 0.583 sec   7.6
+rbf1 seed 1 defaults, decay        M  60 excess   2334.34 elbo     -31210.9 l 0.41 sec   7.7
+rbf1 seed 1 start                  M  60 excess     12.38 elbo      17365.0 l 0.0637 sec  15.4
+rbf1 seed 1 start, decay           M  60 excess      8.70 elbo      17386.7 l 0.0534 sec  15.1
+rbf1 seed 1 start, pivot, decay    M  35 excess      8.03 elbo      17429.0 l 0.0539 sec  11.3
+rbf1 seed 1   same, Z fixed        M  35 excess      2.43 elbo      17557.0 l 0.0566 sec  11.2
+rbf1 seed 1   same, jitter 1e-8    M  35 excess      7.07 elbo      17433.0 l 0.0539 sec  11.2
+rbf1 seed 1 grid Z fixed, 1e-6     M  60 excess      2.15 elbo      17557.4 l 0.0574 sec  15.1
+rbf1 seed 1 grid Z fixed, 1e-8     M  60 excess      2.17 elbo      17558.0 l 0.0574 sec  15.0
+rbf1 seed 2 start: lengthscale 0.0483 noise 0.00953, 5.4 s
+rbf1 seed 2 defaults               M  60 excess   2341.86 elbo     -29278.2 l 0.571 sec   8.0
+rbf1 seed 2 defaults, decay        M  60 excess   1851.48 elbo     -20250.8 l 0.266 sec   7.9
+rbf1 seed 2 start                  M  60 excess      5.23 elbo      17645.5 l 0.0515 sec  13.5
+rbf1 seed 2 start, decay           M  60 excess      8.76 elbo      17595.5 l 0.0442 sec  13.4
+rbf1 seed 2 start, pivot, decay    M  43 excess      5.53 elbo      17672.5 l 0.0483 sec  10.6
+rbf1 seed 2   same, Z fixed        M  43 excess      1.22 elbo      17799.3 l 0.0479 sec  10.6
+rbf1 seed 2   same, jitter 1e-8    M  43 excess     11.40 elbo      17587.0 l 0.0454 sec  10.5
+rbf1 seed 2 grid Z fixed, 1e-6     M  60 excess      1.66 elbo      17791.1 l 0.0484 sec  13.3
+rbf1 seed 2 grid Z fixed, 1e-8     M  60 excess      1.66 elbo      17791.1 l 0.0484 sec  13.2
+rbf1 seed 3 start: lengthscale 0.059 noise 0.00987, 10.2 s
+rbf1 seed 3 defaults               M  60 excess   1355.39 elbo     -10563.4 l 0.311 sec   8.3
+rbf1 seed 3 defaults, decay        M  60 excess   1333.56 elbo     -10368.7 l 0.327 sec   8.4
+rbf1 seed 3 start                  M  60 excess      1.91 elbo      17430.5 l 0.066 sec  18.7
+rbf1 seed 3 start, decay           M  60 excess      9.97 elbo      17373.8 l 0.052 sec  19.0
+rbf1 seed 3 start, pivot, decay    M  35 excess      6.81 elbo      17414.5 l 0.0576 sec  14.4
+rbf1 seed 3   same, Z fixed        M  35 excess      0.01 elbo      17519.6 l 0.06 sec  14.3
+rbf1 seed 3   same, jitter 1e-8    M  35 excess      6.81 elbo      17414.5 l 0.0576 sec  14.1
+rbf1 seed 3 grid Z fixed, 1e-6     M  60 excess      0.04 elbo      17519.0 l 0.0592 sec  18.2
+rbf1 seed 3 grid Z fixed, 1e-8     M  60 excess      0.00 elbo      17519.4 l 0.0592 sec  18.1
+low1 seed 1 start: lengthscale 0.0613 noise 0.00011, 8.8 s
+low1 seed 1 defaults               M  60 excess   4651.74 elbo     -32064.0 l 0.583 sec   7.6
+low1 seed 1 defaults, decay        M  60 excess   4621.30 elbo     -30739.1 l 0.409 sec   7.6
+low1 seed 1 start                  M  60 excess     22.57 elbo      63050.0 l 0.064 sec  16.7
+low1 seed 1 start, decay           M  60 excess     26.40 elbo      62789.7 l 0.0581 sec  16.4
+low1 seed 1 start, pivot, decay    M  34 excess     33.33 elbo      62365.4 l 0.0583 sec  12.3
+low1 seed 1   same, Z fixed        M  34 excess     11.03 elbo      63360.7 l 0.061 sec  12.3
+low1 seed 1   same, jitter 1e-8    M  34 excess     33.33 elbo      62365.4 l 0.0583 sec  12.3
+low1 seed 1 grid Z fixed, 1e-6     M  60 excess     11.21 elbo      63270.4 l 0.061 sec  16.4
+low1 seed 1 grid Z fixed, 1e-8     M  60 excess     11.33 elbo      63331.2 l 0.061 sec  16.3
+low1 seed 2 start: lengthscale 0.0533 noise 9.53e-05, 12.8 s
+low1 seed 2 defaults               M  60 excess   4126.38 elbo     -19453.2 l 0.201 sec   7.8
+low1 seed 2 defaults, decay        M  60 excess   4104.88 elbo     -19544.8 l 0.273 sec   8.1
+low1 seed 2 start                  M  60 excess     12.72 elbo      63255.7 l 0.0545 sec  20.8
+low1 seed 2 start, decay           M  60 excess     15.67 elbo      62659.7 l 0.0497 sec  20.8
+low1 seed 2 start, pivot, decay    M  37 excess    342.89 elbo      55300.2 l 0.0499 sec  17.0
+low1 seed 2   same, Z fixed        M  37 excess      3.06 elbo      63718.2 l 0.0527 sec  16.9
+low1 seed 2   same, jitter 1e-8    M  37 excess    125.19 elbo      59011.4 l 0.0442 sec  16.9
+low1 seed 2 grid Z fixed, 1e-6     M  60 excess      3.21 elbo      63664.2 l 0.0533 sec  20.7
+low1 seed 2 grid Z fixed, 1e-8     M  60 excess      2.78 elbo      63730.2 l 0.0533 sec  21.1
+low1 seed 3 start: lengthscale 0.0629 noise 9.87e-05, 9.7 s
+low1 seed 3 defaults               M  60 excess   3598.08 elbo      -9636.4 l 0.299 sec   8.0
+low1 seed 3 defaults, decay        M  60 excess   3567.70 elbo      -9340.9 l 0.326 sec   7.9
+low1 seed 3 start                  M  60 excess     12.08 elbo      63086.5 l 0.0581 sec  17.6
+low1 seed 3 start, decay           M  60 excess      7.97 elbo      63231.3 l 0.0602 sec  17.7
+low1 seed 3 start, pivot, decay    M  33 excess     41.11 elbo      61995.7 l 0.0576 sec  13.4
+low1 seed 3   same, Z fixed        M  33 excess      2.99 elbo      63453.8 l 0.063 sec  13.5
+low1 seed 3   same, jitter 1e-8    M  33 excess     41.11 elbo      61995.7 l 0.0576 sec  13.4
+low1 seed 3 grid Z fixed, 1e-6     M  60 excess      2.44 elbo      63395.3 l 0.063 sec  17.8
+low1 seed 3 grid Z fixed, 1e-8     M  60 excess      2.31 elbo      63442.7 l 0.0627 sec  17.8
+ard5 seed 1 start: lengthscale 0.301 noise 0.0418, 28.5 s
+ard5 seed 1 defaults               M 150 excess     97.69 elbo        835.5 l 0.713 sec  46.6
+ard5 seed 1 defaults, decay        M 150 excess     49.86 elbo       1406.6 l 0.733 sec  47.9
+ard5 seed 1 start                  M 150 excess     10.28 elbo       3565.3 l 0.356 sec  77.2
+ard5 seed 1 start, decay           M 150 excess      1.24 elbo       3719.3 l 0.313 sec  78.0
+ard5 seed 1 start, pivot, decay    M  67 excess      1.13 elbo       3745.7 l 0.312 sec  44.2
+ard5 seed 1   same, Z fixed        M  67 excess      0.96 elbo       3762.9 l 0.299 sec  44.2
+ard5 seed 1   same, jitter 1e-8    M  67 excess      1.13 elbo       3745.7 l 0.312 sec  43.6
+ard5 seed 2 start: lengthscale 0.3 noise 0.0393, 23.5 s
+ard5 seed 2 defaults               M 150 excess     93.20 elbo       1290.6 l 0.818 sec  49.7
+ard5 seed 2 defaults, decay        M 150 excess     53.55 elbo       1858.2 l 0.813 sec  50.6
+ard5 seed 2 start                  M 150 excess     10.59 elbo       3585.1 l 0.373 sec  75.0
+ard5 seed 2 start, decay           M 150 excess      4.52 elbo       3775.1 l 0.296 sec  74.4
+ard5 seed 2 start, pivot, decay    M  44 excess      4.92 elbo       3772.4 l 0.3 sec  32.3
+ard5 seed 2   same, Z fixed        M  44 excess      1.73 elbo       3816.0 l 0.3 sec  32.3
+ard5 seed 2   same, jitter 1e-8    M  44 excess      4.92 elbo       3772.4 l 0.3 sec  32.4
+ard5 seed 3 start: lengthscale 0.301 noise 0.0367, 30.2 s
+ard5 seed 3 defaults               M 150 excess    137.39 elbo        -14.9 l 0.608 sec  49.5
+ard5 seed 3 defaults, decay        M 150 excess    103.60 elbo        716.0 l 0.608 sec  49.5
+ard5 seed 3 start                  M 150 excess      9.21 elbo       3455.1 l 0.355 sec  79.2
+ard5 seed 3 start, decay           M 150 excess      5.64 elbo       3622.6 l 0.297 sec  79.4
+ard5 seed 3 start, pivot, decay    M  73 excess      2.89 elbo       3688.9 l 0.304 sec  47.3
+ard5 seed 3   same, Z fixed        M  73 excess      1.40 elbo       3724.8 l 0.302 sec  47.5
+ard5 seed 3   same, jitter 1e-8    M  73 excess      2.89 elbo       3688.9 l 0.304 sec  47.8
+mat2 seed 1 start: lengthscale 0.308 noise 0.0392, 6.2 s
+mat2 seed 1 defaults               M 150 excess    165.94 elbo      -1035.1 l 0.864 sec  39.3
+mat2 seed 1 defaults, decay        M 150 excess    125.08 elbo        104.8 l 0.734 sec  39.2
+mat2 seed 1 start                  M 150 excess     79.47 elbo       1550.8 l 0.727 sec  44.4
+mat2 seed 1 start, decay           M 150 excess     48.98 elbo       2351.3 l 0.517 sec  44.2
+mat2 seed 1 start, pivot, decay    M 150 excess     46.79 elbo       2389.1 l 0.546 sec  44.0
+mat2 seed 1   same, Z fixed        M 150 excess     53.29 elbo       2122.0 l 0.481 sec  45.2
+mat2 seed 1   same, jitter 1e-8    M 150 excess     46.79 elbo       2389.1 l 0.546 sec  44.5
+mat2 seed 2 start: lengthscale 0.217 noise 0.0399, 8.3 s
+mat2 seed 2 defaults               M 150 excess     87.14 elbo        728.8 l 0.756 sec  39.1
+mat2 seed 2 defaults, decay        M 150 excess     58.57 elbo       1664.0 l 0.652 sec  39.5
+mat2 seed 2 start                  M 150 excess     63.46 elbo       1526.0 l 0.482 sec  49.8
+mat2 seed 2 start, decay           M 150 excess     37.35 elbo       2322.1 l 0.369 sec  49.8
+mat2 seed 2 start, pivot, decay    M 150 excess     34.72 elbo       2371.6 l 0.368 sec  48.8
+mat2 seed 2   same, Z fixed        M 150 excess     47.98 elbo       2102.7 l 0.323 sec  49.3
+mat2 seed 2   same, jitter 1e-8    M 150 excess     34.72 elbo       2371.6 l 0.368 sec  49.6
+mat2 seed 3 start: lengthscale 0.342 noise 0.0347, 8.5 s
+mat2 seed 3 defaults               M 150 excess     95.00 elbo        870.1 l 0.862 sec  40.1
+mat2 seed 3 defaults, decay        M 150 excess     44.04 elbo       1817.4 l 0.765 sec  40.4
+mat2 seed 3 start                  M 150 excess     53.10 elbo       1943.9 l 0.769 sec  49.0
+mat2 seed 3 start, decay           M 150 excess     19.19 elbo       2835.6 l 0.526 sec  48.5
+mat2 seed 3 start, pivot, decay    M 150 excess     22.56 elbo       2779.8 l 0.511 sec  48.2
+mat2 seed 3   same, Z fixed        M 150 excess     19.51 elbo       2605.9 l 0.414 sec  48.5
+mat2 seed 3   same, jitter 1e-8    M 150 excess     22.56 elbo       2779.8 l 0.511 sec  48.7
+probit2 seed 1 start: lengthscale 0.162 noise 1, 0.1 s
+probit2 seed 1 defaults               M 100 excess     15.71 elbo      -7621.6 l 0.302 sec  68.8
+probit2 seed 1 defaults, decay        M 100 excess      6.46 elbo      -7418.7 l 0.275 sec  67.6
+probit2 seed 1 start                  M 100 excess     13.74 elbo      -7615.9 l 0.228 sec  67.9
+probit2 seed 1 start, decay           M 100 excess      1.50 elbo      -7308.2 l 0.163 sec  67.2
+probit2 seed 1 start, pivot, decay    M 100 excess      1.20 elbo      -7309.6 l 0.164 sec  72.3
+probit2 seed 1   same, Z fixed        M 100 excess      0.83 elbo      -7294.3 l 0.161 sec  73.0
+probit2 seed 1   same, jitter 1e-8    M 100 excess      1.20 elbo      -7309.6 l 0.164 sec  60.9
+probit2 seed 2 start: lengthscale 0.117 noise 1, 0.1 s
+probit2 seed 2 defaults               M 100 excess      7.34 elbo      -9783.8 l 0.25 sec  68.8
+probit2 seed 2 defaults, decay        M 100 excess     -0.62 elbo      -9539.1 l 0.231 sec  66.6
+probit2 seed 2 start                  M 100 excess      7.19 elbo      -9806.8 l 0.209 sec  67.0
+probit2 seed 2 start, decay           M 100 excess     -0.43 elbo      -9528.9 l 0.173 sec  69.1
+probit2 seed 2 start, pivot, decay    M 100 excess     -0.95 elbo      -9524.3 l 0.176 sec  70.2
+probit2 seed 2   same, Z fixed        M 100 excess     -0.13 elbo      -9519.5 l 0.162 sec  75.2
+probit2 seed 2   same, jitter 1e-8    M 100 excess     -0.95 elbo      -9524.3 l 0.176 sec  64.5
+probit2 seed 3 start: lengthscale 0.181 noise 1, 0.1 s
+probit2 seed 3 defaults               M 100 excess     12.20 elbo      -4945.9 l 0.32 sec  68.0
+probit2 seed 3 defaults, decay        M 100 excess      3.26 elbo      -4732.6 l 0.261 sec  69.7
+probit2 seed 3 start                  M 100 excess     13.98 elbo      -4964.3 l 0.244 sec  71.1
+probit2 seed 3 start, decay           M 100 excess      4.69 elbo      -4728.3 l 0.194 sec  69.9
+probit2 seed 3 start, pivot, decay    M 100 excess      4.50 elbo      -4730.3 l 0.199 sec  73.2
+probit2 seed 3   same, Z fixed        M 100 excess      2.42 elbo      -4711.2 l 0.197 sec  74.0
+probit2 seed 3   same, jitter 1e-8    M 100 excess      4.50 elbo      -4730.3 l 0.199 sec  59.9
+mat2 seed 1 start: lengthscale 0.308 noise 0.0392, 6.1 s
+mat2 seed 1 start, pivot, decay    M 300 excess     38.58 elbo       2660.8 l 0.499 sec 132.7
+mat2 seed 1 start: lengthscale 0.308 noise 0.0392, 6.2 s
+mat2 seed 1   same, Z fixed        M 300 excess     32.75 elbo       2681.5 l 0.413 sec 130.3
+mat2 seed 2 start: lengthscale 0.217 noise 0.0399, 8.0 s
+mat2 seed 2 start, pivot, decay    M 300 excess     29.38 elbo       2616.7 l 0.338 sec 132.3
+mat2 seed 2 start: lengthscale 0.217 noise 0.0399, 8.1 s
+mat2 seed 2   same, Z fixed        M 300 excess     30.07 elbo       2636.2 l 0.286 sec 131.0

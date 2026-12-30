@@ -106,6 +106,12 @@ CGplvm::CGplvm(CKern* kernel, CKern* dynKernel, CMatrix* backKernel,
 }
 
 
+CGplvm::~CGplvm()
+{
+  for(size_t i=0; i<gX.size(); i++)
+    delete gX[i];
+}
+
 void CGplvm::initStoreage()
 {
   pX->resize(numData, latentDim);
@@ -116,6 +122,9 @@ void CGplvm::initStoreage()
   K.resize(numData, numData);
   invK.resize(numData, numData);
   LcholK.resize(numData, numData);
+  for(size_t i=0; i<gX.size(); i++)
+    delete gX[i];
+  gX.clear();
   for(int i=0; i<numData; i++)
     gX.push_back(new CMatrix(numData, latentDim));
   gDiagX.resize(numData, latentDim);

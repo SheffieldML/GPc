@@ -40,8 +40,8 @@ CBayesGplvm::CBayesGplvm(CKern* kernel, const CMatrix& Yin, unsigned int latDim,
     labelsPresent(false), kuuJitter(JITTER), KupToDate(false)
 {
   setVerbosity(verbosity);
-  betaTransform = CTransform::defaultPositive();
-  sTransform = CTransform::defaultPositive();
+  betaTransform.reset(CTransform::defaultPositive());
+  sTransform.reset(CTransform::defaultPositive());
   initStoreage();
   initVals();
 }
@@ -50,7 +50,6 @@ CBayesGplvm::~CBayesGplvm()
 {
   if(ownKern)
     delete pkern;
-  // transforms are shared singletons via defaultPositive — do not delete.
 }
 
 void CBayesGplvm::initStoreage()

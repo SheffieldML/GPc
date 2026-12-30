@@ -21,7 +21,7 @@ CMrd::CMrd(const vector<CMatrix>& Ys, const vector<CKern*>& kerns,
   if(numActive < 1 || numActive > numData)
     throw ndlexceptions::Error("CMrd: numInducing must be in 1..N.");
 
-  sTransform = CTransform::defaultPositive();
+  sTransform.reset(CTransform::defaultPositive());
   initStoreage();
 
   for(size_t v = 0; v < Ys.size(); v++)

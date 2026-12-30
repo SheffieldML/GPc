@@ -2,6 +2,7 @@
 #ifndef CMRD_H
 #define CMRD_H
 
+#include <memory>
 #include <vector>
 #include <string>
 #include "CBayesGplvm.h"
@@ -77,7 +78,7 @@ private:
   CMatrix mu;
   CMatrix S;
   CMatrix Z;
-  CTransform* sTransform;
+  std::unique_ptr<CTransform> sTransform;
 
   vector<CBayesGplvm*> views;
   vector<bool> ownKern; // per-view: whether we own the kernel passed in

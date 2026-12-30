@@ -199,10 +199,9 @@ void CIvm::initStoreage()
   ainv.resize(1, getNumActive()); // ainv is a row vector.
   
   // set up L, M and Linv
-  M = new CMatrix[numCovStruct];
-
-  L = new CMatrix[numCovStruct];
-  Linv = new CMatrix[numCovStruct];
+  M.assign(numCovStruct, CMatrix());
+  L.assign(numCovStruct, CMatrix());
+  Linv.assign(numCovStruct, CMatrix());
   for(unsigned int c=0; c<numCovStruct; c++)
   {
     M[c].resize(getNumActive(), getNumData());

@@ -227,9 +227,9 @@ class CIvm : public CMapModel, public CProbabilisticOptimisable, public CStreamI
   CMatrix activeX;
   CMatrix activeY;
 
-  CMatrix* M;
-  CMatrix* L;
-  CMatrix* Linv;
+  mutable vector<CMatrix> M;
+  mutable vector<CMatrix> L;
+  mutable vector<CMatrix> Linv;
 
   //  COptions options;
   

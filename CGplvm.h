@@ -29,6 +29,11 @@ public:
   CGplvm(CKern* kernel, CKern* dynKernel, CMatrix* backKernel, CScaleNoise* nois, const int latDim=2, const int verbos=2);
 
 
+  // Owns gX. pX, bK, the kernels and the noise belong to the caller.
+  ~CGplvm();
+  CGplvm(const CGplvm&) = delete;
+  CGplvm& operator=(const CGplvm&) = delete;
+
   void writeParamsToStream(ostream& os) const;
   void readParamsFromStream(istream& is);
 

@@ -32,11 +32,11 @@ std::unique_ptr<CCmpndKern> makeKern(const std::string& type, unsigned int din)
   else
     throw ndlexceptions::Error(
         "CSvgp kernel='" + type + "' is not supported. Use rbf, rbfard, matern32, or mlp.");
-  leaf->setInitParam();
+  // The constructor has called setInitParam(). A second call would give the
+  // ARD scales a second transform, which stays when the kernel is moved.
   leaf->setByPath("variance", 1.0); // GPy units (CIP-0070)
   cmpnd->addKern(std::move(leaf));
   std::unique_ptr<CKern> bias(new CBiasKern(din));
-  bias->setInitParam();
   cmpnd->addKern(std::move(bias));
   return cmpnd;
 }

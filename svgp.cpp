@@ -107,10 +107,10 @@ CKern* makeKern(const string& type, unsigned int din)
     leaf.reset(new CMlpKern(din));
   else
     throw ndlexceptions::Error("Unknown kernel type '" + type + "' (want rbf|rbfard|matern32|mlp)");
-  leaf->setInitParam();
+  // The constructor has called setInitParam(). A second call would give the
+  // ARD scales a second transform, which stays when the kernel is moved.
   cmpnd->addKern(move(leaf));
   unique_ptr<CKern> bias(new CBiasKern(din));
-  bias->setInitParam();
   cmpnd->addKern(move(bias));
   return cmpnd.release();
 }

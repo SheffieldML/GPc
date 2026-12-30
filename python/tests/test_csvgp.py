@@ -53,6 +53,23 @@ def test_save_load_roundtrip(tmp_path: Path):
     assert m2.num_inducing == Z.shape[0]
 
 
+@pytest.mark.parametrize("kernel", ["rbf", "rbfard", "matern32", "mlp"])
+def test_new_model_trains_like_reloaded_one(kernel, tmp_path: Path):
+    # A parameter given its transform twice trains differently from a loaded one.
+    rng = np.random.default_rng(0)
+    X = rng.uniform(-2.0, 2.0, (40, 3))
+    Y = np.sin(2.0 * X[:, :1]) + 0.3 * X[:, 1:2]
+    m = gpc.models.CSvgp(X, Y, X[:8], kernel=kernel, beta=25.0)
+    path = tmp_path / "new.model"
+    m.save(str(path))
+    m2 = gpc.models.CSvgp(X, Y, X[:8], kernel=kernel, beta=25.0)
+    m2.load(str(path))
+    for model in (m, m2):
+        model.optimize(iters=30, batch_size=40, adam_lr=0.05, natgrad_gamma=0.5, seed=7)
+    np.testing.assert_allclose(m2.elbo(), m.elbo(), rtol=1e-8)
+    np.testing.assert_allclose(m2.predict(X)[0], m.predict(X)[0], rtol=1e-6, atol=1e-8)
+
+
 def test_distinct_from_svgp_alias():
     # CIP-005C Wave 2: SVGP now wraps CSvgp (Hensman uncollapsed), not SparseGPRegression.
     assert gpc.models.CSvgp is not gpc.models.SVGP

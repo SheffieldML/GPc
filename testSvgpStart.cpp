@@ -314,6 +314,10 @@ static void testStepsAndJitter()
     CRbfKern kb(1);
     CSvgp mb(&kb, &tb, &tb, tb, 1.0, 0);
     expect(throws([&]() { mb.fromStream(bad); }), "an out-of-range jitter in the stream is refused");
+    text = s.str();
+    const size_t mode = text.find("natGradLinalgMode=");
+    stringstream badMode(text.replace(mode, text.find('\n', mode) - mode, "natGradLinalgMode=7"));
+    expect(throws([&]() { mb.fromStream(badMode); }), "an unknown LQ mode in the stream is refused");
   }
   CMatrix t(1, 1, 0.0);
   CRbfKern kt(1);

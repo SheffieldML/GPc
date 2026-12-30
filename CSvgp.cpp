@@ -8,6 +8,7 @@
 #include "ndlstrutil.h"
 #include <cmath>
 #include <iostream>
+#include <memory>
 
 CSvgp::CSvgp(CKern* kernel, const CMatrix* X, const CMatrix* y, const CMatrix& Zin,
              double betaVal, int verbos)
@@ -2106,7 +2107,7 @@ void CSvgp::readParamsFromStream(istream& is)
     qC[j].fromStream(is);
   }
 
-  CKern* loaded = readKernFromStream(is);
+  unique_ptr<CKern> loaded(readKernFromStream(is));  // freed if a later key is refused
   int linalgMode = NatGradGram;
   double jitStart = 1e-6;
   while(is.good() && !is.eof())
@@ -2133,7 +2134,7 @@ void CSvgp::readParamsFromStream(istream& is)
   setNatGradLinalgMode(linalgMode);
   if(ownKern)
     delete pkern;
-  pkern = loaded;
+  pkern = loaded.release();
   ownKern = true;
   bindKernWork();
 

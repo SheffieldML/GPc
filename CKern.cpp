@@ -14783,8 +14783,6 @@ void CDiffKern::setParam(double val, unsigned int paramNo)
 }
 const CKern& CDiffKern::paramOwner(unsigned int& index) const
 {
-  if(!baseKern)
-    return *this;
   return baseKern->paramOwner(index);
 }
 double CDiffKern::getParam(unsigned int paramNo) const

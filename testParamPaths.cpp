@@ -6,6 +6,7 @@
 #include <vector>
 #include "CKern.h"
 #include "CDist.h"
+#include "CPosteriorTarget.h"
 #include "CSde.h"
 #include "CModelDescription.h"
 #include "ndlexceptions.h"
@@ -239,13 +240,79 @@ int main()
     base.setByPath("variance", 1.3);
     CExpKern expBase(1);
     expBase.setByPath("lengthscale", 0.8);
+    CBiasKern bias(1);
     CMatrix flip(1, 1, -1.0);
-    CSymmetricKern sym(base, flip);
-    expectNear(sym.getByPath("variance"), 1.3, tol, "Symmetric(MLP) variance");
-    CSymmetricKern symExp(expBase, flip);
-    expectNear(symExp.getByPath("lengthscale"), 0.8, tol, "Symmetric(Exponential) lengthscale");
+    CMatrix split(1, 1, 1.5);
+    const CKern* leaves[] = {&base, &expBase};
+    const string leafNames[] = {"variance", "lengthscale"};
+    const double leafValues[] = {1.3, 0.8};
+    for(unsigned int n=0; n<2; n++)
+    {
+      const CKern& leaf = *leaves[n];
+      const vector<const CKern*> list = {&bias, &leaf};
+      const CDiffKern diff(leaf, 0);
+      const CSymmetricKern sym(leaf, flip);
+      const CSplitKern splitKern(leaf, split);
+      const CDeTimeKern deTime(leaf, 1, split);
+      const CIndependentOutputsKern indep(list);
+      const CHierarchicalKern hier(list);
+      const CMultioutputKern multi(list);
+      const CMultioutputDerivKern deriv({&leaf, &diff}, {0, 0});
+      const CMultioutputDerivKern derivSecond({&bias, &leaf, &diff}, {0, 1, 1});
+      // A wrapper of a wrapper finds the innermost kernel.
+      const CSymmetricKern nested(sym, flip);
+      const CKern* wrappers[] = {&diff, &sym, &splitKern, &deTime, &indep, &hier, &multi, &deriv, &derivSecond, &nested};
+      for(const CKern* wrapper : wrappers)
+      {
+        const string label = wrapper->getType()+" of "+leaf.getType();
+        // The bias variance comes first in the lists, so find the leaf's parameter by its owner.
+        bool found = false;
+        for(unsigned int i=0; i<wrapper->getNumParams(); i++)
+        {
+          unsigned int local = i;
+          const CKern& owner = wrapper->paramOwner(local);
+          if(owner.getType()!=leaf.getType() || owner.paramPaths()[local]!=leafNames[n])
+            continue;
+          found = true;
+          expectNear(wrapper->getByPath(wrapper->paramPaths()[i]), leafValues[n], tol, label+" value");
+          expect(wrapper->pathScale(i)==leaf.pathScale(local), label+" pathScale");
+          expect(wrapper->lengthscalePower(i)==leaf.lengthscalePower(local), label+" lengthscalePower");
+        }
+        expect(found, label+" owner");
+        unsigned int beyond = wrapper->getNumParams();
+        if(wrapper==&indep || wrapper==&hier || wrapper==&multi || wrapper==&deriv)
+          expect(&wrapper->paramOwner(beyond)==wrapper, label+" owns an index past the end");
+      }
+    }
+    const CSymmetricKern emptySym;
+    const CSplitKern emptySplit;
+    unsigned int zero = 0;
+    expect(&emptySym.paramOwner(zero)==&emptySym && &emptySplit.paramOwner(zero)==&emptySplit,
+           "a wrapper without a base owns its parameters");
+
+    // A prior named by path is stated on GPy's variance.
+    CMlpKern withPrior(1);
+    withPrior.setByPath("variance", 1.3);
+    CGammaDist* gammaPrior = new CGammaDist();
+    gammaPrior->setParam(3.0, 0);
+    gammaPrior->setParam(2.0, 1);
+    std::unique_ptr<CDist> attached(withPrior.addPriorInPathUnits(gammaPrior, 2, "variance"));
+    expect(attached->getType()=="scaleview", "MLP variance prior is a scaled view");
+    expectNear(attached->logProb(withPrior.getParam(2)), gammaPrior->logProb(1.3)+log(M_PI/2.0), 1e-12,
+               "MLP variance prior is evaluated at GPy's variance");
+    expect(CMlpKern(1).pathScale(0)==1.0, "MLP weight variance is not scaled");
+
+    // Samples are reported in the units of the path.
+    SampledParam mlpSample, expSample;
+    describeKernParam(mlpSample, withPrior, 2);
+    expectNear(mlpSample.reportValue(withPrior.getParam(2)), 1.3, tol, "sampled MLP variance is GPy's");
+    describeKernParam(expSample, expBase, 0);
+    expectNear(expSample.reportValue(expBase.getParam(0)), 0.8, tol, "sampled lengthscale is GPy's");
 
     CPolyKern poly(2);
+    poly.setByPath("bias", 0.4);
+    poly.constrainZeroOne("bias");
+    expect(poly.getParamTransform(1)->getType()=="sigmoid", "zero-one on an unscaled parameter");
     poly.setByPath("scale", 0.7);
     expectNear(poly.getByPath("weight_variance"), 0.7, tol, "Poly scale has its stored name as an alias");
     expect(poly.paramPaths()[1]=="bias", "Poly bias path");
@@ -260,6 +327,17 @@ int main()
     expectNear(back->logProb(x), view.getInner().logProb(2.0*x)+log(2.0), 1e-12, "scale view density");
     expectNear(back->getGradInput(x), (view.logProb(x+h)-view.logProb(x-h))/(2.0*h), 1e-7, "scale view gradient");
     expectNear(back->getParam(0), 2.0, tol, "scale view stream");
+    expectNear(back->getParam(1), 3.0, tol, "scale view inner parameter");
+    std::unique_ptr<CDist> copy(view.clone());
+    copy->setParam(4.0, 0);
+    expectNear(copy->getParam(0), 4.0, tol, "scale view scale can be set");
+    expectNear(view.getScale(), 2.0, tol, "a scale view copy is independent");
+    copy->setInitParam();
+    expectNear(copy->getParam(0), 1.0, tol, "scale view default scale");
+    int refused = 0;
+    try { CScaleViewDist noInner(0, 2.0); } catch(ndlexceptions::Error&) { refused++; }
+    try { CScaleViewDist badScale(new CGammaDist(), 0.0); } catch(ndlexceptions::Error&) { refused++; }
+    expect(refused==2, "scale view needs an inner distribution and a positive scale");
   }
 
   // --- MLP name aliases ---

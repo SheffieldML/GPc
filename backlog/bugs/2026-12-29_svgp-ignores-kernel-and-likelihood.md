@@ -1,10 +1,10 @@
 ---
 id: "2026-12-29_svgp-ignores-kernel-and-likelihood"
 title: "SVGP silently ignores a kernel object and the likelihood"
-status: "Proposed"
+status: "Completed"
 priority: "High"
 created: "2026-12-29"
-last_updated: "2026-12-29"
+last_updated: "2026-12-30"
 category: "bugs"
 related_cips: ["005C", "002A"]
 owner: "Neil Lawrence"
@@ -34,15 +34,21 @@ m.parameter_tree()["rbf.lengthscale"]      # [1.]
 
 ## Acceptance Criteria
 
-- [ ] `SVGP` uses the kernel object it is given, with its parameter values, or raises
-- [ ] Arguments that are not supported raise when they are set to anything but the default
-- [ ] The added bias kernel is documented, or not added when a kernel object is given
-- [ ] Tests cover each case, and the release notes state the change
+- [x] `SVGP` uses the kernel object it is given, with its parameter values, or raises
+- [x] Arguments that are not supported raise when they are set to anything but the default
+- [x] The added bias kernel is documented, or not added when a kernel object is given
+- [x] Tests cover each case, and the release notes state the change
 
 ## Implementation Notes
 
 - `GPRegression` already builds C++ kernels from `to_parts()`; `PyCSvgp` can use the same builder.
 - Raising in the short term is a small change and could ship before kernel objects are supported.
+
+## Progress Updates
+
+### 2026-12-30
+
+`SVGP` now raises for each of these. Supporting kernel objects and other likelihoods is separate work, not started.
 
 ## Related
 

@@ -1052,6 +1052,8 @@ class CSvgp(_ParameterTreeMixin, _CSvgp):
     while ``SVGP`` accepts the GPy ``(X,Y,Z,kernel,...)`` signature.
     Use :class:`SparseGPRegression` for collapsed DTCVAR.
 
+    A bias kernel is added to the kernel named by ``kernel``.
+
     ``natgrad_linalg`` sets the factorisation for the natural-gradient step:
     ``'gram'`` (default) or ``'lq'``, which is more accurate at very low noise
     (large ``beta``). It can also be changed later through the property.
@@ -1107,6 +1109,9 @@ class SVGP(CSvgp):
 
     For the **collapsed** DTCVAR model use :class:`SparseGPRegression`.
 
+    ``kernel`` is a string, to which a bias kernel is added. Arguments of GPy's
+    ``SVGP`` that GPc does not support raise an error unless left at their defaults.
+
     .. deprecated:: 0.1.0
        If you constructed ``SVGP`` before GPyc 0.1.0 and relied on the
        collapsed DTCVAR behaviour, switch to ``SparseGPRegression(X, Y, Z, ...)``
@@ -1142,14 +1147,32 @@ class SVGP(CSvgp):
             )
         if mean_function is not None:
             raise NotImplementedError("SVGP mean_function is not yet supported in GPc")
-        # Discard GPy-specific arguments silently for compat
-        _ = likelihood, Y_metadata, batchsize, num_latent_functions
-        kern_str = kernel if isinstance(kernel, str) else "rbf"
+        kwargs.pop("approx", None)  # warned about above
+        if kwargs:
+            raise TypeError(f"SVGP got unexpected keyword arguments: {sorted(kwargs)}")
+        if not isinstance(kernel, str):
+            raise TypeError(
+                "SVGP does not support kernel objects yet; pass kernel as a string "
+                "(rbf|rbfard|matern32|mlp), or use SparseGPRegression"
+            )
+        if likelihood is not None and str(likelihood).lower() != "gaussian":
+            raise NotImplementedError(
+                f"SVGP supports only the Gaussian likelihood, got {likelihood!r}; "
+                "set its precision with beta"
+            )
+        if Y_metadata is not None:
+            raise NotImplementedError("SVGP Y_metadata is not yet supported in GPc")
+        if batchsize is not None:
+            raise NotImplementedError(
+                "SVGP takes the batch size when fitting: optimize(batch_size=...)"
+            )
+        if num_latent_functions is not None and int(num_latent_functions) != np.asarray(Y).shape[1]:
+            raise NotImplementedError("SVGP has one latent function per output column in GPc")
         super().__init__(
             np.asarray(X, dtype=float),
             np.asarray(Y, dtype=float),
             np.asarray(Z, dtype=float),
-            kernel=kern_str,
+            kernel=kernel,
             beta=float(beta),
             inducing=inducing,
             verbosity=int(verbosity),

@@ -2,6 +2,7 @@
 #ifndef CBAYESGPLVM_H
 #define CBAYESGPLVM_H
 
+#include <memory>
 #include <vector>
 #include <algorithm>
 #include "CKern.h"
@@ -124,8 +125,8 @@ private:
   bool labelsPresent;
   vector<int> labels;
 
-  CTransform* betaTransform;
-  CTransform* sTransform;
+  std::unique_ptr<CTransform> betaTransform;
+  std::unique_ptr<CTransform> sTransform;
   double kuuJitter;
 
   // Working caches (mutable).

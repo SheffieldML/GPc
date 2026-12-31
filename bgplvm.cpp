@@ -94,11 +94,12 @@ CKern* makeKernComponent(const string& type, unsigned int q,
                          double rbfInvWidth, double variance,
                          bool allowNonPsi)
 {
+  // The constructors call setInitParam(). A second call would give the ARD
+  // scales a second transform.
   CKern* k = 0;
   if(type == "rbf")
   {
     CRbfKern* rbf = new CRbfKern(q);
-    rbf->setInitParam();
     if(rbfInvWidth > 0.0)
       rbf->setInverseWidth(rbfInvWidth);
     if(variance > 0.0)
@@ -109,7 +110,6 @@ CKern* makeKernComponent(const string& type, unsigned int q,
   {
     // Per-dimension scales (ARD) — used for latent relevance / dimension selection.
     CRbfardKern* rbf = new CRbfardKern(q);
-    rbf->setInitParam();
     if(rbfInvWidth > 0.0)
       rbf->setParam(rbfInvWidth, 0); // inverseWidth
     if(variance > 0.0)
@@ -119,7 +119,6 @@ CKern* makeKernComponent(const string& type, unsigned int q,
   else if(type == "lin" || type == "linear")
   {
     CLinKern* lin = new CLinKern(q);
-    lin->setInitParam();
     if(variance > 0.0)
       lin->setVariance(variance);
     k = lin;
@@ -127,7 +126,6 @@ CKern* makeKernComponent(const string& type, unsigned int q,
   else if(type == "bias")
   {
     CBiasKern* bias = new CBiasKern(q);
-    bias->setInitParam();
     if(variance > 0.0)
       bias->setVariance(variance);
     k = bias;
@@ -135,7 +133,6 @@ CKern* makeKernComponent(const string& type, unsigned int q,
   else if(type == "white")
   {
     CWhiteKern* white = new CWhiteKern(q);
-    white->setInitParam();
     if(variance > 0.0)
       white->setVariance(variance);
     k = white;
@@ -143,27 +140,23 @@ CKern* makeKernComponent(const string& type, unsigned int q,
   else if(allowNonPsi && type == "mlp")
   {
     CMlpKern* mlp = new CMlpKern(q);
-    mlp->setInitParam();
     k = mlp;
   }
   else if(allowNonPsi && type == "mlpard")
   {
     // ARD MLP: per-latent weight scales (CIP-0028 weight-space Σ^{1/2} x̂).
     CMlpardKern* mlp = new CMlpardKern(q);
-    mlp->setInitParam();
     k = mlp;
   }
   else if(allowNonPsi && (type == "relu" || type == "reluard"))
   {
     // CIP-0043: ReLU in the MLP parameterisation; SVI only (no psi statistics).
     CKern* rk = (type == "relu") ? (CKern*)new CReluKern(q) : (CKern*)new CReluardKern(q);
-    rk->setInitParam();
     k = rk;
   }
   else if(allowNonPsi && (type == "arccos" || type == "arccosine"))
   {
     CArcCosineKern* ak = new CArcCosineKern(q);
-    ak->setInitParam();
     k = ak;
   }
   else
@@ -408,9 +401,8 @@ void CClbgplvm::learn()
       else if(ktype != "rbfard" && ktype != "mlpard" && ktype != "reluard")
         exitError("Input-select (-i) applies to rbf→rbfard, mlp→mlpard or relu→reluard (SVI).");
     }
-    CKern* comp = makeKernComponent(ktype, (unsigned int)latentDim,
-                                    rbfInvWidths[i], variances[i], useSvi);
-    kern.addKern(comp);
+    kern.addKern(unique_ptr<CKern>(makeKernComponent(ktype, (unsigned int)latentDim,
+                                                     rbfInvWidths[i], variances[i], useSvi)));
   }
 
   string comment = "Run as:";

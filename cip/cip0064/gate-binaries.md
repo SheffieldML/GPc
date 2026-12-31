@@ -41,6 +41,22 @@ LSAN_OPTIONS=suppressions=tools/lsan.supp:exitcode=1 \
   ./testOptimisable && ./testGp && ./testCGp && ./testSvgp && ./testInterchange
 ```
 
+## Tier C — hard job `asan-tier-c`
+
+The `svgp`, `deepgp` and `bgplvm` commands, run through `scripts/smoke_*.sh`. A leak makes the command exit with an error, which stops the script. A leak in a run that is expected to fail is not seen.
+
+## Python — hard job `asan-python`
+
+`python/scripts/check_leaks.py` creates, trains and discards each `gpc` model class 20 times and fails if a block is lost in most of them. One-off allocations by Python and pybind11 are ignored, so it needs no suppressions; the price is that a one-off leak in `gpc` is not seen. It first loses some memory on purpose, and fails if it cannot see it.
+
+```bash
+make SANITIZE=address libgp.a && make -C python SANITIZE=address   # Linux
+PYTHONPATH=python python python/scripts/check_leaks.py
+# macOS: use an ordinary build; the script calls the system `leaks` tool.
+```
+
+A new model class needs a case in the script.
+
 ## Memcheck subset — soft job `memcheck` (schedule / dispatch)
 
 | Binary | Why |
@@ -58,12 +74,11 @@ valgrind --leak-check=full --show-leak-kinds=definite \
 # likewise for testKern, testOptimisable
 ```
 
-## Tier C — later expansion
+## Later expansion
 
 Full `make USE_MATIO=1 CHECKS=full run-matio-tests` under ASan remains desirable but expensive; promote pieces as runtime allows. GPLVM / IVM / PPA owners stay deferred ([ownership-inventory.md](./ownership-inventory.md)).
 
 ## Non-goals for the hard bar
 
-- Building the Python `gpc` extension under ASan
 - macOS as a required LSan host
 - Failing merges on “still reachable” / memcheck nightly softness

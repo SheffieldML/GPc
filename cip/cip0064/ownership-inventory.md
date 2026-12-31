@@ -22,9 +22,10 @@ Snapshot of remaining raw-pointer ownership after [CIP-0008](../cip0008.md) (`CM
 | `CGp::pX`, `CGp::py` | Borrowed data | No | Caller owns matrices |
 | `CGplvm::pkern`, `dynKern` | Borrowed | No | Comments: “want to destroy … not sure how” |
 | `CGplvm::pX`, `bK` | Mixed | Partial | `pX` often `new`’d in load paths |
-| `CGplvm::gX` | Owned scratch | Needs check | `vector<CMatrix*>` allocated in init |
+| `CGplvm::gX` | Owned scratch | Yes (2026-12-30) | `vector<CMatrix*>` allocated in init; copying is disabled |
 | `CIvm::pkern`, `pnoise` | Borrowed | No | Same convention as GP |
-| `CIvm::M`, `L`, `Linv` | Owned arrays | Needs check | `new CMatrix[numCovStruct]` |
+| `CIvm::M`, `L`, `Linv` | Owned arrays | Yes (2026-12-30) | `vector<CMatrix>` |
+| `CBayesGplvm` and `CMrd` transforms | Owned | Yes (2026-12-30) | `unique_ptr` |
 | `CPpa::C` | Owned | Needs check | `vector<CMatrix*>` |
 | `CPpa::M`, `L`, `Linv` | Owned arrays | Needs check | Same pattern as IVM |
 | `CSvgp::pkern` / inducing / mean | Mixed | Partial | Some `delete` in dtor / setters |

@@ -1,6 +1,8 @@
 # CIP-0064 Phase 2: hard-gated AddressSanitizer (+ LeakSanitizer on Linux).
 # Tier A: matrix / kern / noise / util / transform.
 # Tier B: GP / SVGP / interchange / optimiser.
+# Tier C: the svgp, deepgp and bgplvm commands, through their smoke scripts.
+# Python: every gpc model class, created and discarded repeatedly.
 # Definite leaks and ASan errors fail the job (merge gate).
 name: ASan tests
 
@@ -15,6 +17,22 @@ on:
       - 'CGp.*'
       - 'CSvgp.*'
       - 'CInducing.*'
+      - 'CBayesGplvm.*'
+      - 'CSviBayesGplvm.*'
+      - 'CMrd.*'
+      - 'CDeepGp.*'
+      - 'CDeepGplvm.*'
+      - 'CGplvm.*'
+      - 'CIvm.*'
+      - 'CSvgpStart.*'
+      - 'svgp.*'
+      - 'deepgp.*'
+      - 'bgplvm.*'
+      - 'scripts/smoke_*.sh'
+      - 'python/src/**'
+      - 'python/gpc/**'
+      - 'python/Makefile'
+      - 'python/scripts/check_leaks.py'
       - 'COptimisable.*'
       - 'CInterchange.*'
       - 'ndlutil.*'
@@ -49,6 +67,22 @@ on:
       - 'CGp.*'
       - 'CSvgp.*'
       - 'CInducing.*'
+      - 'CBayesGplvm.*'
+      - 'CSviBayesGplvm.*'
+      - 'CMrd.*'
+      - 'CDeepGp.*'
+      - 'CDeepGplvm.*'
+      - 'CGplvm.*'
+      - 'CIvm.*'
+      - 'CSvgpStart.*'
+      - 'svgp.*'
+      - 'deepgp.*'
+      - 'bgplvm.*'
+      - 'scripts/smoke_*.sh'
+      - 'python/src/**'
+      - 'python/gpc/**'
+      - 'python/Makefile'
+      - 'python/scripts/check_leaks.py'
       - 'COptimisable.*'
       - 'CInterchange.*'
       - 'ndlutil.*'
@@ -150,3 +184,65 @@ jobs:
           ./testSvgp
           ./testSvgpStart
           ./testInterchange
+
+  asan-tier-c:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install toolchain
+        run: |
+          chmod +x scripts/ci_apt_install.sh
+          ./scripts/ci_apt_install.sh \
+            g++ \
+            gfortran \
+            libopenblas-dev \
+            libmatio-dev \
+            make
+
+      - name: Configure platform make fragment
+        run: rm -f make.inc
+
+      - name: Build the commands under ASan
+        run: make -j"$(nproc)" USE_MATIO=1 SANITIZE=address svgp deepgp bgplvm
+
+      # A leak makes a command exit with an error, which stops its script.
+      - name: Run the smoke scripts under ASan/LSan
+        run: |
+          set -e
+          export LSAN_OPTIONS="suppressions=$PWD/tools/lsan.supp:exitcode=1"
+          bash scripts/smoke_svgp.sh < /dev/null
+          bash scripts/smoke_deepgp.sh < /dev/null
+          bash scripts/smoke_bgplvm.sh < /dev/null
+
+  asan-python:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install toolchain
+        run: |
+          chmod +x scripts/ci_apt_install.sh
+          ./scripts/ci_apt_install.sh \
+            g++ \
+            gfortran \
+            libopenblas-dev \
+            make
+          python -m pip install numpy pybind11
+
+      - name: Configure platform make fragment
+        run: rm -f make.inc
+
+      - name: Build gpc under ASan
+        run: |
+          make -j"$(nproc)" SANITIZE=address libgp.a
+          make -C python -j"$(nproc)" SANITIZE=address PY="$(which python)"
+
+      - name: Check that models give their memory back
+        run: PYTHONPATH=python python python/scripts/check_leaks.py

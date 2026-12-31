@@ -157,6 +157,19 @@ public:
   // compute the gradients of the approximation wrt parameters.
   virtual double logLikelihoodGradient(CMatrix& g) const;
 
+  // CIP-0069: the same gradient for every stored value, in the units of its path and
+  // before transforms, ties and fixes: fixed parameters and each tied member have an entry.
+  struct NaturalGradients
+  {
+    CMatrix inducing;            // M x domainDim; 1 x 1 for a dense model
+    vector<double> windowWidths; // one, or one per unit; weight-space only
+    vector<double> mean;
+    vector<double> kern;
+    vector<double> scale;        // empty unless output scales are learnt
+    double likelihoodVariance;   // also for sparse models, which store beta
+  };
+  double naturalGradients(NaturalGradients& g) const;
+
   // CIP-0033: GPy-style EP / Laplace on FTC (Bernoulli–probit). Prior K =
   // kern(X,X); no likelihood.variance on the Gram. Requires FTC and outputDim==1.
   // EP and Laplace are mutually exclusive.

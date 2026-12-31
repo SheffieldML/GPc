@@ -1521,8 +1521,8 @@ py::array_t<double> matrixRowTo1d(const CMatrix& m)
   return out;
 }
 
-// CIP-0069 Phase 1: every stored value of a CGp. Fixes and ties are the model's.
-py::dict gpSnapshot(const CGp& model, const std::string& rootName)
+// CIP-0069: a leaf for every stored value of a CGp, with the model's fixes.
+std::vector<SnapLeaf> gpLeaves(const CGp& model)
 {
   const CKern& kern = *model.getKernel();
   std::vector<SnapLeaf> leaves;
@@ -1535,8 +1535,6 @@ py::dict gpSnapshot(const CGp& model, const std::string& rootName)
       fixed.push_back(model.isMeanParamFixed(i));
     appendMeanLeaves(leaves, *mean, fixed);
   }
-  const std::string prefix =
-      dynamic_cast<const CComponentKern*>(&kern) == 0 ? kern.gpyComponentName() + "." : "";
   std::vector<bool> fixed;
   for(unsigned int i = 0; i < kern.getNumParams(); i++)
     fixed.push_back(model.isKernParamFixed(i));
@@ -1560,7 +1558,54 @@ py::dict gpSnapshot(const CGp& model, const std::string& rootName)
         model.isSparseApproximation() ? 1.0 / model.getBetaVal() : model.getLikelihoodVariance();
     appendNoiseLeaf(leaves, variance, !isFree, model.getNoise());
   }
+  return leaves;
+}
 
+// CIP-0069 Phase 3: d log L / d value for every leaf, by leaf name.
+py::dict gpNaturalGradients(const CGp& model)
+{
+  std::vector<SnapLeaf> leaves = gpLeaves(model);
+  CGp::NaturalGradients g;
+  model.naturalGradients(g);
+  // Flat, in the order of gpLeaves.
+  std::vector<double> flat;
+  if(model.isSparseApproximation() && model.getInducing()->getNumParams() > 0)
+  {
+    for(unsigned int i = 0; i < g.inducing.getRows(); i++)
+      for(unsigned int j = 0; j < g.inducing.getCols(); j++)
+        flat.push_back(g.inducing.getVal(i, j));
+    flat.insert(flat.end(), g.windowWidths.begin(), g.windowWidths.end());
+  }
+  flat.insert(flat.end(), g.mean.begin(), g.mean.end());
+  flat.insert(flat.end(), g.kern.begin(), g.kern.end());
+  flat.insert(flat.end(), g.scale.begin(), g.scale.end());
+  if(model.isGaussianNoise())
+    flat.push_back(g.likelihoodVariance);
+
+  size_t total = 0;
+  for(size_t l = 0; l < leaves.size(); l++)
+    total += leaves[l].values.size();
+  if(total != flat.size())
+    throw ndlexceptions::Error("parameter_gradients: the gradient does not match the parameter tree.");
+  py::dict out;
+  size_t next = 0;
+  for(size_t l = 0; l < leaves.size(); l++)
+  {
+    py::array_t<double> values(std::vector<py::ssize_t>(leaves[l].shape.begin(), leaves[l].shape.end()));
+    std::copy(flat.begin() + next, flat.begin() + next + leaves[l].values.size(), values.mutable_data());
+    next += leaves[l].values.size();
+    out[py::str(leaves[l].name)] = values;
+  }
+  return out;
+}
+
+// CIP-0069 Phase 1: every stored value of a CGp. Fixes and ties are the model's.
+py::dict gpSnapshot(const CGp& model, const std::string& rootName)
+{
+  const CKern& kern = *model.getKernel();
+  const std::vector<SnapLeaf> leaves = gpLeaves(model);
+  const std::string prefix =
+      dynamic_cast<const CComponentKern*>(&kern) == 0 ? kern.gpyComponentName() + "." : "";
   const std::vector<std::string> names = kern.paramPaths();
   py::dict aliases;
   const std::vector<std::vector<std::string>> groups = model.ties();
@@ -2639,6 +2684,11 @@ std::vector<std::string> PyGPRegression::opt_param_names() const
   return names;
 }
 
+py::dict PyGPRegression::parameter_gradients() const
+{
+  return gpNaturalGradients(*model);
+}
+
 py::array_t<double> PyGPRegression::log_likelihood_gradient() const
 {
   return optGradientTo1d(*model);
@@ -3270,6 +3320,11 @@ std::vector<std::string> PySparseGPRegression::opt_param_names() const
   return names;
 }
 
+py::dict PySparseGPRegression::parameter_gradients() const
+{
+  return gpNaturalGradients(*model);
+}
+
 py::array_t<double> PySparseGPRegression::log_likelihood_gradient() const
 {
   return optGradientTo1d(*model);
@@ -3704,6 +3759,11 @@ void bind_gp(py::module_& m)
       .def("opt_param_names", &PyGPRegression::opt_param_names,
            "Name of each opt_params() entry, in order. Names give the stored coordinate, so an RBF "
            "lengthscale appears as inv_lengthscale and sparse noise as beta (CIP-0069).")
+      .def("parameter_gradients", &PyGPRegression::parameter_gradients,
+           "Gradient of the log likelihood with respect to each value in parameter_tree(): a dict "
+           "of arrays with the names and shapes of its leaves, in their units. Fixed parameters "
+           "and each member of a tie group are included, as are prior terms. The gradient is "
+           "nan for a value exactly on its bound (CIP-0069).")
       .def("log_likelihood_gradient", &PyGPRegression::log_likelihood_gradient,
            "Gradient of the log likelihood with respect to opt_params(), shape (P,), including any "
            "prior terms in objective(): it is the negated gradient of objective(). Fixed parameters "
@@ -4006,6 +4066,11 @@ void bind_gp(py::module_& m)
       .def("opt_param_names", &PySparseGPRegression::opt_param_names,
            "Name of each opt_params() entry, in order. Names give the stored coordinate, so an RBF "
            "lengthscale appears as inv_lengthscale and sparse noise as beta (CIP-0069).")
+      .def("parameter_gradients", &PySparseGPRegression::parameter_gradients,
+           "Gradient of the log likelihood with respect to each value in parameter_tree(): a dict "
+           "of arrays with the names and shapes of its leaves, in their units. Fixed parameters "
+           "and each member of a tie group are included, as are prior terms. The gradient is "
+           "nan for a value exactly on its bound (CIP-0069).")
       .def("log_likelihood_gradient", &PySparseGPRegression::log_likelihood_gradient,
            "Gradient of the log likelihood with respect to opt_params(), shape (P,), including any "
            "prior terms in objective(): it is the negated gradient of objective(). Fixed parameters "

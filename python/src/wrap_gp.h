@@ -40,6 +40,7 @@ public:
   py::array_t<double> opt_params() const;
   void set_opt_params(py::array_t<double, py::array::c_style | py::array::forcecast> values);
   std::vector<std::string> opt_param_names() const;
+  py::dict parameter_gradients() const;
   py::array_t<double> log_likelihood_gradient() const;
   // CIP-003B: access for the sampling bindings.
   CGp& gp() { return *model; }
@@ -239,6 +240,7 @@ public:
   py::array_t<double> opt_params() const;
   void set_opt_params(py::array_t<double, py::array::c_style | py::array::forcecast> v);
   std::vector<std::string> opt_param_names() const;
+  py::dict parameter_gradients() const;
   py::array_t<double> log_likelihood_gradient() const;
   py::array_t<double> raw_opt_params() const;
   void set_raw_opt_params(py::array_t<double, py::array::c_style | py::array::forcecast> v);

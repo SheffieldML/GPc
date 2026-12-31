@@ -501,6 +501,25 @@ void CComponentKern::collectPriors(unsigned int offset, vector<pair<unsigned int
   }
 }
 
+void CComponentKern::addPriorGrad(CMatrix& g) const
+{
+  DIMENSIONMATCH(g.getRows()==1);
+  DIMENSIONMATCH(g.getCols()==getNumParams());
+  unsigned int start = 0;
+  for(size_t i = 0; i < components.size(); i++)
+  {
+    const unsigned int n = components[i]->getNumParams();
+    if(n==0)
+      continue;
+    CMatrix sub(1, n);
+    sub.zeros();
+    components[i]->addPriorGrad(sub);
+    for(unsigned int j = 0; j < n; j++)
+      g.addVal(sub.getVal(j), start + j);
+    start += n;
+  }
+}
+
 string CKern::getSampleParamName(unsigned int index) const
 {
   if(getParamName(index)=="inverseWidth")
@@ -532,6 +551,21 @@ double CKern::lengthscalePower(unsigned int index) const
     return 0.0;
   const string t = getType();
   return (t=="exp" || t=="sde_exp") ? 1.0 : 0.5;
+}
+
+double CKern::pathValue(unsigned int index) const
+{
+  const double c = lengthscalePower(index);
+  if(!(c>0.0))
+    return pathScale(index)*getParam(index);
+  return c==0.5 ? 1.0/std::sqrt(getParam(index)) : std::pow(getParam(index), -c);
+}
+
+double CKern::pathGradFactor(unsigned int index) const
+{
+  // stored = lengthscale^(-1/c), or value/pathScale.
+  const double c = lengthscalePower(index);
+  return c>0.0 ? -getParam(index)/(c*pathValue(index)) : 1.0/pathScale(index);
 }
 
 double CKern::pathScale(unsigned int index) const

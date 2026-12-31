@@ -42,6 +42,23 @@ void CInducingPoints::computeKux(CMatrix& Kux, const CKern& kern, const CMatrix&
   kern.compute(Kux, *pZ, Xstar);
 }
 
+namespace {
+
+// From d/d(stored value) to the optimiser's coordinates, as in
+// CKern::getGradTransParams: a prior is on the stored value, so it comes first.
+void finishKernGrad(CMatrix& g, const CKern& kern, bool regularise)
+{
+  if(regularise)
+    kern.addPriorGrad(g);
+  for(unsigned int i = 0; i < kern.getNumTransforms(); i++)
+  {
+    const unsigned int idx = kern.getTransformIndex(i);
+    g.setVal(g.getVal(idx) * kern.getTransformGradFact(kern.getParam(idx), i), idx);
+  }
+}
+
+} // namespace
+
 void CInducingPoints::gradFromKuuKuf(CMatrix& gKernParams, CMatrix& gZ, CMatrix* gXOrNull,
                                     const CKern& kern, const CMatrix& X,
                                     const CMatrix& gKuu, const CMatrix& gKuf,
@@ -59,9 +76,9 @@ void CInducingPoints::gradFromKuuKuf(CMatrix& gKernParams, CMatrix& gZ, CMatrix*
 
   tempG.resize(1, nParams);
   tempG2.resize(1, nParams);
-  // Mirror CGp::updateG sparse block (getGradTransParams on Xu with regularise).
+  // Priors once, with the K_uu term.
   kern.getGradTransParams(tempG, *pZ, gKuu, regulariseKern);
-  kern.getGradTransParams(tempG2, *pZ, X, gKuf, regulariseKern);
+  kern.getGradTransParams(tempG2, *pZ, X, gKuf, false);
   for(unsigned int i = 0; i < nParams; i++)
   {
     gKernParams.addVal(tempG.getVal(i), i);
@@ -294,16 +311,7 @@ void CInducingWhiteNoise::gradFromKuuKuf(CMatrix& gKernParams, CMatrix& gZ, CMat
   tempG.resize(1, nParams);
   tempG.zeros();
   kern.wnGradParams(tempG, X, *pZ, s, gKfu);
-  // Match getGradTransParams: apply transforms then optional prior.
-  for(unsigned int i = 0; i < kern.getNumTransforms(); i++)
-  {
-    const unsigned int idx = kern.getTransformIndex(i);
-    const double val = tempG.getVal(idx);
-    const double param = kern.getParam(idx);
-    tempG.setVal(val * kern.getTransformGradFact(param, i), idx);
-  }
-  if(regulariseKern)
-    kern.addPriorGrad(tempG);
+  finishKernGrad(tempG, kern, regulariseKern);
   for(unsigned int i = 0; i < nParams; i++)
     gKernParams.addVal(tempG.getVal(i), i);
 
@@ -516,15 +524,7 @@ void CInducingGreens::gradFromKuuKuf(CMatrix& gKernParams, CMatrix& gZ, CMatrix*
   tempG.resize(1, nParams);
   tempG.zeros();
   kern.greensGradParams(tempG, X, *pZ, s, gKfu);
-  for(unsigned int i = 0; i < kern.getNumTransforms(); i++)
-  {
-    const unsigned int idx = kern.getTransformIndex(i);
-    const double val = tempG.getVal(idx);
-    const double param = kern.getParam(idx);
-    tempG.setVal(val * kern.getTransformGradFact(param, i), idx);
-  }
-  if(regulariseKern)
-    kern.addPriorGrad(tempG);
+  finishKernGrad(tempG, kern, regulariseKern);
   for(unsigned int i = 0; i < nParams; i++)
     gKernParams.addVal(tempG.getVal(i), i);
 
@@ -1646,15 +1646,7 @@ void CInducingWeightSpace::gradFromKuuKuf(CMatrix& gKernParams, CMatrix& gZ, CMa
         gZ.addVal(gWfromKuf.getVal(i, j), i, j);
   }
 
-  for(unsigned int i = 0; i < kern.getNumTransforms(); i++)
-  {
-    const unsigned int idx = kern.getTransformIndex(i);
-    const double val = tempG.getVal(idx);
-    const double param = kern.getParam(idx);
-    tempG.setVal(val * kern.getTransformGradFact(param, i), idx);
-  }
-  if(regulariseKern)
-    kern.addPriorGrad(tempG);
+  finishKernGrad(tempG, kern, regulariseKern);
   for(unsigned int i = 0; i < nParams; i++)
     gKernParams.addVal(tempG.getVal(i), i);
 
@@ -2324,13 +2316,7 @@ void CInducingHermite::gradFromKuuKuf(CMatrix& gKernParams, CMatrix& gZ, CMatrix
   tempG.resize(1, nParams);
   tempG.zeros();
   kern.wsHermiteGradParams(tempG, X, V, ks, gKfu);
-  for(unsigned int i = 0; i < kern.getNumTransforms(); i++)
-  {
-    const unsigned int idx = kern.getTransformIndex(i);
-    tempG.setVal(tempG.getVal(idx) * kern.getTransformGradFact(kern.getParam(idx), i), idx);
-  }
-  if(regulariseKern)
-    kern.addPriorGrad(tempG);
+  finishKernGrad(tempG, kern, regulariseKern);
   for(unsigned int i = 0; i < nParams; i++)
     gKernParams.addVal(tempG.getVal(i), i);
 

@@ -80,3 +80,14 @@ def test_mrd_mismatched_n():
     bad = [Ys[0], Ys[1][:10]]
     with pytest.raises(gpc.GpcError):
         gpc.models.MRD(bad, input_dim=2, num_inducing=4)
+
+
+def test_mrd_default_kernel_trains_like_compound():
+    # A compound copies its parts, so its input scales always had one transform.
+    Ys = _two_views()
+    bare = gpc.models.MRD(Ys, input_dim=3, num_inducing=6, kernel="rbfard")
+    compound = gpc.models.MRD(Ys, input_dim=3, num_inducing=6, kernel=[{"type": "rbfard"}])
+    assert bare.elbo() == pytest.approx(compound.elbo(), rel=1e-10)
+    for m in (bare, compound):
+        m.optimize(iters=15)
+    assert bare.elbo() == pytest.approx(compound.elbo(), rel=1e-6)

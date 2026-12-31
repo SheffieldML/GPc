@@ -5,6 +5,7 @@
 using namespace std;
 
 int testType(const string kernelType);
+int testArdInitTwice(CKern* kern, unsigned int smallerDim);
 int testKern(CKern* kern, CKern* kern2, const string fileName);
 
 int main()
@@ -49,6 +50,14 @@ int main()
     fail += testType("matern32ard");
     fail += testType("matern52ard");
     fail += testType("ratquadard");
+    fail += testArdInitTwice(new CLinardKern(3), 2);
+    fail += testArdInitTwice(new CRbfardKern(3), 2);
+    fail += testArdInitTwice(new CMlpardKern(3), 2);
+    fail += testArdInitTwice(new CReluardKern(3), 2);
+    fail += testArdInitTwice(new CPolyardKern(3), 2);
+    fail += testArdInitTwice(new CMatern32ardKern(3), 2);
+    fail += testArdInitTwice(new CMatern52ardKern(3), 2);
+    fail += testArdInitTwice(new CRatQuadardKern(3), 2);
 
     fail += testType("stdperiodic");
     fail += testType("cosine");
@@ -537,3 +546,70 @@ int testKern(CKern* kern, CKern* kern2, const string fileName)
 
 }
 
+// Each parameter has at most one transform, and the values survive a round trip.
+static bool transformsAreSound(CKern& kern)
+{
+  std::vector<unsigned int> count(kern.getNumParams(), 0);
+  for(unsigned int t=0; t<kern.getNumTransforms(); t++)
+  {
+    if(kern.getTransformIndex(t)>=kern.getNumParams())
+      return false;
+    if(++count[kern.getTransformIndex(t)]>1)
+      return false;
+  }
+  CMatrix before(1, kern.getNumParams());
+  CMatrix trans(1, kern.getNumParams());
+  CMatrix after(1, kern.getNumParams());
+  kern.getParams(before);
+  kern.getTransParams(trans);
+  for(unsigned int i=0; i<kern.getNumParams(); i++)
+    if(!std::isfinite(trans.getVal(i)))
+      return false;
+  kern.setTransParams(trans);
+  kern.getParams(after);
+  return before.maxAbsDiff(after)<1e-12;
+}
+
+// setInitParam() and setInputDim() can be called again on an ARD kernel. Takes
+// ownership of kern.
+int testArdInitTwice(CKern* kernIn, unsigned int smallerDim)
+{
+  int fail = 0;
+  std::unique_ptr<CKern> kern(kernIn);
+  const string type = kern->getType();
+  const unsigned int dim = kern->getInputDim();
+  const unsigned int numTransforms = kern->getNumTransforms();
+
+  kern->setInitParam();
+  if(kern->getNumTransforms()!=numTransforms || !transformsAreSound(*kern))
+  {
+    cout << "FAILURE: " << type << " after a second setInitParam()." << endl;
+    fail++;
+  }
+  kern->setInputDim(smallerDim);
+  if(kern->getNumTransforms()!=numTransforms-(dim-smallerDim) || !transformsAreSound(*kern))
+  {
+    cout << "FAILURE: " << type << " after reducing the input dimension." << endl;
+    fail++;
+  }
+  kern->setInputDim(dim);
+  if(kern->getNumTransforms()!=numTransforms || !transformsAreSound(*kern))
+  {
+    cout << "FAILURE: " << type << " after restoring the input dimension." << endl;
+    fail++;
+  }
+
+  // A compound shares its components' transforms.
+  CKern* part = kern.get();
+  CCmpndKern cmpnd(dim);
+  cmpnd.addKern(std::move(kern));
+  part->setInitParam();
+  if(cmpnd.getNumTransforms()!=numTransforms || !transformsAreSound(cmpnd))
+  {
+    cout << "FAILURE: " << type << " set again inside a compound." << endl;
+    fail++;
+  }
+  if(fail==0)
+    cout << type << " repeated initialisation passed." << endl;
+  return fail;
+}

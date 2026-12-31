@@ -479,6 +479,17 @@ string CComponentKern::componentPathLabel(unsigned int componentIndex) const
   return base+string("_")+ndlstrutil::itoa(prior);
 }
 
+void CArdKern::initScaleTransforms(unsigned int firstScale)
+{
+  removeStaleTransforms();
+  vector<bool> has(getNumParams(), false);
+  for(unsigned int t=0; t<getNumTransforms(); t++)
+    has[getTransformIndex(t)] = true;
+  for(unsigned int i=firstScale; i<firstScale+getInputDim(); i++)
+    if(!has[i])
+      addTransform(CTransform::defaultZeroOne(), i);
+}
+
 void CComponentKern::syncTransformsFromComponents()
 {
   unlinkTransforms();
@@ -6886,10 +6897,7 @@ void CLinardKern::setInitParam()
     setParamName(name, i);
   }
   scales.setVals(0.5);
-  for(unsigned int i=1; i<getInputDim()+1; i++)
-  {
-    addTransform(CTransform::defaultZeroOne(), i);
-  }
+  initScaleTransforms(1);
 }
 
 double CLinardKern::diagComputeElement(const CMatrix& X, unsigned int index1) const
@@ -7130,10 +7138,7 @@ void CRbfardKern::setInitParam()
     string name = "inputScale";
     setParamName(name, i);
   }
-  for(unsigned int i=2; i<getInputDim()+2; i++)
-  {
-    addTransform(CTransform::defaultZeroOne(), i);
-  }
+  initScaleTransforms(2);
 
 }
 
@@ -7426,10 +7431,7 @@ void CMlpardKern::setInitParam()
     string name = "inputScale";
     setParamName(name, i);
   }
-  for(unsigned int i=3; i<getInputDim()+3; i++)
-  {
-    addTransform(CTransform::defaultZeroOne(), i);
-  }
+  initScaleTransforms(3);
   // CIP-005B Phase 3: scalar leaves + one scales leaf with shape {d}.
   clearParamLeaves();
   for(unsigned int i = 0; i < 3; i++)
@@ -7788,10 +7790,7 @@ void CPolyardKern::setInitParam()
     string name = "inputScale";
     setParamName(name, i);
   }
-  for(unsigned int i=3; i<getInputDim()+3; i++)
-  {
-    addTransform(CTransform::defaultZeroOne(), i);
-  }
+  initScaleTransforms(3);
   degree = 2.0;
 }
 
@@ -8111,10 +8110,7 @@ void CMatern32ardKern::setInitParam()
     string name = "inputScale";
     setParamName(name, i);
   }
-  for(unsigned int i=2; i<getInputDim()+2; i++)
-  {
-    addTransform(CTransform::defaultZeroOne(), i);
-  }
+  initScaleTransforms(2);
 }
 
 inline double CMatern32ardKern::diagComputeElement(const CMatrix& X, unsigned int index) const
@@ -8388,10 +8384,7 @@ void CMatern52ardKern::setInitParam()
     string name = "inputScale";
     setParamName(name, i);
   }
-  for(unsigned int i=2; i<getInputDim()+2; i++)
-  {
-    addTransform(CTransform::defaultZeroOne(), i);
-  }
+  initScaleTransforms(2);
 }
 
 inline double CMatern52ardKern::diagComputeElement(const CMatrix& X, unsigned int index) const
@@ -8695,10 +8688,7 @@ void CRatQuadardKern::setInitParam()
     string name = "inputScale";
     setParamName(name, i);
   }
-  for(unsigned int i=3; i<getInputDim()+3; i++)
-  {
-    addTransform(CTransform::defaultZeroOne(), i);
-  }
+  initScaleTransforms(3);
 }
 
 inline double CRatQuadardKern::diagComputeElement(const CMatrix& X, unsigned int index) const
@@ -23653,8 +23643,8 @@ void CReluardKern::setInitParam()
   for(unsigned int i = 3; i < getInputDim() + 3; i++)
   {
     setParamName("inputScale", i);
-    addTransform(CTransform::defaultZeroOne(), i);
   }
+  initScaleTransforms(3);
 }
 void CReluardKern::setParam(double val, unsigned int paramNo)
 {

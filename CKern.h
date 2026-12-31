@@ -645,6 +645,10 @@ class CArdKern : public CKern {
   // returns sum(sum(cvGrd.*dK/dparam)) 
 #endif
  protected: 
+  // Give each input scale its default transform; firstScale is the parameter
+  // number of the first one. Safe to call again: a scale that has a transform
+  // keeps it, because a compound may share the pointer.
+  void initScaleTransforms(unsigned int firstScale);
   CMatrix scales;
 };
 

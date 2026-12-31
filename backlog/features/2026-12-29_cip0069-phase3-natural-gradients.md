@@ -1,10 +1,10 @@
 ---
 id: "2026-12-29_cip0069-phase3-natural-gradients"
 title: "CIP-0069 Phase 3: gradients by parameter name in natural units"
-status: "In Progress"
+status: "Completed"
 priority: "Medium"
 created: "2026-12-29"
-last_updated: "2026-12-30"
+last_updated: "2026-12-31"
 category: "features"
 related_cips: ["0069", "0014", "0050"]
 owner: "Neil Lawrence"
@@ -38,7 +38,7 @@ Add `parameter_gradients()` for dense and sparse regression: the partial derivat
 
 ### 2026-12-30
 
-Implemented. Set to Completed once the wheel tests pass on every platform and the pull request is merged.
+Implemented.
 
 - The gradients that GPc trains with were wrong for sparse models with a prior on a kernel parameter. Fixed here, with tests:
   - With inducing points, the prior's gradient was added twice.
@@ -47,6 +47,10 @@ Implemented. Set to Completed once the wheel tests pass on every platform and th
 - GPc counts a prior once for each tied member that has one; GPy requires the members to share the prior and counts it once. The difference is documented, as changing it would alter the objective of existing models. A prior on one member gives GPy's objective.
 - Sparse EP does not use `beta`, so its gradient is zero. After a switch to EP it could keep the value from an earlier evaluation. Fixed here.
 - GPy 1.20.0.dev0 caches `MLP` gradients without regard to `dL_dK`, so they are out of date after a change to the noise variance alone. The parity test changes the kernel afterwards to clear them.
+
+### 2026-12-31
+
+Merged in #303 with the wheel tests passing on every platform. The GPy `MLP` caching fault noted above is fixed in GPy #1439.
 
 ## Related
 

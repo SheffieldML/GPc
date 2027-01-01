@@ -371,6 +371,19 @@ void CMatrix::gemv(const CMatrix& A, const CMatrix& x, double alpha, double beta
   dgemv_(trans, A.nrows, A.ncols, alpha, A.vals, A.nrows, 
 	 x.vals, 1, beta, vals, 1);
 }
+void CMatrix::gemvLeadingRows(const CMatrix& A, unsigned int rows, const CMatrix& x, double alpha, double beta)
+{
+  DIMENSIONMATCH(ncols==1 && x.ncols==1);
+  DIMENSIONMATCH(A.ncols==nrows && A.nrows==x.nrows);
+  BOUNDCHECK(rows<=A.nrows);
+  if(rows==0)
+  {
+    // dgemv would return without applying beta.
+    scale(beta);
+    return;
+  }
+  dgemv_("t", rows, A.ncols, alpha, A.vals, A.nrows, x.vals, 1, beta, vals, 1);
+}
 void CMatrix::gemvRowRow(unsigned int i, const CMatrix& A, const CMatrix& x, unsigned int k, double alpha, double beta, const char* trans)
 {
   // Level 2 Blas operation y(i, :)' <- alpha op(A)*x(k, :)' + beta*y(i, :)';

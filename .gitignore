@@ -62,6 +62,7 @@ testWhitenedJoint
 testOdeLik
 /testPpa
 /testIvm
+/testIvmSelection
 diagDtcvar
 genTestGpDtcvar
 diag_dtc_state.txt

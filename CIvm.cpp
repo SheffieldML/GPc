@@ -231,6 +231,8 @@ void CIvm::initVals()
 {
   // set Kstore to zeros numData, numActive.
   Kstore.setVals(0.0);
+  sqNorms.resize(getNumData(), 1);
+  pX->rowNormsSquared(sqNorms);
   // set m and beta to zeros(size of y) -- could do with sparse representation.
   m.setVals(0.0);
   beta.setVals(0.0);
@@ -326,13 +328,11 @@ void CIvm::updateSite(unsigned int index)
 void CIvm::updateM(unsigned int index)
 {
   unsigned int activePoint = activeSet.size();
-  for(unsigned int i=0; i<Kstore.getRows(); i++)
-  {
-    Kstore.setVal(pkern->computeElement(*pX, i, *pX, index), i, activePoint);      
-  }
-  // add white noise term to relevant index.
-  double val = Kstore.getVal(index, activePoint);
-  Kstore.setVal(val+pkern->getWhite(), index, activePoint);
+  // Column activePoint of Kstore (CIP-0072). K is symmetric, so it is a row of the kernel
+  // matrix; its diagonal entry already includes any white noise.
+  BOUNDCHECK(activePoint<Kstore.getCols());
+  pkern->computeRow(Kstore.getVals()+(size_t)activePoint*Kstore.getRows(), *pX, sqNorms,
+		    index, 0, getNumData());
   double lValInv = 0.0;
   double vs = 0.0;
   double ms = 0.0;
@@ -343,7 +343,8 @@ void CIvm::updateM(unsigned int index)
     // set s from the kernel -- it is a column vector..
     Kstore.getMatrix(s, 0, getNumData()-1, activePoint, activePoint);
     M[c].getMatrix(a, 0, getNumActive()-1, index, index);
-    s.gemv(M[c], a, -1.0, 1.0, "t");
+    // only the first activePoint rows of M are filled.
+    s.gemvLeadingRows(M[c], activePoint, a, -1.0, 1.0);
     if(lValInv<NULOW)
       cout << "Warning: square root of nu is " << lValInv << endl;
     // place the vector s at the bottom of M.

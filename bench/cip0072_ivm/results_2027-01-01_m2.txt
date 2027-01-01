@@ -1,0 +1,86 @@
+time_selection.cpp, four alternating runs of each version, OPENBLAS_NUM_THREADS=1.
+Before: 9516ad1. After: a6ca006.
+
+== before
+  q    M  criterion  best select (ms)  active set   sum of |latent mean|
+  2   50  entropy         205.0        486380599    88.6256836994
+  2  500  entropy        2542.0        60366454     230.517192143
+ 20   50  entropy         222.2        12042622     15.173405265
+ 20  500  entropy        2620.1        849471793    37.3446010643
+100   50  entropy         296.4        877801575    5.85171429818
+100  500  entropy        3558.8        565626884    17.8899382979
+model       N    best E-step (ms)
+CPpa        1000   333.610   log likelihood -251.538595431
+CSparsePpa 10000    17.780   bound -1248.35066171
+  q    M  criterion  best select (ms)  active set   sum of |latent mean|
+  2   50  entropy         206.4        486380599    88.6256836994
+  2  500  entropy        2456.6        60366454     230.517192143
+ 20   50  entropy         217.3        12042622     15.173405265
+ 20  500  entropy        2535.1        849471793    37.3446010643
+100   50  entropy         298.7        877801575    5.85171429818
+100  500  entropy        3686.9        565626884    17.8899382979
+model       N    best E-step (ms)
+CPpa        1000   310.766   log likelihood -251.538595431
+CSparsePpa 10000    18.058   bound -1248.35066171
+  q    M  criterion  best select (ms)  active set   sum of |latent mean|
+  2   50  entropy         201.2        486380599    88.6256836994
+  2  500  entropy        2699.5        60366454     230.517192143
+ 20   50  entropy         217.3        12042622     15.173405265
+ 20  500  entropy        2793.4        849471793    37.3446010643
+100   50  entropy         294.5        877801575    5.85171429818
+100  500  entropy        3602.2        565626884    17.8899382979
+model       N    best E-step (ms)
+CPpa        1000   326.675   log likelihood -251.538595431
+CSparsePpa 10000    17.406   bound -1248.35066171
+  q    M  criterion  best select (ms)  active set   sum of |latent mean|
+  2   50  entropy         202.4        486380599    88.6256836994
+  2  500  entropy        2738.0        60366454     230.517192143
+ 20   50  entropy         225.6        12042622     15.173405265
+ 20  500  entropy        3070.6        849471793    37.3446010643
+100   50  entropy         300.1        877801575    5.85171429818
+100  500  entropy        3588.9        565626884    17.8899382979
+model       N    best E-step (ms)
+CPpa        1000   340.974   log likelihood -251.538595431
+CSparsePpa 10000    17.567   bound -1248.35066171
+
+== after
+  q    M  criterion  best select (ms)  active set   sum of |latent mean|
+  2   50  entropy          51.6        486380599    88.6256836994
+  2  500  entropy         806.7        60366454     230.517192143
+ 20   50  entropy          63.1        12042622     15.173405265
+ 20  500  entropy         986.0        849471793    37.3446010643
+100   50  entropy          68.0        877801575    5.85171429818
+100  500  entropy        1032.6        565626884    17.8899382979
+model       N    best E-step (ms)
+CPpa        1000   295.818   log likelihood -251.538595431
+CSparsePpa 10000    13.985   bound -1248.35066171
+  q    M  criterion  best select (ms)  active set   sum of |latent mean|
+  2   50  entropy          51.7        486380599    88.6256836994
+  2  500  entropy        1014.5        60366454     230.517192143
+ 20   50  entropy          63.0        12042622     15.173405265
+ 20  500  entropy         924.1        849471793    37.3446010643
+100   50  entropy          68.3        877801575    5.85171429818
+100  500  entropy        1048.9        565626884    17.8899382979
+model       N    best E-step (ms)
+CPpa        1000   294.352   log likelihood -251.538595431
+CSparsePpa 10000    13.817   bound -1248.35066171
+  q    M  criterion  best select (ms)  active set   sum of |latent mean|
+  2   50  entropy          51.7        486380599    88.6256836994
+  2  500  entropy         862.0        60366454     230.517192143
+ 20   50  entropy          78.8        12042622     15.173405265
+ 20  500  entropy         941.5        849471793    37.3446010643
+100   50  entropy          70.2        877801575    5.85171429818
+100  500  entropy        1365.9        565626884    17.8899382979
+model       N    best E-step (ms)
+CPpa        1000   300.002   log likelihood -251.538595431
+CSparsePpa 10000    14.006   bound -1248.35066171
+  q    M  criterion  best select (ms)  active set   sum of |latent mean|
+  2   50  entropy          51.7        486380599    88.6256836994
+  2  500  entropy         751.8        60366454     230.517192143
+ 20   50  entropy          54.5        12042622     15.173405265
+ 20  500  entropy         733.5        849471793    37.3446010643
+100   50  entropy          58.6        877801575    5.85171429818
+100  500  entropy         853.0        565626884    17.8899382979
+model       N    best E-step (ms)
+CPpa        1000   232.298   log likelihood -251.538595431
+CSparsePpa 10000    13.568   bound -1248.35066171

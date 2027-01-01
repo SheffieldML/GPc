@@ -1,7 +1,7 @@
 ---
 id: "002C"
 title: "Users can train an IVM quickly, and on data with some wrong labels"
-status: "Proposed"
+status: "In Progress"
 priority: "Medium"
 created: "2027-01-01"
 last_updated: "2027-01-01"
@@ -32,6 +32,10 @@ A user can train an IVM whose selection time goes mostly into necessary linear a
 - **Related Tenets**: flexibility-with-performance, assert-and-verify, lapack-owns-linear-algebra
 
 ## Progress Updates
+
+### 2027-01-01 (CIP-0072 Accepted)
+
+CIP-0072 accepted and Phase 1 started. Status → In Progress.
 
 ### 2027-01-01
 

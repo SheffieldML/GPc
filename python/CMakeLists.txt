@@ -13,6 +13,7 @@ set(GPC_PY_SOURCES
   ${CMAKE_CURRENT_SOURCE_DIR}/src/param_tree.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/wrap_svgp.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/wrap_ivm.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/wrap_svm.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/wrap_likelihood.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/wrap_interchange.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/wrap_transcription.cpp
@@ -38,3 +39,5 @@ endif()
 
 # scikit-build-core installs into the wheel; plain CMake installs beside the build tree.
 install(TARGETS _gpc DESTINATION gpc)
+# CSvm follows LIBSVM, whose licence asks for its notice in binary distributions (CIP-0071).
+install(FILES ${GPC_ROOT}/LICENSE ${GPC_ROOT}/NOTICE DESTINATION gpc)

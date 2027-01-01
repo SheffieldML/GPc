@@ -1,7 +1,7 @@
 ---
 id: "002B"
 title: "Users can train a support vector machine with GPc's kernels at a speed comparable to scikit-learn"
-status: "Proposed"
+status: "In Progress"
 priority: "Medium"
 created: "2027-01-01"
 last_updated: "2027-01-01"
@@ -42,6 +42,10 @@ The 1.3× factor is taken from [REQ-0007](./req0007_competitive-default-build.md
 - **External Links**: [scikit-learn SVM guide](https://scikit-learn.org/stable/modules/svm.html), [LIBSVM](https://www.csie.ntu.edu.tw/~cjlin/libsvm/)
 
 ## Progress Updates
+
+### 2027-01-01 (CIP-0071 Accepted)
+
+CIP-0071 accepted and implementation started. Status → In Progress.
 
 ### 2027-01-01
 

@@ -73,6 +73,7 @@ EXPECTED_MODELS = [
     "InputWarpedGP",
     "StateSpace",
     "IVM",
+    "SVM",
 ]
 
 

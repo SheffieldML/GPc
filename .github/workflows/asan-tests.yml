@@ -24,6 +24,7 @@ on:
       - 'CDeepGplvm.*'
       - 'CGplvm.*'
       - 'CIvm.*'
+      - 'CSvm.*'
       - 'CSvgpStart.*'
       - 'svgp.*'
       - 'deepgp.*'
@@ -42,6 +43,8 @@ on:
       - 'CClctrl.*'
       - 'testMatrix.cpp'
       - 'testKern.cpp'
+      - 'testKernRow.cpp'
+      - 'testSvm.cpp'
       - 'testNoise.cpp'
       - 'testNdlutil.cpp'
       - 'testTransform.cpp'
@@ -74,6 +77,7 @@ on:
       - 'CDeepGplvm.*'
       - 'CGplvm.*'
       - 'CIvm.*'
+      - 'CSvm.*'
       - 'CSvgpStart.*'
       - 'svgp.*'
       - 'deepgp.*'
@@ -92,6 +96,8 @@ on:
       - 'CClctrl.*'
       - 'testMatrix.cpp'
       - 'testKern.cpp'
+      - 'testKernRow.cpp'
+      - 'testSvm.cpp'
       - 'testNoise.cpp'
       - 'testNdlutil.cpp'
       - 'testTransform.cpp'
@@ -173,7 +179,8 @@ jobs:
         run: |
           make clean || true
           make USE_MATIO=1 SANITIZE=address \
-            testCGp testGp testSvgp testSvgpStart testInterchange testOptimisable
+            testCGp testGp testSvgp testSvgpStart testInterchange testOptimisable \
+            testKernRow testSvm
 
       - name: Run Tier B under ASan/LSan
         run: |
@@ -184,6 +191,8 @@ jobs:
           ./testSvgp
           ./testSvgpStart
           ./testInterchange
+          ./testKernRow
+          ./testSvm
 
   asan-tier-c:
     runs-on: ubuntu-latest

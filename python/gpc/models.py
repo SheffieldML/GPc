@@ -25,6 +25,7 @@ from ._gpc import OptimiserEvent
 from ._gpc import CSvgp as _CSvgp
 from ._gpc import SparseGPRegression as _SparseGPRegression
 from ._gpc import StateSpace as _StateSpace
+from ._gpc import SVM as _SVM
 from ._gpc import SviBayesGplvm as _SviBayesGplvm
 from ._gpc import TranscriptionRegulation as _TranscriptionRegulation
 from .util import multioutput as mo
@@ -2129,6 +2130,134 @@ class IVM:
         return self._model.kernel_type
 
 
+class SVM:
+    """Support vector machine for two classes (CIP-0071).
+
+    A non-probabilistic baseline for :class:`IVM` and :class:`GPClassification` that
+    accepts the same kernels. It has no marginal likelihood: the kernel parameters and
+    ``C`` are not learnt, so choose them by cross-validation. ``decision_function``
+    returns distances in feature space, not probabilities.
+
+    Parameters
+    ----------
+    X : array-like, shape (N, Q)
+    y : array-like, shape (N,) or (N, 1)
+        Numeric labels with exactly two distinct values.
+    kernel : gpc.kern kernel, optional
+        Default ``RBF(Q)``. An RBF lengthscale of ``l`` is scikit-learn's
+        ``gamma = 1 / (2 * l**2)``.
+    C : float, default 1.0
+        Penalty for points inside the margin. Multiplying the kernel's variance by a
+        constant has the same effect on the labels as multiplying ``C`` by it.
+    """
+
+    def __init__(self, X, y, kernel=None, C: float = 1.0):
+        X = np.asarray(X, dtype=np.float64)
+        y = np.asarray(y)
+        if X.ndim != 2:
+            raise ValueError("X must have shape (N, Q)")
+        if y.dtype.kind not in "biuf":
+            raise TypeError("labels must be numeric")
+        if y.ndim == 2 and y.shape[1] == 1:
+            y = y[:, 0]
+        if y.shape != (X.shape[0],):
+            raise ValueError("y must have one label for each row of X")
+        if kernel is None:
+            kernel = kern_mod.RBF(X.shape[1])
+        parts = kern_mod.normalize_kernel_arg(kernel)
+        if isinstance(parts, str):
+            raise TypeError("kernel must be a gpc.kern kernel, not a name")
+        self._model = _SVM(X, y.astype(np.float64)[:, None], parts, float(C))
+        #: The two labels, in ascending order; the second is the positive class.
+        self.classes_ = np.unique(y)
+
+    @classmethod
+    def load(cls, path: str) -> "SVM":
+        """Load a model written by :meth:`save`. It predicts but cannot be refitted."""
+        self = cls.__new__(cls)
+        self._model = _SVM.load(str(path))
+        self.classes_ = np.array([self._model.negative_label, self._model.positive_label])
+        return self
+
+    def save(self, path: str) -> None:
+        """Write the fitted model, with its support vectors only, to a ``.model`` file."""
+        self._model.save(str(path))
+
+    def fit(self, tol: float = 1e-3, cache_mb: float = 200.0, shrinking: bool = True) -> "SVM":
+        """Solve the training problem.
+
+        ``tol`` is the largest violation of the optimality conditions that is accepted.
+        ``cache_mb`` limits the memory for kernel rows, and with ``shrinking`` affects
+        the time taken but not the solution.
+        """
+        self._model.fit(float(tol), float(cache_mb), bool(shrinking))
+        if not self._model.converged:
+            warnings.warn("SVM stopped at its iteration limit before converging",
+                          RuntimeWarning, stacklevel=2)
+        return self
+
+    def decision_function(self, Xtest):
+        """Decision values, shape (Ntest,): positive for ``classes_[1]``."""
+        return self._model.decision_function(np.asarray(Xtest, dtype=np.float64))[:, 0]
+
+    def predict(self, Xtest):
+        """Labels, shape (Ntest,), as supplied in ``y``."""
+        return self.classes_[(self.decision_function(Xtest) > 0).astype(int)]
+
+    def _fitted(self):
+        if not self._model.fitted:
+            raise GpcError("the SVM has not been fitted")
+        return self._model
+
+    @property
+    def support_(self):
+        """Row numbers of the support vectors in the training data, ascending."""
+        return np.array(self._fitted().support, dtype=int)
+
+    @property
+    def support_vectors_(self):
+        """Support vectors, shape (M, Q)."""
+        return self._fitted().support_vectors
+
+    @property
+    def dual_coef_(self):
+        """Signed dual variables ``y_i * alpha_i`` of the support vectors, shape (M,)."""
+        return self._fitted().dual_coef[:, 0]
+
+    @property
+    def intercept_(self) -> float:
+        """Constant term of the decision function."""
+        return self._fitted().intercept
+
+    @property
+    def dual_objective_(self) -> float:
+        """Value of the dual objective, which ``fit`` minimises."""
+        return self._fitted().dual_objective
+
+    @property
+    def n_iter_(self) -> int:
+        """Number of pairs of dual variables updated."""
+        return int(self._fitted().iterations)
+
+    @property
+    def C(self) -> float:
+        """Penalty for points inside the margin."""
+        return self._model.C
+
+    @property
+    def n(self) -> int:
+        """Number of training points."""
+        return self._model.n
+
+    @property
+    def input_dim(self) -> int:
+        """Input dimensionality."""
+        return self._model.input_dim
+
+    def __str__(self) -> str:
+        return self._model.display()
+
+
 class TranscriptionRegulation:
     """Nonlinear ODE latent-force model for transcriptional regulation (CIP-0063).
 
@@ -2241,5 +2370,6 @@ __all__ = [
     "InputWarpedGP",
     "StateSpace",
     "IVM",
+    "SVM",
     "TranscriptionRegulation",
 ]

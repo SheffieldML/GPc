@@ -42,6 +42,7 @@ These are **open gaps or teaching holes**, not missing class names.
 |---|---|---|
 | Sparse EP / EPDTC classification | Done — notebook + script | [CIP-005D](../../cip/cip005D.md); [`sparse_ep_classification.ipynb`](../examples/sparse_ep_classification.ipynb) |
 | IVM as a `gpc` classifier | Done — notebook + script | [CIP-005E](../../cip/cip005E.md); [`ivm_unitsquare.ipynb`](../examples/ivm_unitsquare.ipynb) |
+| Support vector machine (not in GPy) | Done — tutorial | [CIP-0071](../../cip/cip0071.md); [svm](../../docs/tutorials/svm.md) |
 | SVI Bayesian GPLVM façade | Done — notebook + script | [`svi_bayesian_gplvm.ipynb`](../examples/svi_bayesian_gplvm.ipynb) |
 | Hensman uncollapsed SVGP | Done — notebook + script | [`hensman_svgp.ipynb`](../examples/hensman_svgp.ipynb) |
 | Multi-class / block ESS | Done — `elliptical_slice` → `(S,N,C)` | [CIP-005A](../../cip/cip005A.md) Closed |

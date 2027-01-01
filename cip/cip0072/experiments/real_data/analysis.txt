@@ -1,0 +1,101 @@
+
+test error (mean of ten splits): entropy, random, expected; then expected against entropy and random (+ better, - worse, . neither)
+  0% cancer          M=25     0.039   0.068   0.044   ..
+  0% cancer          M=100    0.026   0.039   0.027   .+
+  0% cancer-pc2      M=25     0.064   0.085   0.066   ..
+  0% cancer-pc2      M=100    0.051   0.063   0.054   .+
+  0% digits-odd      M=25     0.489   0.209   0.366   +-  LOSS
+  0% digits-odd      M=100    0.201   0.114   0.101   ++  WIN
+  0% digits-8        M=25     0.168   0.096   0.097   ..
+  0% digits-8        M=100    0.019   0.083   0.062   -.  LOSS
+  0% digits-odd-pc2  M=25     0.500   0.284   0.237   +.
+  0% digits-odd-pc2  M=100    0.208   0.211   0.191   ..
+  0% oil-1           M=25     0.235   0.129   0.180   ..
+  0% oil-1           M=100    0.004   0.015   0.004   .+
+  0% oil-2           M=25     0.172   0.076   0.022   ++  WIN
+  0% oil-2           M=100    0.002   0.012   0.002   .+
+  0% oil-3           M=25     0.011   0.066   0.048   -.  LOSS
+  0% oil-3           M=100    0.003   0.011   0.004   .+
+ 10% cancer          M=25     0.427   0.091   0.122   +.
+ 10% cancer          M=100    0.226   0.054   0.040   ++  WIN
+ 10% cancer-pc2      M=25     0.526   0.116   0.137   +.
+ 10% cancer-pc2      M=100    0.225   0.069   0.061   +.
+ 10% digits-odd      M=25     0.500   0.223   0.406   +-  LOSS
+ 10% digits-odd      M=100    0.476   0.137   0.143   +.
+ 10% digits-8        M=25     0.097   0.096   0.097   ..
+ 10% digits-8        M=100    0.670   0.085   0.083   +.
+ 10% digits-odd-pc2  M=25     0.499   0.307   0.296   +.
+ 10% digits-odd-pc2  M=100    0.494   0.212   0.210   +.
+ 10% oil-1           M=25     0.405   0.198   0.292   .-  LOSS
+ 10% oil-1           M=100    0.490   0.071   0.015   ++  WIN
+ 10% oil-2           M=25     0.317   0.170   0.231   ..
+ 10% oil-2           M=100    0.532   0.051   0.008   ++  WIN
+ 10% oil-3           M=25     0.435   0.111   0.183   +.
+ 10% oil-3           M=100    0.344   0.042   0.007   ++  WIN
+expected v entropy, 0% flipped: better 4, worse 2, neither 10
+expected v random, 0% flipped: better 7, worse 1, neither 8
+random v entropy, 0% flipped: better 4, worse 6, neither 6
+expected v entropy, 10% flipped: better 13, worse 0, neither 3
+expected v random, 10% flipped: better 4, worse 2, neither 10
+random v entropy, 10% flipped: better 15, worse 0, neither 1
+wins 6 (from ['cancer', 'digits', 'oil']), of which labels as given 2; losses 5
+DECISION: GO
+
+negative log predictive probability (mean of ten splits): entropy, random, expected; then expected against entropy and random (+ better, - worse, . neither)
+  0% cancer          M=25     0.324   0.226   0.245   +.
+  0% cancer          M=100    0.093   0.114   0.089   .+
+  0% cancer-pc2      M=25     0.415   0.220   0.190   +.
+  0% cancer-pc2      M=100    0.160   0.141   0.138   +.
+  0% digits-odd      M=25     0.693   0.507   0.650   +-  LOSS
+  0% digits-odd      M=100    0.693   0.304   0.338   +-  LOSS
+  0% digits-8        M=25     0.693   0.324   0.332   +.
+  0% digits-8        M=100    0.507   0.197   0.294   +.
+  0% digits-odd-pc2  M=25     0.693   0.551   0.560   +.
+  0% digits-odd-pc2  M=100    0.577   0.441   0.485   +.
+  0% oil-1           M=25     0.693   0.367   0.482   +.
+  0% oil-1           M=100    0.014   0.063   0.018   -+  LOSS
+  0% oil-2           M=25     0.631   0.225   0.277   +-  LOSS
+  0% oil-2           M=100    0.005   0.045   0.007   -+  LOSS
+  0% oil-3           M=25     0.349   0.205   0.270   +-  LOSS
+  0% oil-3           M=100    0.013   0.052   0.016   -+  LOSS
+ 10% cancer          M=25     0.693   0.324   0.394   +.
+ 10% cancer          M=100    0.673   0.235   0.168   ++  WIN
+ 10% cancer-pc2      M=25     0.693   0.315   0.402   +.
+ 10% cancer-pc2      M=100    0.619   0.243   0.188   ++  WIN
+ 10% digits-odd      M=25     0.693   0.577   0.675   .-  LOSS
+ 10% digits-odd      M=100    0.693   0.393   0.439   +-  LOSS
+ 10% digits-8        M=25     0.693   0.367   0.360   +.
+ 10% digits-8        M=100    0.693   0.288   0.343   +.
+ 10% digits-odd-pc2  M=25     0.693   0.590   0.573   +.
+ 10% digits-odd-pc2  M=100    0.693   0.479   0.466   +.
+ 10% oil-1           M=25     0.693   0.506   0.733   .-  LOSS
+ 10% oil-1           M=100    0.693   0.259   0.162   ++  WIN
+ 10% oil-2           M=25     0.693   0.426   0.495   +.
+ 10% oil-2           M=100    0.693   0.213   0.113   ++  WIN
+ 10% oil-3           M=25     0.693   0.351   0.471   +-  LOSS
+ 10% oil-3           M=100    0.693   0.224   0.090   ++  WIN
+expected v entropy, 0% flipped: better 12, worse 3, neither 1
+expected v random, 0% flipped: better 4, worse 4, neither 8
+random v entropy, 0% flipped: better 12, worse 4, neither 0
+expected v entropy, 10% flipped: better 14, worse 0, neither 2
+expected v random, 10% flipped: better 5, worse 4, neither 7
+random v entropy, 10% flipped: better 16, worse 0, neither 0
+wins 5 (from ['cancer', 'oil']), of which labels as given 0; losses 11
+
+share of active points mislabelled, 10% flipped: entropy, random, expected
+cancer          M=25      0.28    0.08    0.10
+cancer          M=100     0.33    0.09    0.10
+cancer-pc2      M=25      0.34    0.08    0.11
+cancer-pc2      M=100     0.28    0.09    0.10
+digits-odd      M=25      0.22    0.10    0.08
+digits-odd      M=100     0.18    0.10    0.09
+digits-8        M=25      0.33    0.10    0.12
+digits-8        M=100     0.32    0.10    0.10
+digits-odd-pc2  M=25      0.20    0.10    0.09
+digits-odd-pc2  M=100     0.22    0.10    0.10
+oil-1           M=25      0.14    0.10    0.10
+oil-1           M=100     0.41    0.11    0.10
+oil-2           M=25      0.16    0.10    0.12
+oil-2           M=100     0.46    0.11    0.12
+oil-3           M=25      0.18    0.10    0.11
+oil-3           M=100     0.39    0.11    0.10

@@ -5005,16 +5005,24 @@ double CProbitNoise::logZElement(double y, double mu, double var, unsigned int j
 
 double CProbitNoise::expectedEntropyReduction(double mu, double var, unsigned int j) const
 {
-  double total = 0.0;
+  // For label y = +-1, with u = y*(mu+b)/sqrt(var+sigma2) and h = N(u)/Phi(u), the label has
+  // probability Phi(u) and leaves a share 1 - var/(var+sigma2)*h*(h+u) of the variance.
+  // Written out, because CIvm calls it for every point at every step.
+  const double total = var + sigma2;
+  const double u = (mu + bias.getVal(j))/sqrt(total);
+  const double density = ndlutil::ngaussian(u);
+  double reduction = 0.0;
   for(int k = 0; k < 2; k++)
   {
-    const double y = k==0 ? -1.0 : 1.0;
-    double gmu, gvs;
-    cavityMomentsElement(y, mu, var, j, gmu, gvs);
-    const double left = max(1.0 - var*(gmu*gmu - 2.0*gvs), 0.0); // share of var that remains
-    total -= 0.5*exp(logZElement(y, mu, var, j))*log(left + 1e-300);
+    const double uy = k==0 ? u : -u;
+    const double prob = 0.5*erfc(-uy*ndlutil::HALFSQRTTWO); // cumGaussian is not accurate in the tail.
+    if(prob < 1e-100)
+      continue; // its contribution, at most prob*|log(1e-300)|/2, is negligible.
+    const double h = density/prob;
+    const double left = max(1.0 - var/total*h*(h + uy), 0.0);
+    reduction -= 0.5*prob*log(left + 1e-300);
   }
-  return total;
+  return reduction;
 }
 
 double CNcnmNoise::logZElement(double y, double mu, double var, unsigned int j) const

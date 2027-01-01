@@ -1015,7 +1015,9 @@ void CNoise::getNuG(CMatrix& g, CMatrix& nu, unsigned int index) const
   // CIP-003E: a likelihood over blocks of latents gets all of a block's
   // cavity gradients jointly; scalar blocks keep the element path below.
   const unsigned int bs = blockSize();
-  std::vector<double> bY(bs), bMu(bs), bVar(bs), bG(bs), bDv(bs);
+  // CIP-0072: allocate only for blocks, since this runs for every point at every step.
+  const unsigned int nBuf = bs>1 ? bs : 0;
+  std::vector<double> bY(nBuf), bMu(nBuf), bVar(nBuf), bG(nBuf), bDv(nBuf);
   for(unsigned int j=0; j<g.getCols(); j++)
   {
     if(bs>1)

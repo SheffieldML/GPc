@@ -34,4 +34,6 @@ Added after seeing the first results, to check that the failures of `entropy` we
 - `analysis.txt`, `analysis_second_start.txt`: every setting, from `results.csv` and `results_second_start.csv`
 - `trial.patch`: the trial criterion, for probit only. It picked the same point as a separate NumPy calculation at all 40 steps of a test problem
 
-To run again: apply `trial.patch` to a copy of the source, build `fit_criteria.cpp` with the patched `CIvm.cpp` and `libgp` (add `-DSECOND_START` for the second start), then pipe `python make_data.py TASK 10` into it for each task. `make_data.py` needs scikit-learn.
+The finished implementation gives the same results as the trial in the 72 fits that were repeated, apart from one of the failed fits, where all points tie and rounding decides. With it, `trial.patch` is not needed.
+
+To run again with the earlier source: apply `trial.patch` to a copy of the source, build `fit_criteria.cpp` with the patched `CIvm.cpp` and `libgp` (add `-DSECOND_START` for the second start), then pipe `python make_data.py TASK 10` into it for each task. `make_data.py` needs scikit-learn.

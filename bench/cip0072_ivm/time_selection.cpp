@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <string>
 #include "CKern.h"
 #include "CMatrix.h"
 #include "CNoise.h"
@@ -13,6 +14,9 @@
 #include "CSparsePpa.h"
 #else
 #include "CIvm.h"
+#endif
+#ifndef CRITERION // or EXPECTED, from Phase 2 on
+#define CRITERION ENTROPY
 #endif
 
 static double seconds()
@@ -83,11 +87,13 @@ int main()
       addKernels(k, X);
       double best = 1e9, sum = 0.0;
       unsigned long hash = 0;
+      std::string name;
       for(int r = 0; r < (M == 50 ? 7 : 3); r++)
       {
         CProbitNoise noise(&y);
         noise.setGpyMode(true);
-        CIvm m(&X, &y, &k, &noise, CIvm::ENTROPY, M, 0);
+        CIvm m(&X, &y, &k, &noise, CIvm::CRITERION, M, 0);
+        name = m.getTypeSelection();
         const double t = seconds();
         m.selectPoints();
         best = fmin(best, seconds() - t);
@@ -102,7 +108,7 @@ int main()
         for(unsigned int i = 0; i < 200; i++)
           sum += fabs(mu.getVal(i, 0));
       }
-      printf("%3u %4u  entropy    %10.1f        %-10lu   %.12g\n", q, M, best*1e3, hash, sum);
+      printf("%3u %4u  %-9s  %10.1f        %-10lu   %.12g\n", q, M, name.c_str(), best*1e3, hash, sum);
       fflush(stdout);
     }
 #endif

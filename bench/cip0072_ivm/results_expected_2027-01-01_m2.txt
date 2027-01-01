@@ -1,0 +1,131 @@
+time_selection.cpp built with CRITERION=ENTROPY and EXPECTED, nine alternating runs of each, OPENBLAS_NUM_THREADS=1.
+
+== ENTROPY
+  q    M  criterion  best select (ms)  active set   sum of |latent mean|
+  2   50  entropy          41.1        486380599    88.6256836994
+  2  500  entropy        1449.0        60366454     230.517192143
+ 20   50  entropy          46.6        12042622     15.173405265
+ 20  500  entropy        1382.4        849471793    37.3446010643
+100   50  entropy          88.7        877801575    5.85171429818
+100  500  entropy        1613.1        565626884    17.8899382979
+  q    M  criterion  best select (ms)  active set   sum of |latent mean|
+  2   50  entropy          33.9        486380599    88.6256836994
+  2  500  entropy        1026.4        60366454     230.517192143
+ 20   50  entropy          41.8        12042622     15.173405265
+ 20  500  entropy         982.7        849471793    37.3446010643
+100   50  entropy          41.6        877801575    5.85171429818
+100  500  entropy        1633.9        565626884    17.8899382979
+  q    M  criterion  best select (ms)  active set   sum of |latent mean|
+  2   50  entropy          37.2        486380599    88.6256836994
+  2  500  entropy        1091.8        60366454     230.517192143
+ 20   50  entropy          39.1        12042622     15.173405265
+ 20  500  entropy        1152.7        849471793    37.3446010643
+100   50  entropy          89.0        877801575    5.85171429818
+100  500  entropy        1373.0        565626884    17.8899382979
+  q    M  criterion  best select (ms)  active set   sum of |latent mean|
+  2   50  entropy          39.9        486380599    88.6256836994
+  2  500  entropy        1043.4        60366454     230.517192143
+ 20   50  entropy          42.6        12042622     15.173405265
+ 20  500  entropy         942.9        849471793    37.3446010643
+100   50  entropy          66.7        877801575    5.85171429818
+100  500  entropy        1106.0        565626884    17.8899382979
+  q    M  criterion  best select (ms)  active set   sum of |latent mean|
+  2   50  entropy          31.0        486380599    88.6256836994
+  2  500  entropy         560.3        60366454     230.517192143
+ 20   50  entropy          32.4        12042622     15.173405265
+ 20  500  entropy         555.9        849471793    37.3446010643
+100   50  entropy          37.1        877801575    5.85171429818
+100  500  entropy        1294.2        565626884    17.8899382979
+  q    M  criterion  best select (ms)  active set   sum of |latent mean|
+  2   50  entropy          37.4        486380599    88.6256836994
+  2  500  entropy        1239.6        60366454     230.517192143
+ 20   50  entropy          38.8        12042622     15.173405265
+ 20  500  entropy        1247.1        849471793    37.3446010643
+100   50  entropy          71.0        877801575    5.85171429818
+100  500  entropy        1755.0        565626884    17.8899382979
+  q    M  criterion  best select (ms)  active set   sum of |latent mean|
+  2   50  entropy          36.7        486380599    88.6256836994
+  2  500  entropy        1193.4        60366454     230.517192143
+ 20   50  entropy          42.2        12042622     15.173405265
+ 20  500  entropy        1149.6        849471793    37.3446010643
+100   50  entropy          69.2        877801575    5.85171429818
+100  500  entropy        1469.3        565626884    17.8899382979
+  q    M  criterion  best select (ms)  active set   sum of |latent mean|
+  2   50  entropy          42.6        486380599    88.6256836994
+  2  500  entropy         875.7        60366454     230.517192143
+ 20   50  entropy          44.7        12042622     15.173405265
+ 20  500  entropy         813.0        849471793    37.3446010643
+100   50  entropy          51.0        877801575    5.85171429818
+100  500  entropy         913.1        565626884    17.8899382979
+  q    M  criterion  best select (ms)  active set   sum of |latent mean|
+  2   50  entropy          32.1        486380599    88.6256836994
+  2  500  entropy         585.7        60366454     230.517192143
+ 20   50  entropy          33.8        12042622     15.173405265
+ 20  500  entropy         578.7        849471793    37.3446010643
+100   50  entropy          38.5        877801575    5.85171429818
+100  500  entropy         650.7        565626884    17.8899382979
+
+== EXPECTED
+  q    M  criterion  best select (ms)  active set   sum of |latent mean|
+  2   50  expected         86.2        153932227    129.491759527
+  2  500  expected       2139.1        100193940    287.993766513
+ 20   50  expected        114.4        993643473    31.2373828273
+ 20  500  expected       1770.1        632370810    128.009959043
+100   50  expected         96.1        778803765    52.9862363017
+100  500  expected       1435.7        899076822    53.9458731024
+  q    M  criterion  best select (ms)  active set   sum of |latent mean|
+  2   50  expected         72.9        153932227    129.491759527
+  2  500  expected       1899.6        100193940    287.993766513
+ 20   50  expected         68.3        993643473    31.2373828273
+ 20  500  expected       1580.0        632370810    128.009959043
+100   50  expected        123.6        778803765    52.9862363017
+100  500  expected       1648.7        899076822    53.9458731024
+  q    M  criterion  best select (ms)  active set   sum of |latent mean|
+  2   50  expected         61.7        153932227    129.491759527
+  2  500  expected       1702.7        100193940    287.993766513
+ 20   50  expected         75.5        993643473    31.2373828273
+ 20  500  expected       1385.7        632370810    128.009959043
+100   50  expected         96.8        778803765    52.9862363017
+100  500  expected       1718.3        899076822    53.9458731024
+  q    M  criterion  best select (ms)  active set   sum of |latent mean|
+  2   50  expected         65.4        153932227    129.491759527
+  2  500  expected       1232.8        100193940    287.993766513
+ 20   50  expected         62.2        993643473    31.2373828273
+ 20  500  expected       1275.8        632370810    128.009959043
+100   50  expected         84.6        778803765    52.9862363017
+100  500  expected       1504.9        899076822    53.9458731024
+  q    M  criterion  best select (ms)  active set   sum of |latent mean|
+  2   50  expected         63.7        153932227    129.491759527
+  2  500  expected       1902.0        100193940    287.993766513
+ 20   50  expected         56.9        993643473    31.2373828273
+ 20  500  expected       1657.1        632370810    128.009959043
+100   50  expected        117.6        778803765    52.9862363017
+100  500  expected       1742.7        899076822    53.9458731024
+  q    M  criterion  best select (ms)  active set   sum of |latent mean|
+  2   50  expected         72.4        153932227    129.491759527
+  2  500  expected       2064.1        100193940    287.993766513
+ 20   50  expected        102.2        993643473    31.2373828273
+ 20  500  expected       2263.0        632370810    128.009959043
+100   50  expected        103.2        778803765    52.9862363017
+100  500  expected       2255.6        899076822    53.9458731024
+  q    M  criterion  best select (ms)  active set   sum of |latent mean|
+  2   50  expected         63.6        153932227    129.491759527
+  2  500  expected       1726.8        100193940    287.993766513
+ 20   50  expected         63.3        993643473    31.2373828273
+ 20  500  expected       1516.1        632370810    128.009959043
+100   50  expected         92.5        778803765    52.9862363017
+100  500  expected       1256.1        899076822    53.9458731024
+  q    M  criterion  best select (ms)  active set   sum of |latent mean|
+  2   50  expected         68.7        153932227    129.491759527
+  2  500  expected       1469.1        100193940    287.993766513
+ 20   50  expected         95.9        993643473    31.2373828273
+ 20  500  expected        891.2        632370810    128.009959043
+100   50  expected         63.2        778803765    52.9862363017
+100  500  expected        958.6        899076822    53.9458731024
+  q    M  criterion  best select (ms)  active set   sum of |latent mean|
+  2   50  expected         55.5        153932227    129.491759527
+  2  500  expected        775.7        100193940    287.993766513
+ 20   50  expected         48.9        993643473    31.2373828273
+ 20  500  expected        728.0        632370810    128.009959043
+100   50  expected         54.8        778803765    52.9862363017
+100  500  expected        850.6        899076822    53.9458731024

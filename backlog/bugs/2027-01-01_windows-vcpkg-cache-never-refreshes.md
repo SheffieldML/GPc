@@ -1,7 +1,7 @@
 ---
 id: "2027-01-01_windows-vcpkg-cache-never-refreshes"
 title: "Windows CI rebuilds OpenBLAS on every run because the vcpkg cache never refreshes"
-status: "In Progress"
+status: "Completed"
 priority: "High"
 created: "2027-01-01"
 last_updated: "2027-01-01"
@@ -39,8 +39,8 @@ The same logic is in `wheels.yml`, `publish-wheels.yml` and `compile.yml`.
 
 - [x] The vcpkg cache key includes the runner image version in all three workflows
 - [x] Restore and save use the same computed key
-- [ ] A run on a new image version saves a cache
-- [ ] A later run on the same image restores all vcpkg packages, and the vcpkg step
+- [x] A run on a new image version saves a cache
+- [x] A later run on the same image restores all vcpkg packages, and the vcpkg step
       takes under a minute
 
 ## Implementation Notes
@@ -61,6 +61,19 @@ The same logic is in `wheels.yml`, `publish-wheels.yml` and `compile.yml`.
 - CIP: [CIP-0055](../../cip/cip0055.md)
 
 ## Progress Updates
+
+### 2027-01-01 (Completed)
+
+Merged as PR #306 and confirmed on Actions with runner image `20261213.394.1`. The
+first PR runs saved caches under the new keys. Re-running the two Windows jobs
+restored every package:
+
+| Job | Packages restored | vcpkg time before | vcpkg time after |
+|---|---|---|---|
+| Wheels | 22 of 22 | about 26 min | 16 s |
+| Compile | 6 of 6 | about 10.5 min | 15 s |
+
+`publish-wheels.yml` has the same change but has not been run with it yet.
 
 ### 2027-01-01
 

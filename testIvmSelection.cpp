@@ -86,6 +86,27 @@ void checkPosterior(const string& what, CKern& kern, CMatrix& X, CMatrix& y, int
   check(worst < 1e-10, what + " agrees with the direct posterior.");
 }
 
+void testLeadingRows()
+{
+  const unsigned int m = 7, n = 5;
+  CMatrix A(m, n), x(m, 1), y(n, 1);
+  A.randn();
+  x.randn();
+  for(unsigned int rows = 0; rows <= m; rows++)
+  {
+    y.setVals(0.5);
+    y.gemvLeadingRows(A, rows, x, -2.0, 3.0);
+    double worst = 0.0;
+    for(unsigned int j = 0; j < n; j++)
+    {
+      double want = 3.0*0.5;
+      for(unsigned int i = 0; i < rows; i++)
+        want -= 2.0*A.getVal(i, j)*x.getVal(i, 0);
+      worst = fmax(worst, fabs(want - y.getVal(j, 0)));
+    }
+    check(worst < 1e-14, "gemvLeadingRows with " + to_string(rows) + " of 7 rows.");
+  }
+}
 
 } // namespace
 
@@ -121,6 +142,7 @@ int main()
   checkPosterior("MLP + White", mlpWhite, X, y, CIvm::ENTROPY);
   checkPosterior("ARD RBF + White (default row)", ardWhite, X, y, CIvm::ENTROPY);
   checkPosterior("RBF + heteroscedastic White", rbfHet, X, y, CIvm::ENTROPY);
+  testLeadingRows();
 
   cout << "Number of failures: " << failures << "." << endl;
   return failures;

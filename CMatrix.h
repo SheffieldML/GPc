@@ -1196,6 +1196,9 @@ public:
   // Level 2 BLAS operations.
   // y:= alpha*op(A)*x + beta*y
   void gemv(const CMatrix& A, const CMatrix& x, double alpha, double beta, const char* trans);
+  // y <- alpha*A(0:rows-1, :)'*x(0:rows-1) + beta*y, for an A whose later rows are not
+  // filled yet (CIP-0072).
+  void gemvLeadingRows(const CMatrix& A, unsigned int rows, const CMatrix& x, double alpha, double beta);
 
   // y(i, :)' := alpha op(A)*x(k, :)' + beta*y(i, :)';
   void gemvRowRow(unsigned int i, const CMatrix& A, const CMatrix& x, unsigned int k, double alpha, double beta, const char* trans);

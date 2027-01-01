@@ -343,7 +343,8 @@ void CIvm::updateM(unsigned int index)
     // set s from the kernel -- it is a column vector..
     Kstore.getMatrix(s, 0, getNumData()-1, activePoint, activePoint);
     M[c].getMatrix(a, 0, getNumActive()-1, index, index);
-    s.gemv(M[c], a, -1.0, 1.0, "t");
+    // only the first activePoint rows of M are filled.
+    s.gemvLeadingRows(M[c], activePoint, a, -1.0, 1.0);
     if(lValInv<NULOW)
       cout << "Warning: square root of nu is " << lValInv << endl;
     // place the vector s at the bottom of M.

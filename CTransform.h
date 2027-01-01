@@ -552,6 +552,22 @@ class CTransformable
       syncParamLeavesFromIndexLists();
   }
 
+  // Delete transforms for parameters that no longer exist (after nParams fell).
+  void removeStaleTransforms()
+  {
+    for(size_t i=0; i<transArray.transIndex.size(); )
+    {
+      if(transArray.transIndex[i]>=getNumParams())
+      {
+        delete transArray.transforms[i];
+        transArray.transforms.erase(transArray.transforms.begin()+static_cast<long>(i));
+        transArray.transIndex.erase(transArray.transIndex.begin()+static_cast<long>(i));
+      }
+      else
+        ++i;
+    }
+  }
+
   // Replace (or clear, if trans is null) the transform for a parameter index.
   void replaceTransform(const CTransform* trans, unsigned int paramNo)
   {

@@ -93,6 +93,22 @@ def test_save_load_roundtrip(tmp_path: Path):
     assert np.allclose(mu0, mu1, atol=1e-6)
 
 
+@pytest.mark.parametrize("kernel", ["rbf", "rbfard", "mlpard", "reluard"])
+def test_new_model_trains_like_reloaded_one(kernel, tmp_path: Path):
+    # A parameter given its transform twice trains differently from a loaded one.
+    # One layer: with more, Adam amplifies the rounding in the saved parameters.
+    rng = np.random.default_rng(0)
+    X = rng.uniform(-1.5, 1.5, (24, 2))
+    Y = np.sin(2.0 * X[:, :1])
+    m = gpc.models.DeepGP(X, Y, layers=1, num_inducing=6, kernel=kernel, beta=10.0)
+    path = tmp_path / "new.model"
+    m.save(str(path))
+    loaded = gpc.models.DeepGP.load(str(path))
+    for model in (m, loaded):
+        model.optimize(iters=20, seed=4, adam_lr=0.05)
+    np.testing.assert_allclose(loaded.predict(X)[0], m.predict(X)[0], rtol=0, atol=1e-6)
+
+
 def test_residual_off_and_str():
     X, Y = _sinc_toy(n=12)
     m = gpc.models.DeepGP(

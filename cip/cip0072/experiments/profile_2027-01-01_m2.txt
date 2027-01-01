@@ -1,0 +1,15 @@
+CIvm::selectPoints, N=10,000, entropy selection, probit likelihood, RBF + White. Wall-clock
+milliseconds, best of 3, one thread, Apple M2, GCC 16 -O3, Homebrew OpenBLAS. Timers were
+added to copies of CIvm.cpp and CNoise.cpp at CIP-0071's branch (commit with computeRow).
+"fixed" has all three changes of CIP-0072. "difference" is the largest difference in the
+latent means at 200 points.
+
+  q    M  version   total  kernel  product  mean/var  selection   noise  difference
+  2   50  now       205.5    10.7      9.1       2.8        6.2   176.6
+  2   50  fixed      52.5     3.8      6.3       2.8        6.2    33.2  7e-16
+  2  500  now      2904.7   113.7    782.6      29.6       50.6  1926.7
+  2  500  fixed    1048.3    37.5    532.5      28.4       47.8   401.0  6e-15
+100   50  now       300.4   104.5      9.3       2.9        5.0   178.5
+100   50  fixed      72.8    24.5      7.0       2.8        4.7    33.6  2e-16
+100  500  now      3655.1  1041.6    740.3      28.5       48.3  1794.7
+100  500  fixed    1208.5   240.4    552.6      28.6       47.4   337.8  2e-15

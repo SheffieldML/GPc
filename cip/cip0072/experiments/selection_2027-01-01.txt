@@ -1,0 +1,114 @@
+
+q=2 N=2000 M=50, 0% of labels flipped
+  gpc.IVM entropy (one data set)  error 0.026
+  entropy              error 0.032 (range 0.009 to 0.049)  mislabelled in active set 0%
+  random               error 0.048 (range 0.036 to 0.063)  mislabelled in active set 0%
+  variance             error 0.068 (range 0.046 to 0.091)  mislabelled in active set 0%
+  expected             error 0.032 (range 0.011 to 0.051)  mislabelled in active set 0%
+  entropy lapse=0.1    error 0.123 (range 0.062 to 0.145)  mislabelled in active set 0%
+  expected lapse=0.1   error 0.030 (range 0.014 to 0.054)  mislabelled in active set 0%
+  entropy white=1      error 0.029 (range 0.013 to 0.044)  mislabelled in active set 0%
+
+q=2 N=2000 M=200, 0% of labels flipped
+  gpc.IVM entropy (one data set)  error 0.007
+  entropy              error 0.005 (range 0.003 to 0.006)  mislabelled in active set 0%
+  random               error 0.021 (range 0.016 to 0.029)  mislabelled in active set 0%
+  variance             error 0.035 (range 0.017 to 0.056)  mislabelled in active set 0%
+  expected             error 0.009 (range 0.006 to 0.011)  mislabelled in active set 0%
+  entropy lapse=0.1    error 0.046 (range 0.033 to 0.052)  mislabelled in active set 0%
+  expected lapse=0.1   error 0.007 (range 0.004 to 0.009)  mislabelled in active set 0%
+  entropy white=1      error 0.006 (range 0.004 to 0.007)  mislabelled in active set 0%
+
+q=2 N=2000 M=50, 10% of labels flipped
+  gpc.IVM entropy (one data set)  error 0.436
+  entropy              error 0.594 (range 0.430 to 0.812)  mislabelled in active set 37%
+  random               error 0.082 (range 0.050 to 0.136)  mislabelled in active set 10%
+  variance             error 0.103 (range 0.060 to 0.168)  mislabelled in active set 6%
+  expected             error 0.041 (range 0.022 to 0.079)  mislabelled in active set 7%
+  entropy lapse=0.1    error 0.481 (range 0.477 to 0.488)  mislabelled in active set 32%
+  expected lapse=0.1   error 0.059 (range 0.025 to 0.114)  mislabelled in active set 10%
+  entropy white=1      error 0.399 (range 0.203 to 0.595)  mislabelled in active set 40%
+
+q=2 N=2000 M=200, 10% of labels flipped
+  gpc.IVM entropy (one data set)  error 0.394
+  entropy              error 0.471 (range 0.358 to 0.606)  mislabelled in active set 37%
+  random               error 0.040 (range 0.016 to 0.070)  mislabelled in active set 10%
+  variance             error 0.066 (range 0.029 to 0.136)  mislabelled in active set 11%
+  expected             error 0.017 (range 0.010 to 0.030)  mislabelled in active set 10%
+  entropy lapse=0.1    error 0.388 (range 0.371 to 0.404)  mislabelled in active set 24%
+  expected lapse=0.1   error 0.012 (range 0.009 to 0.017)  mislabelled in active set 11%
+  entropy white=1      error 0.334 (range 0.180 to 0.593)  mislabelled in active set 42%
+
+q=2 N=2000 M=50, 20% of labels flipped
+  gpc.IVM entropy (one data set)  error 0.488
+  entropy              error 0.471 (range 0.247 to 0.668)  mislabelled in active set 44%
+  random               error 0.131 (range 0.071 to 0.192)  mislabelled in active set 20%
+  variance             error 0.156 (range 0.070 to 0.307)  mislabelled in active set 22%
+  expected             error 0.110 (range 0.040 to 0.237)  mislabelled in active set 19%
+  entropy lapse=0.1    error 0.497 (range 0.488 to 0.511)  mislabelled in active set 42%
+  expected lapse=0.1   error 0.157 (range 0.104 to 0.298)  mislabelled in active set 23%
+  entropy white=1      error 0.493 (range 0.385 to 0.580)  mislabelled in active set 45%
+
+q=2 N=2000 M=200, 20% of labels flipped
+  gpc.IVM entropy (one data set)  error 0.589
+  entropy              error 0.343 (range 0.260 to 0.536)  mislabelled in active set 42%
+  random               error 0.077 (range 0.062 to 0.104)  mislabelled in active set 20%
+  variance             error 0.087 (range 0.045 to 0.136)  mislabelled in active set 22%
+  expected             error 0.037 (range 0.013 to 0.070)  mislabelled in active set 21%
+  entropy lapse=0.1    error 0.474 (range 0.447 to 0.488)  mislabelled in active set 37%
+  expected lapse=0.1   error 0.022 (range 0.015 to 0.031)  mislabelled in active set 22%
+  entropy white=1      error 0.403 (range 0.200 to 0.597)  mislabelled in active set 45%
+
+q=10 N=2000 M=50, 0% of labels flipped
+  entropy              error 0.459 (range 0.423 to 0.506)  mislabelled in active set 0%
+  random               error 0.362 (range 0.337 to 0.385)  mislabelled in active set 0%
+  variance             error 0.503 (range 0.472 to 0.530)  mislabelled in active set 0%
+  expected             error 0.492 (range 0.473 to 0.513)  mislabelled in active set 0%
+  entropy lapse=0.1    error 0.498 (range 0.488 to 0.512)  mislabelled in active set 0%
+  expected lapse=0.1   error 0.497 (range 0.478 to 0.526)  mislabelled in active set 0%
+  entropy white=1      error 0.479 (range 0.456 to 0.501)  mislabelled in active set 0%
+
+q=10 N=2000 M=200, 0% of labels flipped
+  entropy              error 0.413 (range 0.391 to 0.451)  mislabelled in active set 0%
+  random               error 0.317 (range 0.291 to 0.338)  mislabelled in active set 0%
+  variance             error 0.418 (range 0.352 to 0.440)  mislabelled in active set 0%
+  expected             error 0.415 (range 0.333 to 0.458)  mislabelled in active set 0%
+  entropy lapse=0.1    error 0.498 (range 0.488 to 0.512)  mislabelled in active set 0%
+  expected lapse=0.1   error 0.402 (range 0.335 to 0.445)  mislabelled in active set 0%
+  entropy white=1      error 0.411 (range 0.383 to 0.435)  mislabelled in active set 0%
+
+q=10 N=2000 M=50, 10% of labels flipped
+  entropy              error 0.454 (range 0.398 to 0.526)  mislabelled in active set 12%
+  random               error 0.373 (range 0.352 to 0.392)  mislabelled in active set 8%
+  variance             error 0.499 (range 0.479 to 0.527)  mislabelled in active set 12%
+  expected             error 0.486 (range 0.438 to 0.537)  mislabelled in active set 11%
+  entropy lapse=0.1    error 0.498 (range 0.488 to 0.512)  mislabelled in active set 11%
+  expected lapse=0.1   error 0.493 (range 0.445 to 0.529)  mislabelled in active set 13%
+  entropy white=1      error 0.476 (range 0.444 to 0.508)  mislabelled in active set 14%
+
+q=10 N=2000 M=200, 10% of labels flipped
+  entropy              error 0.419 (range 0.403 to 0.438)  mislabelled in active set 12%
+  random               error 0.345 (range 0.306 to 0.385)  mislabelled in active set 9%
+  variance             error 0.422 (range 0.395 to 0.456)  mislabelled in active set 12%
+  expected             error 0.408 (range 0.380 to 0.460)  mislabelled in active set 12%
+  entropy lapse=0.1    error 0.498 (range 0.488 to 0.512)  mislabelled in active set 11%
+  expected lapse=0.1   error 0.421 (range 0.374 to 0.469)  mislabelled in active set 11%
+  entropy white=1      error 0.414 (range 0.364 to 0.478)  mislabelled in active set 14%
+
+q=10 N=2000 M=50, 20% of labels flipped
+  entropy              error 0.473 (range 0.446 to 0.539)  mislabelled in active set 26%
+  random               error 0.410 (range 0.383 to 0.449)  mislabelled in active set 18%
+  variance             error 0.498 (range 0.461 to 0.533)  mislabelled in active set 24%
+  expected             error 0.494 (range 0.453 to 0.543)  mislabelled in active set 23%
+  entropy lapse=0.1    error 0.498 (range 0.488 to 0.512)  mislabelled in active set 23%
+  expected lapse=0.1   error 0.489 (range 0.452 to 0.529)  mislabelled in active set 23%
+  entropy white=1      error 0.464 (range 0.413 to 0.504)  mislabelled in active set 27%
+
+q=10 N=2000 M=200, 20% of labels flipped
+  entropy              error 0.441 (range 0.410 to 0.482)  mislabelled in active set 23%
+  random               error 0.366 (range 0.312 to 0.399)  mislabelled in active set 19%
+  variance             error 0.444 (range 0.419 to 0.466)  mislabelled in active set 21%
+  expected             error 0.456 (range 0.422 to 0.495)  mislabelled in active set 22%
+  entropy lapse=0.1    error 0.498 (range 0.488 to 0.512)  mislabelled in active set 20%
+  expected lapse=0.1   error 0.432 (range 0.388 to 0.471)  mislabelled in active set 20%
+  entropy white=1      error 0.452 (range 0.394 to 0.487)  mislabelled in active set 25%

@@ -28,7 +28,7 @@ class PyIvm
 {
 public:
   // kernel: "rbf" (default), "mlp", or "linear".
-  // select_crit: "entropy" (default), "random".
+  // select_crit: "entropy" (default), "random", "expected" (CIP-0072).
   PyIvm(py::array_t<double, py::array::c_style | py::array::forcecast> X,
         py::array_t<double, py::array::c_style | py::array::forcecast> Y,
         const std::string& kernel = "rbf",

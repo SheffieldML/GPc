@@ -439,6 +439,9 @@ class CNoise : public CTransformable, public CRegularisable, public COptimisable
   virtual double logZBlock(const double* y, const double* mu, const double* var,
                            unsigned int j0) const;
   virtual double logZElement(double y, double mu, double var, unsigned int j) const;
+  // CIP-0072: how much observing output j is expected to reduce the entropy of a latent
+  // N(mu, var), averaged over the target the model predicts. Used by CIvm::EXPECTED.
+  virtual double expectedEntropyReduction(double mu, double var, unsigned int j) const;
   // Class probabilities for one block of marginals (block likelihoods).
   virtual void predictBlock(const double* mu, const double* var, unsigned int j0,
                             double* prob) const;
@@ -720,6 +723,7 @@ class CGaussianNoise : public CNoise {
   void cavityMomentsElement(double y, double mu, double var, unsigned int j,
                             double& gmu, double& gvs) const;
   double logZElement(double y, double mu, double var, unsigned int j) const;
+  double expectedEntropyReduction(double mu, double var, unsigned int j) const;
   void getNuG(CMatrix& g, CMatrix& nu, unsigned int index) const;
   void updateSites(CMatrix& m, CMatrix& beta, unsigned int actIndex, const CMatrix& g, const CMatrix& nu, unsigned int index) const;
   void test(const CMatrix& muout, const CMatrix& varSigmaOut, const CMatrix& yTest) const;
@@ -886,6 +890,7 @@ class CProbitNoise : public CNoise
   void cavityMomentsElement(double y, double mu, double var, unsigned int j,
                             double& gmu, double& gvs) const;
   double logZElement(double y, double mu, double var, unsigned int j) const;
+  double expectedEntropyReduction(double mu, double var, unsigned int j) const;
   void test(const CMatrix& muout, const CMatrix& varSigmaOut, const CMatrix& yTest) const;
   void out(CMatrix& yPred, const CMatrix& muTest, const CMatrix& varSigmaTest) const;
   void out(CMatrix& yPred, CMatrix& probOut, const CMatrix& muTest, const CMatrix& varSigmaTest) const;

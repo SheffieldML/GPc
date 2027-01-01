@@ -855,6 +855,12 @@ double CNoise::logZElement(double /*y*/, double /*mu*/, double /*var*/,
     "logZElement not implemented for noise type " + getType());
 }
 
+double CNoise::expectedEntropyReduction(double /*mu*/, double /*var*/, unsigned int /*j*/) const
+{
+  throw ndlexceptions::NotImplementedError(
+    "expectedEntropyReduction not implemented for noise type " + getType());
+}
+
 double CNoise::logZBlock(const double* y, const double* mu, const double* var,
                          unsigned int j0) const
 {
@@ -1517,6 +1523,12 @@ void CGaussianNoise::cavityMomentsElement(double y, double mu, double var,
   gmu += y-mu;
   gmu *= gvs;
   gvs = 0.5*(gmu*gmu - gvs);
+}
+
+double CGaussianNoise::expectedEntropyReduction(double /*mu*/, double var, unsigned int /*j*/) const
+{
+  // the reduction does not depend on the target, so there is nothing to average.
+  return 0.5*log1p(var/sigma2);
 }
 
 void CGaussianNoise::getGradInputs(double& gmu, double& gvs, unsigned int i, unsigned int j) const
@@ -4989,6 +5001,28 @@ double CProbitNoise::logZElement(double y, double mu, double var, unsigned int j
   const double ys = y > 0.0 ? 1.0 : -1.0;  // see cavityMomentsElement
   const double arg = (mu + bias.getVal(j)) * ys;
   return ndlutil::lnCumGaussian(arg / sqrt(var + sigma2));
+}
+
+double CProbitNoise::expectedEntropyReduction(double mu, double var, unsigned int j) const
+{
+  // For label y = +-1, with u = y*(mu+b)/sqrt(var+sigma2) and h = N(u)/Phi(u), the label has
+  // probability Phi(u) and leaves a share 1 - var/(var+sigma2)*h*(h+u) of the variance.
+  // Written out, because CIvm calls it for every point at every step.
+  const double total = var + sigma2;
+  const double u = (mu + bias.getVal(j))/sqrt(total);
+  const double density = ndlutil::ngaussian(u);
+  double reduction = 0.0;
+  for(int k = 0; k < 2; k++)
+  {
+    const double uy = k==0 ? u : -u;
+    const double prob = 0.5*erfc(-uy*ndlutil::HALFSQRTTWO); // cumGaussian is not accurate in the tail.
+    if(prob < 1e-100)
+      continue; // its contribution, at most prob*|log(1e-300)|/2, is negligible.
+    const double h = density/prob;
+    const double left = max(1.0 - var/total*h*(h + uy), 0.0);
+    reduction -= 0.5*prob*log(left + 1e-300);
+  }
+  return reduction;
 }
 
 double CNcnmNoise::logZElement(double y, double mu, double var, unsigned int j) const

@@ -57,8 +57,10 @@ int parseCrit(const std::string& crit)
     return CIvm::ENTROPY;
   if(crit == "random")
     return CIvm::RANDOM;
+  if(crit == "expected")
+    return CIvm::EXPECTED;
   throw ndlexceptions::Error(
-      "PyIvm: unknown select_crit '" + crit + "'. Use 'entropy' or 'random'.");
+      "PyIvm: unknown select_crit '" + crit + "'. Use 'entropy', 'random' or 'expected'.");
 }
 
 } // namespace
@@ -142,7 +144,8 @@ void bind_ivm(py::module_& m)
 {
   py::class_<PyIvm>(m, "IVM",
       "CIP-005E: Informative Vector Machine (IVM) active-set GP classifier.\n"
-      "Wraps CIvm: greedy active-set selection via entropy or random criterion.")
+      "Wraps CIvm: greedy active-set selection via entropy, expected entropy or random\n"
+      "criterion.")
       .def(py::init<py::array_t<double, py::array::c_style | py::array::forcecast>,
                     py::array_t<double, py::array::c_style | py::array::forcecast>,
                     const std::string&,
@@ -161,7 +164,7 @@ void bind_ivm(py::module_& m)
            "Y : array (N, 1) with labels in {0,1} or {-1,1}\n"
            "kernel : 'rbf' | 'mlp' | 'linear'\n"
            "num_active : size of the active set (M)\n"
-           "select_crit : 'entropy' | 'random'\n"
+           "select_crit : 'entropy' | 'random' | 'expected'\n"
            "verbosity : 0 = silent")
       .def("select_points", &PyIvm::select_points,
            "Run the greedy active-set selection up to num_active points.")

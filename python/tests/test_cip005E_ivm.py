@@ -95,3 +95,25 @@ def test_ivm_num_active_capped(toy_data):
     # The C++ side caps to min(10, N) when num_active > N.
     model = IVM(X, Y, kernel="rbf", num_active=len(X) + 1)
     assert model.num_active <= len(X)
+
+
+def test_ivm_expected_copes_with_flipped_labels():
+    """CIP-0072: 'entropy' seeks out wrong labels; 'expected' does not."""
+    rng = np.random.default_rng(72)
+    X = rng.standard_normal((1000, 2))
+    truth = np.sin(2 * X[:, 0]) + X[:, 1] > 0
+    flipped = np.arange(1000) % 10 == 0
+    Y = np.where(truth != flipped, 1.0, -1.0)[:, None]
+    error = {}
+    for crit in ("entropy", "expected"):
+        model = IVM(X, Y, num_active=100, select_crit=crit)
+        model.select_points()
+        error[crit] = np.mean((model.predict_proba(X).ravel() > 0.5) != truth)
+    assert error["expected"] < 0.15
+    assert error["expected"] < error["entropy"]
+
+
+def test_ivm_unknown_crit_names_the_choices(toy_data):
+    X, Y = toy_data
+    with pytest.raises(Exception, match="expected"):
+        IVM(X, Y, select_crit="greedy_bad", num_active=4)

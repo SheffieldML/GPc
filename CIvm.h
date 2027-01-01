@@ -68,6 +68,7 @@ class CIvm : public CMapModel, public CProbabilisticOptimisable, public CStreamI
   unsigned int entropyPointAdd(); // add a point selected by entropy change.
   unsigned int randomPointAdd();  // add a point selected randomly.
   double entropyChangeAdd(unsigned int) const; // entropy change associated with adding a point
+  double expectedEntropyChangeAdd(unsigned int index) const; // the same, averaged over the predicted target.
 
   unsigned int selectPointRemove();  // select a point to remove from the active set.
   unsigned int entropyPointRemove(); // remove a point selected by entropy change.
@@ -163,6 +164,8 @@ class CIvm : public CMapModel, public CProbabilisticOptimisable, public CStreamI
       return "rentropy";
     case RANDOM:
       return "random";
+    case EXPECTED:
+      return "expected";
     default:
       cerr << "Unrecognised selection criterion." << endl;
     }
@@ -175,13 +178,15 @@ class CIvm : public CMapModel, public CProbabilisticOptimisable, public CStreamI
       selectionCriterion=RENTROPY;
     else if(val=="random")
       selectionCriterion=RANDOM;
+    else if(val=="expected")
+      selectionCriterion=EXPECTED;
     else
       cerr << "Unrecognised selection criterion " << val << "." << endl;
     
   }
   void setTypeSelection(unsigned int val)
   {
-    BOUNDCHECK(val>=ENTROPY && val<=RANDOM);
+    BOUNDCHECK(val>=ENTROPY && val<=EXPECTED);
     selectionCriterion=val;
   }
   
@@ -241,7 +246,9 @@ class CIvm : public CMapModel, public CProbabilisticOptimisable, public CStreamI
   CNoise* pnoise;
   // CIP-0034: inference-owned ADF site caches (noise accessors write here).
   CNoiseSiteWorkspace siteWorkspace;
-  enum{ENTROPY, RENTROPY, RANDOM};
+  // EXPECTED (CIP-0072) averages the entropy reduction over the predicted label, so it does
+  // not seek out mislabelled points as ENTROPY does.
+  enum{ENTROPY, RENTROPY, RANDOM, EXPECTED};
 
 
  private:

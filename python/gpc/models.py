@@ -2056,7 +2056,11 @@ class IVM:
     num_active : int, default 10
         Active set size M (at most N).
     select_crit : str, default 'entropy'
-        Selection criterion: 'entropy' or 'random'.
+        Selection criterion: 'entropy', 'random' or 'expected'. 'entropy'
+        prefers points the model gets badly wrong, so a few wrong labels can
+        ruin the fit. 'expected' averages over the label the model predicts,
+        which avoids this (CIP-0072). 'random' is also robust, and can be the
+        better choice for small active sets.
     verbosity : int, default 0
         Verbosity level passed to CIvm (0 = silent).
     """

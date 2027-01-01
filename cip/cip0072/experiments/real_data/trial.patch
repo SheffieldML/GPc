@@ -1,0 +1,53 @@
+--- a/CIvm.cpp
++++ b/CIvm.cpp
+@@ -394,6 +394,9 @@
+   unsigned int index = 0;
+   switch(selectionCriterion)
+   {
++  case EXPECTED:
++    index = entropyPointAdd();
++    break;
+   case RANDOM:
+     index = randomPointAdd();
+     break;
+@@ -435,11 +438,28 @@
+   return index;
+ }
+ 
++double CIvm::expectedChangeAdd(unsigned int index) const
++{
++  const CProbitNoise& noise = dynamic_cast<const CProbitNoise&>(*pnoise);
++  const double mu = noise.getMu(index, 0), v = noise.getVarSigma(index, 0);
++  const double p = ndlutil::cumGaussian((mu + noise.getBiasVal(0))/sqrt(1.0 + v));
++  double total = 0.0;
++  for(int k = 0; k < 2; k++)
++  {
++    double g, dv;
++    noise.cavityMomentsElement(k ? 1.0 : -1.0, mu, v, 0, g, dv);
++    const double nuVal = max(g*g - 2*dv, 0.0);
++    total += (k ? p : 1.0 - p)*-.5*log(1 - v*nuVal + 1e-300);
++  }
++  return total;
++}
+ double CIvm::entropyChangeAdd(unsigned int index) const
+ {
+   // compute the entropy change associated with point addition.
+   // make sure that index is in the inactive set.
+   SANITYCHECK(find(inactiveSet.begin(), inactiveSet.end(), index)!=inactiveSet.end());
++  if(selectionCriterion==EXPECTED)
++    return expectedChangeAdd(index);
+   double entChange=0.0;
+   if(isSpherical())
+   {
+--- a/CIvm.h
++++ b/CIvm.h
+@@ -241,7 +241,8 @@
+   CNoise* pnoise;
+   // CIP-0034: inference-owned ADF site caches (noise accessors write here).
+   CNoiseSiteWorkspace siteWorkspace;
+-  enum{ENTROPY, RENTROPY, RANDOM};
++  enum{ENTROPY, RENTROPY, RANDOM, EXPECTED};
++  double expectedChangeAdd(unsigned int index) const;
+ 
+ 
+  private:

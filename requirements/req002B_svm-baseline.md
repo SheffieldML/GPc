@@ -34,7 +34,7 @@ A user can train a support vector classifier on a GPc kernel, from C++ or Python
 
 ## Notes (Optional)
 
-The 1.3× factor is taken from [REQ-0007](./req0007_competitive-default-build.md) as a starting point. No comparison with `SVC` has been run yet.
+The 1.3× factor is taken from [REQ-0007](./req0007_competitive-default-build.md) as a starting point. A prototype ([CIP-0071](../cip/cip0071.md)) is within it on synthetic problems, at 0.50 to 0.93 of `SVC`'s training time.
 
 ## References
 

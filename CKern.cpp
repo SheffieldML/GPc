@@ -1115,6 +1115,16 @@ void CKern::setActiveDims(const vector<unsigned int>& dims)
   }
   activeDims = dims;
 }
+void CKern::computeRow(double* k, const CMatrix& X, const CMatrix& sqNorms,
+                       unsigned int i, unsigned int start, unsigned int end) const
+{
+  BOUNDCHECK(i < X.getRows());
+  BOUNDCHECK(start <= end && end <= X.getRows());
+  for(unsigned int j = start; j < end; j++)
+    k[j] = computeElement(X, i, X, j);
+  if(i >= start && i < end)
+    k[i] = diagComputeElement(X, i);
+}
 double CKern::dist2Active(const CMatrix& X1, unsigned int i1,
                           const CMatrix& X2, unsigned int i2) const
 {
@@ -1305,6 +1315,24 @@ void CCmpndKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const
   {
     components[i]->compute(K2, X, X2);
     K.axpy(K2, 1.0);
+  }
+}
+void CCmpndKern::computeRow(double* k, const CMatrix& X, const CMatrix& sqNorms,
+                            unsigned int i, unsigned int start, unsigned int end) const
+{
+  if(components.size() == 1)
+  {
+    components[0]->computeRow(k, X, sqNorms, i, start, end);
+    return;
+  }
+  for(unsigned int j = start; j < end; j++)
+    k[j] = 0.0;
+  vector<double> part(end);
+  for(size_t c = 0; c < components.size(); c++)
+  {
+    components[c]->computeRow(part.data(), X, sqNorms, i, start, end);
+    for(unsigned int j = start; j < end; j++)
+      k[j] += part[j];
   }
 }
 void CCmpndKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& covGrad, bool regularise) const
@@ -1853,6 +1881,14 @@ void CWhiteKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsign
   DIMENSIONMATCH(K.getCols()==1);
   K.zeros();
 }
+void CWhiteKern::computeRow(double* k, const CMatrix& X, const CMatrix& sqNorms,
+                            unsigned int i, unsigned int start, unsigned int end) const
+{
+  for(unsigned int j = start; j < end; j++)
+    k[j] = 0.0;
+  if(i >= start && i < end)
+    k[i] = variance;
+}
 double CWhiteKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& covGrad) const
 {
   BOUNDCHECK(index==0);
@@ -2140,6 +2176,12 @@ void CBiasKern::compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigne
   DIMENSIONMATCH(K.getCols()==1);
   K.setVals(variance);
 }
+void CBiasKern::computeRow(double* k, const CMatrix& X, const CMatrix& sqNorms,
+                           unsigned int i, unsigned int start, unsigned int end) const
+{
+  for(unsigned int j = start; j < end; j++)
+    k[j] = variance;
+}
 double CBiasKern::getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& covGrad) const 
 {
   BOUNDCHECK(index==0);
@@ -2174,6 +2216,28 @@ void CRbfKern::mapR2ToK(double* Kvals, const double* r2vals, unsigned int n) con
     if(r2 < 0.0) r2 = 0.0;
     Kvals[t] = var * exp(halfInv * r2);
   }
+}
+void CStationaryKern::computeRow(double* k, const CMatrix& X, const CMatrix& sqNorms,
+                                 unsigned int i, unsigned int start, unsigned int end) const
+{
+  if(!isDefaultActiveDims() || X.getCols() != getInputDim())
+  {
+    CKern::computeRow(k, X, sqNorms, i, start, end);
+    return;
+  }
+  DIMENSIONMATCH(sqNorms.getRows() == X.getRows());
+  // r2 = |x_i|^2 + |x_j|^2 - 2 x_i.x_j; rounding can leave it just below zero.
+  X.dotRowRange(k + start, i, start, end, -2.0);
+  const double* norms = sqNorms.getVals();
+  const double ni = norms[i];
+  for(unsigned int j = start; j < end; j++)
+  {
+    const double r2 = k[j] + (ni + norms[j]);
+    k[j] = r2 > 0.0 ? r2 : 0.0;
+  }
+  mapR2ToK(k + start, k + start, end - start);
+  if(i >= start && i < end)
+    k[i] = diagComputeElement(X, i);
 }
 CStationaryWork& CStationaryKern::work() const
 {
@@ -3846,6 +3910,16 @@ double CLinKern::computeElement(const CMatrix& X1, unsigned int index1,
   return variance*X1.dotRowRow(index1, X2, index2);
 }
 
+void CLinKern::computeRow(double* k, const CMatrix& X, const CMatrix& sqNorms,
+                          unsigned int i, unsigned int start, unsigned int end) const
+{
+  if(!isDefaultActiveDims() || X.getCols() != getInputDim())
+  {
+    CKern::computeRow(k, X, sqNorms, i, start, end);
+    return;
+  }
+  X.dotRowRange(k + start, i, start, end, variance);
+}
 void CLinKern::compute(CMatrix& K, const CMatrix& X) const
 {
   DIMENSIONMATCH(K.rowsMatch(X));
@@ -4188,6 +4262,24 @@ double CMlpKern::computeElement(const CMatrix& X1, unsigned int index1,
   double denom1=weightVariance*X1.norm2Row(index1)+biasVariance+1.0;  
   double denom2=weightVariance*X2.norm2Row(index2)+biasVariance+1.0;  
   return variance*asin(numer/sqrt(denom1*denom2));
+}
+void CMlpKern::computeRow(double* k, const CMatrix& X, const CMatrix& sqNorms,
+                          unsigned int i, unsigned int start, unsigned int end) const
+{
+  if(!isDefaultActiveDims() || X.getCols() != getInputDim())
+  {
+    CKern::computeRow(k, X, sqNorms, i, start, end);
+    return;
+  }
+  DIMENSIONMATCH(sqNorms.getRows() == X.getRows());
+  X.dotRowRange(k + start, i, start, end, weightVariance);
+  const double* norms = sqNorms.getVals();
+  const double di = weightVariance*norms[i] + biasVariance + 1.0;
+  for(unsigned int j = start; j < end; j++)
+  {
+    const double dj = weightVariance*norms[j] + biasVariance + 1.0;
+    k[j] = variance*asin((k[j] + biasVariance)/sqrt(di*dj));
+  }
 }
 void CMlpKern::compute(CMatrix& K, const CMatrix& X) const
 {
@@ -6747,6 +6839,18 @@ double CPolyKern::computeElement(const CMatrix& X1, unsigned int index1,
 {
   double arg=weightVariance*X1.dotRowRow(index1, X2, index2) + biasVariance;
   return variance*pow(arg, degree);
+}
+void CPolyKern::computeRow(double* k, const CMatrix& X, const CMatrix& sqNorms,
+                           unsigned int i, unsigned int start, unsigned int end) const
+{
+  if(!isDefaultActiveDims() || X.getCols() != getInputDim())
+  {
+    CKern::computeRow(k, X, sqNorms, i, start, end);
+    return;
+  }
+  X.dotRowRange(k + start, i, start, end, weightVariance);
+  for(unsigned int j = start; j < end; j++)
+    k[j] = variance*pow(k[j] + biasVariance, degree);
 }
 void CPolyKern::getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& covGrad, bool regularise) const
 {

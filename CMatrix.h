@@ -498,6 +498,10 @@ public:
   void axpyRowSegment(const CMatrix& src, unsigned int destOffset, double alpha);
   // Row squared norms into an nrows×1 vector (BLAS ddot per row).
   void rowNormsSquared(CMatrix& out) const;
+  // out[j - start] = alpha * (row j of this) . (row i of this), start <= j < end.
+  // One dgemv on the matrix as stored (CIP-0071).
+  void dotRowRange(double* out, unsigned int i, unsigned int start, unsigned int end,
+                   double alpha) const;
   // this(i,j) += a(i) + b(j); a is nrows×1, b is ncols×1.
   void addOuterSum(const CMatrix& a, const CMatrix& b);
   void clampNonneg();

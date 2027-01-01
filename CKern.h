@@ -265,6 +265,16 @@ class CKern : public CMatInterface, public CStreamInterface, public CTransformab
       K.setVal(computeElement(X, i, X2, row), i, 0);
     }
   }
+  // CIP-0071: part of one row of compute(K, X), k[j] = K(i, j) for start <= j < end.
+  // Entries of k outside the range are untouched, and k[i] is the diagonal element.
+  // sqNorms (N x 1) is X.rowNormsSquared, which callers compute once and reuse.
+  // The default makes one computeElement call per entry; kernels that are functions of
+  // distances or inner products override it with a single matrix-vector product.
+  virtual void computeRow(double* k, const CMatrix& X, const CMatrix& sqNorms,
+                          unsigned int i, unsigned int start, unsigned int end) const;
+  // True if the kernel looks values up by row number rather than computing them from the
+  // inputs, so that reordering the rows of X changes K by more than a permutation.
+  virtual bool usesRowNumbers() const { return false; }
   // Dummy function to allow CTransformable to be used.
   virtual void getGradParams(CMatrix& g) const
   {
@@ -698,6 +708,8 @@ class CStationaryKern : public CKern {
                         const CMatrix& X2, unsigned int index2) const;
   void compute(CMatrix& K, const CMatrix& X) const;
   void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const;
+  void computeRow(double* k, const CMatrix& X, const CMatrix& sqNorms,
+                  unsigned int i, unsigned int start, unsigned int end) const override;
   // CIP-0013 P5: fill the symmetric (X,X) workspace (GPLVM still calls this
   // after element-wise K). Parameter changes bump the epoch so a stale
   // workspace cannot survive into the next evaluation. Validity is also
@@ -736,6 +748,12 @@ class CStationaryKern : public CKern {
 class CComponentKern : public CKern 
 {
  public:
+  bool usesRowNumbers() const override {
+    for(size_t i = 0; i < components.size(); i++)
+      if(components[i]->usesRowNumbers())
+        return true;
+    return false;
+  }
   CComponentKern() : CKern() {}
   CComponentKern(unsigned int inDim) : CKern(inDim) {}
   CComponentKern(const CMatrix& X) : CKern(X) {}
@@ -937,6 +955,8 @@ class CCmpndKern: public CComponentKern {
 		 const CMatrix& X2, unsigned int index2) const;
   void compute(CMatrix& K, const CMatrix& X) const;
   void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const;
+  void computeRow(double* k, const CMatrix& X, const CMatrix& sqNorms,
+                  unsigned int i, unsigned int start, unsigned int end) const override;
   void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise=true) const;
   void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise=true) const;
   void getDiagGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrad, bool regularise=true) const;
@@ -1084,6 +1104,8 @@ class CWhiteKern: public CKern {
 			const CMatrix& X2, unsigned int index2) const;
   void compute(CMatrix& K, const CMatrix& X) const;
   void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const;
+  void computeRow(double* k, const CMatrix& X, const CMatrix& sqNorms,
+                  unsigned int i, unsigned int start, unsigned int end) const override;
   void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const;
   double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
   double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const;
@@ -1207,6 +1229,8 @@ class CBiasKern: public CKern {
 		 const CMatrix& X2, unsigned int index2) const;
   void compute(CMatrix& K, const CMatrix& X) const;
   void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const;
+  void computeRow(double* k, const CMatrix& X, const CMatrix& sqNorms,
+                  unsigned int i, unsigned int start, unsigned int end) const override;
   void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const;
   double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
   double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const;
@@ -1585,6 +1609,8 @@ class CLinKern: public CKern {
 			const CMatrix& X2, unsigned int index2) const;
   void compute(CMatrix& K, const CMatrix& X) const;
   void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const;
+  void computeRow(double* k, const CMatrix& X, const CMatrix& sqNorms,
+                  unsigned int i, unsigned int start, unsigned int end) const override;
   void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const;
   double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd) const;
   double getGradParam(unsigned int index, const CMatrix& X, const CMatrix& cvGrd) const;
@@ -1639,6 +1665,8 @@ class CMlpKern: public CKern {
   // CIP-002D follow-up: gemm inner products + element-wise asin map.
   void compute(CMatrix& K, const CMatrix& X) const;
   void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2) const;
+  void computeRow(double* k, const CMatrix& X, const CMatrix& sqNorms,
+                  unsigned int i, unsigned int start, unsigned int end) const override;
   void compute(CMatrix& K, const CMatrix& X, const CMatrix& X2, unsigned int row) const;
   void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise=true) const;
   void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& cvGrd, bool regularise=true) const;
@@ -1776,6 +1804,8 @@ class CPolyKern: public CKern {
   void getGradX(CMatrix& g, const CMatrix& X, unsigned int pointNo, const CMatrix& X2, bool addG=false) const;
   void getDiagGradX(CMatrix& g, const CMatrix& X, bool addG=false) const;
   double getWhite() const;
+  void computeRow(double* k, const CMatrix& X, const CMatrix& sqNorms,
+                  unsigned int i, unsigned int start, unsigned int end) const override;
   double computeElement(const CMatrix& X1, unsigned int index1, 
 			const CMatrix& X2, unsigned int index2) const;
   void getGradParams(CMatrix& g, const CMatrix& X, const CMatrix& X2, const CMatrix& cvGrd, bool regularise=true) const;
@@ -2567,6 +2597,7 @@ class CWienerVelocityKern: public CIntegratedBrownianKern {
 // computeElement is the self element variance*C(i,j); every two-argument compute path returns zero.
 class CFixedKern: public CKern {
  public:
+  bool usesRowNumbers() const override { return true; }
   CFixedKern();
   CFixedKern(unsigned int inDim, const CMatrix& covariance);
   CFixedKern(const CFixedKern&);
@@ -2646,6 +2677,7 @@ class CPrecomputedKern: public CKern {
 // training point. K(X,X) = diag(v) when X has numData rows, zero otherwise; cross-covariances are zero.
 class CWhiteHeteroscedasticKern: public CKern {
  public:
+  bool usesRowNumbers() const override { return true; }
   CWhiteHeteroscedasticKern();
   CWhiteHeteroscedasticKern(unsigned int inDim, unsigned int numData);
   CWhiteHeteroscedasticKern(const CWhiteHeteroscedasticKern&);
@@ -3083,6 +3115,7 @@ class CLogisticBasisFuncKern: public CBasisFuncKern {
 // where k is an owned base CKern and x is a row vector (X_sym = X * A).
 class CSymmetricKern: public CKern {
  public:
+  bool usesRowNumbers() const override { return baseKern && baseKern->usesRowNumbers(); }
   using CKern::compute;
   CSymmetricKern();
   CSymmetricKern(const CKern& base, const CMatrix& transformMatrix, bool odd=false);
@@ -3186,6 +3219,7 @@ class CGridRbfKern: public CKern {
 //   cross branch: k(x_base, Xp) * k(Xp, x'_base) / k(Xp, Xp).
 class CSplitKern: public CKern {
  public:
+  bool usesRowNumbers() const override { return baseKern && baseKern->usesRowNumbers(); }
   using CKern::compute;
   CSplitKern();
   CSplitKern(const CKern& base, const CMatrix& splitPoint, int idxDim=-1);
@@ -3405,6 +3439,7 @@ class CMultiDimIntegralLimitsKern: public CKern {
 // for CMultioutputDerivKern.
 class CDiffKern: public CKern {
  public:
+  bool usesRowNumbers() const override { return baseKern && baseKern->usesRowNumbers(); }
   using CKern::compute;
   CDiffKern();
   CDiffKern(const CKern& base, unsigned int dimension);
@@ -3458,6 +3493,12 @@ class CDiffKern: public CKern {
 // Block-diagonal covariance across output indices stored in column `indexDim` (default -1).
 class CIndependentOutputsKern: public CKern {
  public:
+  bool usesRowNumbers() const override {
+    for(size_t i = 0; i < kerns.size(); i++)
+      if(kerns[i]->usesRowNumbers())
+        return true;
+    return false;
+  }
   using CKern::compute;
   CIndependentOutputsKern();
   // Single shared kernel across all output indices.
@@ -3510,6 +3551,12 @@ class CIndependentOutputsKern: public CKern {
 // Base kernel computed everywhere plus per-level kernels gated by extra index columns.
 class CHierarchicalKern: public CKern {
  public:
+  bool usesRowNumbers() const override {
+    for(size_t i = 0; i < kerns.size(); i++)
+      if(kerns[i]->usesRowNumbers())
+        return true;
+    return false;
+  }
   using CKern::compute;
   CHierarchicalKern();
   CHierarchicalKern(const std::vector<const CKern*>& kerns);
@@ -3555,6 +3602,12 @@ class CHierarchicalKern: public CKern {
 // Combines per-output kernels with optional cross-covariance kernels keyed by (i, j).
 class CMultioutputKern: public CKern {
  public:
+  bool usesRowNumbers() const override {
+    for(size_t i = 0; i < kerns.size(); i++)
+      if(kerns[i]->usesRowNumbers())
+        return true;
+    return false;
+  }
   using CKern::compute;
   CMultioutputKern();
   CMultioutputKern(const std::vector<const CKern*>& kerns,
@@ -3612,6 +3665,12 @@ class CMultioutputKern: public CKern {
 // outputs, sharing parameters across outputs with the same baseOwner index.
 class CMultioutputDerivKern: public CKern {
  public:
+  bool usesRowNumbers() const override {
+    for(size_t i = 0; i < kerns.size(); i++)
+      if(kerns[i]->usesRowNumbers())
+        return true;
+    return false;
+  }
   using CKern::compute;
   CMultioutputDerivKern();
   // `baseOwners[i]` gives the canonical output index whose parameters output `i` shares

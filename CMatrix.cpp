@@ -281,6 +281,16 @@ void CMatrix::addOuterSum(const CMatrix& a, const CMatrix& b)
   }
 }
 
+void CMatrix::dotRowRange(double* out, unsigned int i, unsigned int start, unsigned int end,
+                          double alpha) const
+{
+  BOUNDCHECK(i < nrows);
+  BOUNDCHECK(start <= end && end <= nrows);
+  if(start == end)
+    return;
+  dgemv_("n", end - start, ncols, alpha, vals + start, nrows, vals + i, nrows, 0.0, out, 1);
+}
+
 void CMatrix::clampNonneg()
 {
   for(unsigned int i = 0; i < nrows * ncols; i++)

@@ -1751,6 +1751,17 @@ py::tuple kern_sde(py::object partsObj)
 
 } // namespace
 
+std::unique_ptr<CCmpndKern> compoundKernFromParts(const py::object& partsObj, const CMatrix& X)
+{
+  if(!kernelIsPartsList(partsObj))
+    throw ndlexceptions::Error("expected a kernel parts list from gpc.kern to_parts()");
+  if(X.getRows() < 1 || X.getCols() < 1)
+    throw ndlexceptions::Error("X must have positive shape");
+  auto kern = std::make_unique<CCmpndKern>(X);
+  addPartsCompound(*kern, X, py::reinterpret_borrow<py::list>(partsObj));
+  return kern;
+}
+
 namespace {
 
 std::string parseLikelihoodType(py::object likelihood, py::dict& paramsOut)

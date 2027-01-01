@@ -19,6 +19,10 @@
 
 namespace py = pybind11;
 
+// The compound kernel described by a gpc.kern parts list, for inputs like X.
+// Does not call updateX, which stores all N x N distances.
+std::unique_ptr<CCmpndKern> compoundKernFromParts(const py::object& parts, const CMatrix& X);
+
 // Owns data + kernel + noise + model for FTC regression (CIP-001D / CIP-003A).
 class PyGPRegression
 {

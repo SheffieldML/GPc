@@ -21,6 +21,7 @@ Last audit refresh: **2026-12-13** (CIP-005F Closed: `gpc.core.ParameterTree` ok
 | Laplace `tol`/`jitter`/`max_iters` | `CLaplaceInference` | `GPClassification.laplace_*` | `test_gp_classification` | — | ok | CIP-005C Wave 2 |
 | Sparse EP / EPDTC classification | `CGp` EPDTC | `SparseGPClassification(..., inference="ep")` | CIP-005D | `sparse_ep_classification` | ok | CIP-005D |
 | IVM classifier | `CIvm` | `models.IVM` / `gpc.IVM` | CIP-005E | `ivm_unitsquare` | ok | CIP-005E |
+| Support vector machine (not in GPy) | `CSvm` | `models.SVM` / `gpc.SVM` | `testSvm` / `test_cip0071_svm` | [svm](./tutorials/svm.md) | ok | CIP-0071 |
 | `GPLVM` / `BayesianGPLVM` / `MRD` | `CGplvm` / `CBayesGplvm` / `CMrd` | matching façades | CIP-0039 | thin | ok | CIP-0039 |
 | SVI Bayesian GPLVM | `CSviBayesGplvm` | `models.SviBayesianGPLVM` | `test_cip005C_wave2` | `svi_bayesian_gplvm` | ok | CIP-005C Wave 2 / CIP-0030 |
 | `BayesianGPLVMMiniBatch` | CIP-0051 | façade | CIP-0051 | thin | ok | CIP-0051 |

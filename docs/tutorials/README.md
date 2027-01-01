@@ -18,6 +18,7 @@ Build `gp` / `ivm` / `gplvm` / `bgplvm` first (see [README](../../README.md) and
 | [Compound + paths](./compound_paths.md) | `demo_compound_paths` (+ `gp -k`) | `examples/sinc.csv` | `basic_kernels` / `models_basic` |
 | [Coregionalization toy](./coregionalization_toy.md) | `demo_coregionalization_toy` | synthesised in-process | `coregionalization_toy` |
 | [IVM unit square](./ivm_unitsquare.md) | `ivm` | `examples/unitsquaregp.svml` | Sparse classification (active set) |
+| [Support vector machine](./svm.md) | `gpc.SVM` (C++: `CSvm`) | synthesised in Python | none; baseline for IVM and GP classifiers ([CIP-0071](../../cip/cip0071.md)) |
 | [CGp EP / Laplace classification](./cgp_ep_classification.md) | `testEp` | fixtures in `cip/cip0033/` | Dense EP or Laplace on `CGp` FTC (CIP-0033) |
 | [Likelihood zoo](./likelihood_zoo.md) | `testLikelihoodZoo` | SciPy / GH fixtures | Student-t / Poisson / skew… ([CIP-003A](../../cip/cip003A.md)) |
 | [IVM ARD clusters](./ivm_ard_clusters.md) | `ivm` | `examples/ard_gaussian_clusters.svml` | ARD / input selection |

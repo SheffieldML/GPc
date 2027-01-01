@@ -56,6 +56,8 @@ set(GPC_LIBGP_CXX_SOURCES
   ${GPC_ROOT}/CInterchange.cpp
   # CIP-005E: IVM active-set GP classifier (needed by python gpc.models.IVM).
   ${GPC_ROOT}/CIvm.cpp
+  # CIP-0071: support vector machine (needed by gpc.models.SVM).
+  ${GPC_ROOT}/CSvm.cpp
   # CIP-005C Wave 2 / CIP-0030 Phase 4b: SVI Bayesian GPLVM Python façade.
   ${GPC_ROOT}/CSviBayesGplvm.cpp
 )

@@ -169,6 +169,14 @@ def ivm():
     m.optimize(kern_iters=2, noise_iters=2)
 
 
+def svm():
+    X, Y = _labels()
+    m = models.SVM(X, Y)
+    m.fit()
+    m.predict(X)
+    _round_trip(m, models.SVM)
+
+
 def transcription():
     t = np.linspace(0, 2, 11)  # every second grid node
     Y = 0.4 + 0.2 * np.stack([np.sin(3 * t), np.cos(3 * t)], axis=1)
@@ -193,6 +201,7 @@ CASES = {
     "DeepGP": deep_gp,
     "StateSpace": state_space,
     "IVM": ivm,
+    "SVM": svm,
     "TranscriptionRegulation": transcription,
 }
 

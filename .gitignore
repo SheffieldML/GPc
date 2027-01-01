@@ -169,6 +169,8 @@ testCholAdjoint
 testDeepGp
 testEpBlock
 testEss
+testKernRow
+testSvm
 testInterchange
 testKern
 testMatrix

@@ -111,6 +111,7 @@ Code Improvement Proposals (CIPs) document design decisions, track implementatio
 - [CIP-0068](./cip0068.md): Mixed precision — choose double or single by stage, to prepare for GPU targets and for any CPU gain, with speed and accuracy jobs first; allows FP32 solves in minibatch SVGP only (**In Progress**, Accepted 2026-12-29). Extends [REQ-0007](../requirements/req0007_competitive-default-build.md); informs [REQ-0016](../requirements/req0016_gpu-training-decision.md). Defaults stay FP64. Prototype: [`cip0068/prototype/`](./cip0068/prototype/).
 - [CIP-0069](./cip0069.md): Expose objective gradients in the Python façade for dense, sparse and SVGP regression, by name in natural units (consistent with GPy 1.20) and as an optimiser vector, with a finite-difference check that runs on wheels (**Accepted** 2026-12-29). Implements [REQ-002A](../requirements/req002A_python-objective-gradients.md).
 - [CIP-0070](./cip0070.md): Match GPy's conventions for `RatQuad`, `MLP` and `Poly`, with saved models unchanged (**Closed** 2026-12-30). Implements [REQ-0008](../requirements/req0008_gpy-like-parameter-access.md).
+- [CIP-0071](./cip0071.md): Support vector machine on GPc kernels, using LIBSVM's solver, as a baseline for the IVM and GP classifiers (**Proposed**). Implements [REQ-002B](../requirements/req002B_svm-baseline.md).
 
 ## Creating a Good CIP
 

@@ -207,6 +207,7 @@ class CIvm : public CMapModel, public CProbabilisticOptimisable, public CStreamI
   CMatrix g;
   
   CMatrix Kstore;
+  CMatrix sqNorms; // squared norms of the rows of X, for CKern::computeRow
 
   
   // these are IVM associated.

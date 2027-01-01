@@ -135,6 +135,7 @@ ALL_BINARIES = benchGPc \
   testNoiseInLikelihood \
   testCip0027Perf \
   testIvmSoftener \
+  testIvmSelection \
   testEp \
   testTransform \
   diagLqVsStable
@@ -271,7 +272,7 @@ libgp$(LIBDEXT): $(LIBGP_OBJS)
 # Full historical suite still needs the MATLAB interface (_NDLMATLAB) for object I/O
 # (kernels/noise/models as structs). Numeric fixtures can use libmatio instead:
 #   make USE_MATIO=1 matio-tests
-tests: testDist testGp testIvm testKern testMatrix testMltools testNdlutil testNoise testNoiseBatched testNoiseInLikelihood testNoiseBlock testRobustMax testSoftmax testSkewNoise testLikelihoodZoo testLaplaceGrad testInlaHyperparameters testCip0027Perf testIvmSoftener testEp testEpBlock testTransform testOptimisable testParamPaths testCGp testCoregionalize testSimKern testLfmKern testGpyPhase1Kern testGpyPhase2Kern testGpyPhase3Kern testGpyPhase4Kern testGpyPhase5Kern testGpyPhase6Kern testSdeKern testStateSpace testSdePhase3 testPsi testWnHankel testBayesGplvm testMrd testDeepGplvm testCholAdjoint testLQAdjoint testClctrl testPpa testSparsePpa testSvgp testSvgpStart testSvgpBlock testSviBayesGplvm testDeepGp testDiagGradParams testInducingGradZ testRelu testConvKern testInducingPatches testConvWeightSpace testConvLocation testInducingHermite testNoisePrior testMean testMeanEp testSvgpMean testHmc testEss testKernRow testSvm testControlVar testOdeLik testWhitenedJoint testVariationalHmc testInterchange
+tests: testDist testGp testIvm testKern testMatrix testMltools testNdlutil testNoise testNoiseBatched testNoiseInLikelihood testNoiseBlock testRobustMax testSoftmax testSkewNoise testLikelihoodZoo testLaplaceGrad testInlaHyperparameters testCip0027Perf testIvmSoftener testIvmSelection testEp testEpBlock testTransform testOptimisable testParamPaths testCGp testCoregionalize testSimKern testLfmKern testGpyPhase1Kern testGpyPhase2Kern testGpyPhase3Kern testGpyPhase4Kern testGpyPhase5Kern testGpyPhase6Kern testSdeKern testStateSpace testSdePhase3 testPsi testWnHankel testBayesGplvm testMrd testDeepGplvm testCholAdjoint testLQAdjoint testClctrl testPpa testSparsePpa testSvgp testSvgpStart testSvgpBlock testSviBayesGplvm testDeepGp testDiagGradParams testInducingGradZ testRelu testConvKern testInducingPatches testConvWeightSpace testConvLocation testInducingHermite testNoisePrior testMean testMeanEp testSvgpMean testHmc testEss testKernRow testSvm testControlVar testOdeLik testWhitenedJoint testVariationalHmc testInterchange
 
 # Reference tests runnable without MATLAB (CIP-0001 / REQ-0002): numeric .mat via matio.
 # testOptimisable needs no .mat fixtures but is part of the hard gate (CIP-0010).
@@ -288,7 +289,7 @@ tests: testDist testGp testIvm testKern testMatrix testMltools testNdlutil testN
 # CIP-0054: fold CIP-0039 / hub drivers into the shared matio gate (Coverage + Reference).
 # testSparsePpa (CIP-0026), testSvgp (CIP-002A), testPpa (CIP-0023), testSvgpBlock,
 # testSviBayesGplvm (CIP-0030), testDeepGp (CIP-0035).
-matio-tests: testDist testKern testMatrix testMltools testIvm testNdlutil testNoise testNoiseBatched testNoiseInLikelihood testNoiseBlock testRobustMax testSoftmax testSkewNoise testLikelihoodZoo testLaplaceGrad testInlaHyperparameters testCip0027Perf testIvmSoftener testEp testEpBlock testTransform testGp testOptimisable testParamPaths testCGp testCholAdjoint testLQAdjoint testCoregionalize testSimKern testLfmKern testGpyPhase1Kern testGpyPhase2Kern testGpyPhase3Kern testGpyPhase4Kern testGpyPhase5Kern testGpyPhase6Kern testSdeKern testStateSpace testSdePhase3 testPsi testWnHankel testBayesGplvm testMrd testDeepGplvm testClctrl testDiagGradParams testInducingGradZ testRelu testConvKern testInducingPatches testConvWeightSpace testConvLocation testInducingHermite testNoisePrior testMean testMeanEp testSvgpMean testHmc testEss testKernRow testSvm testControlVar testOdeLik testWhitenedJoint testVariationalHmc testInterchange testSparsePpa testSvgp testSvgpStart testPpa testSvgpBlock testSviBayesGplvm testDeepGp
+matio-tests: testDist testKern testMatrix testMltools testIvm testNdlutil testNoise testNoiseBatched testNoiseInLikelihood testNoiseBlock testRobustMax testSoftmax testSkewNoise testLikelihoodZoo testLaplaceGrad testInlaHyperparameters testCip0027Perf testIvmSoftener testIvmSelection testEp testEpBlock testTransform testGp testOptimisable testParamPaths testCGp testCholAdjoint testLQAdjoint testCoregionalize testSimKern testLfmKern testGpyPhase1Kern testGpyPhase2Kern testGpyPhase3Kern testGpyPhase4Kern testGpyPhase5Kern testGpyPhase6Kern testSdeKern testStateSpace testSdePhase3 testPsi testWnHankel testBayesGplvm testMrd testDeepGplvm testClctrl testDiagGradParams testInducingGradZ testRelu testConvKern testInducingPatches testConvWeightSpace testConvLocation testInducingHermite testNoisePrior testMean testMeanEp testSvgpMean testHmc testEss testKernRow testSvm testControlVar testOdeLik testWhitenedJoint testVariationalHmc testInterchange testSparsePpa testSvgp testSvgpStart testPpa testSvgpBlock testSviBayesGplvm testDeepGp
 
 # Run matio reference binaries (CIP-0004 coverage workflow uses this after a COVERAGE=1 build).
 run-matio-tests: matio-tests
@@ -307,6 +308,7 @@ run-matio-tests: matio-tests
 	./testInlaHyperparameters
 	./testCip0027Perf
 	./testIvmSoftener
+	./testIvmSelection
 	./testEp
 	./testEpBlock
 	./testKern
@@ -752,6 +754,9 @@ testCip0027Perf: testCip0027Perf.o CGp.o CIvm.o CInducing.o CCholAdjoint.o CLQAd
 
 # CIP-0027: deeper IVM White softener gates (long budget, getWhite, stream).
 testIvmSoftener: testIvmSoftener.o CIvm.o CMatrix.o ndlfortran.o CNoise.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
+	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
+
+testIvmSelection: testIvmSelection.o CIvm.o CMatrix.o ndlfortran.o CNoise.o ndlutil.o ndlstrutil.o CTransform.o COptimisable.o $(KERN_OBJS) CDist.o CClctrl.o CMltools.o ndlassert.o
 	$(LD) ${XLINKERFLAGS} -o $@ $^ $(LDFLAGS)
 
 

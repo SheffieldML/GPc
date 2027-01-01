@@ -398,6 +398,7 @@ unsigned int CIvm::selectPointAdd()
     index = randomPointAdd();
     break;
   case ENTROPY:
+  case EXPECTED:
     index = entropyPointAdd();
     break;
   case RENTROPY:
@@ -417,11 +418,13 @@ unsigned int CIvm::entropyPointAdd()
   vector<double> delta;
   delta.reserve(inactiveSet.size());
   for(unsigned int i=0; i<inactiveSet.size(); i++)
-    delta.push_back(entropyChangeAdd(inactiveSet[i]));
+    delta.push_back(selectionCriterion==EXPECTED ? expectedEntropyChangeAdd(inactiveSet[i])
+		    : entropyChangeAdd(inactiveSet[i]));
   vector<double>::iterator maxVal = 
   max_element(delta.begin(), delta.end());
-  changeEntropy(*maxVal);  // store global entropy change.
-  return inactiveSet[maxVal - delta.begin()];
+  const unsigned int index = inactiveSet[maxVal - delta.begin()];
+  changeEntropy(entropyChangeAdd(index));  // store global entropy change.
+  return index;
 }
 
 unsigned int CIvm::randomPointAdd() 
@@ -454,6 +457,16 @@ double CIvm::entropyChangeAdd(unsigned int index) const
   }
   return entChange;
 }
+double CIvm::expectedEntropyChangeAdd(unsigned int index) const
+{
+  SANITYCHECK(find(inactiveSet.begin(), inactiveSet.end(), index)!=inactiveSet.end());
+  if(isSpherical())
+    return pnoise->expectedEntropyReduction(pnoise->getMu(index, 0), pnoise->getVarSigma(index, 0), 0)*getOutputDim();
+  double entChange = 0.0;
+  for(unsigned int j=0; j<getOutputDim(); j++)
+    entChange += pnoise->expectedEntropyReduction(pnoise->getMu(index, j), pnoise->getVarSigma(index, j), j);
+  return entChange;
+}
 unsigned int CIvm::selectPointRemove()
 {
   // returns data index of point to remove.
@@ -465,6 +478,7 @@ unsigned int CIvm::selectPointRemove()
     break;
   case ENTROPY:
   case RENTROPY:
+  case EXPECTED: // the labels of active points have been used, so nothing is left to average.
     index = entropyPointRemove();
     break;
   default:

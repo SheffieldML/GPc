@@ -855,6 +855,12 @@ double CNoise::logZElement(double /*y*/, double /*mu*/, double /*var*/,
     "logZElement not implemented for noise type " + getType());
 }
 
+double CNoise::expectedEntropyReduction(double /*mu*/, double /*var*/, unsigned int /*j*/) const
+{
+  throw ndlexceptions::NotImplementedError(
+    "expectedEntropyReduction not implemented for noise type " + getType());
+}
+
 double CNoise::logZBlock(const double* y, const double* mu, const double* var,
                          unsigned int j0) const
 {
@@ -1517,6 +1523,12 @@ void CGaussianNoise::cavityMomentsElement(double y, double mu, double var,
   gmu += y-mu;
   gmu *= gvs;
   gvs = 0.5*(gmu*gmu - gvs);
+}
+
+double CGaussianNoise::expectedEntropyReduction(double /*mu*/, double var, unsigned int /*j*/) const
+{
+  // the reduction does not depend on the target, so there is nothing to average.
+  return 0.5*log1p(var/sigma2);
 }
 
 void CGaussianNoise::getGradInputs(double& gmu, double& gvs, unsigned int i, unsigned int j) const
@@ -4989,6 +5001,20 @@ double CProbitNoise::logZElement(double y, double mu, double var, unsigned int j
   const double ys = y > 0.0 ? 1.0 : -1.0;  // see cavityMomentsElement
   const double arg = (mu + bias.getVal(j)) * ys;
   return ndlutil::lnCumGaussian(arg / sqrt(var + sigma2));
+}
+
+double CProbitNoise::expectedEntropyReduction(double mu, double var, unsigned int j) const
+{
+  double total = 0.0;
+  for(int k = 0; k < 2; k++)
+  {
+    const double y = k==0 ? -1.0 : 1.0;
+    double gmu, gvs;
+    cavityMomentsElement(y, mu, var, j, gmu, gvs);
+    const double left = max(1.0 - var*(gmu*gmu - 2.0*gvs), 0.0); // share of var that remains
+    total -= 0.5*exp(logZElement(y, mu, var, j))*log(left + 1e-300);
+  }
+  return total;
 }
 
 double CNcnmNoise::logZElement(double y, double mu, double var, unsigned int j) const

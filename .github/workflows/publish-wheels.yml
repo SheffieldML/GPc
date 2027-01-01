@@ -60,16 +60,27 @@ jobs:
         if: runner.os == 'Windows'
         run: choco install ninja -y
 
+      # vcpkg hashes the runner's tools into each package's ABI, so a new runner
+      # image can invalidate every cached package. Actions caches are immutable:
+      # with a fixed key the stale cache keeps "hitting" and is never replaced.
+      # ImageVersion is a runner variable, so it is not in the env context.
+      - name: Compute vcpkg cache key (Windows)
+        if: runner.os == 'Windows'
+        id: vcpkg-key
+        shell: pwsh
+        run: |
+          if (-not $env:ImageVersion) { throw "ImageVersion is not set on this runner" }
+          "key=vcpkg-bin-win-x64-${{ env.GPC_VCPKG_COMMIT }}-openblas-lapack-pybind11-ifx2025-$env:ImageVersion" >> $env:GITHUB_OUTPUT
+
       - name: Restore vcpkg binary cache (Windows)
         if: runner.os == 'Windows'
         id: vcpkg-cache
         uses: actions/cache/restore@v5
         with:
           path: ${{ env.GPC_VCPKG_BINARY_CACHE }}
-          key: vcpkg-bin-win-x64-${{ env.GPC_VCPKG_COMMIT }}-openblas-lapack-pybind11-ifx2025
+          key: ${{ steps.vcpkg-key.outputs.key }}
           restore-keys: |
-            vcpkg-bin-win-x64-${{ env.GPC_VCPKG_COMMIT }}-
-            vcpkg-bin-win-x64-
+            vcpkg-bin-win-x64-${{ env.GPC_VCPKG_COMMIT }}-openblas-lapack-pybind11-ifx2025-
 
       - name: Bootstrap vcpkg OpenBLAS + LAPACK + pybind11 (Windows)
         if: runner.os == 'Windows'
@@ -105,7 +116,7 @@ jobs:
         uses: actions/cache/save@v5
         with:
           path: ${{ env.GPC_VCPKG_BINARY_CACHE }}
-          key: vcpkg-bin-win-x64-${{ env.GPC_VCPKG_COMMIT }}-openblas-lapack-pybind11-ifx2025
+          key: ${{ steps.vcpkg-key.outputs.key }}
 
       - name: Install macOS OpenBLAS + gfortran; align deployment target
         if: runner.os == 'macOS'

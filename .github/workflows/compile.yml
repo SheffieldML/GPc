@@ -114,6 +114,17 @@ jobs:
       - name: Install Ninja
         run: choco install ninja -y
 
+      # vcpkg hashes the runner's tools into each package's ABI, so a new runner
+      # image can invalidate every cached package. Actions caches are immutable:
+      # with a fixed key the stale cache keeps "hitting" and is never replaced.
+      # ImageVersion is a runner variable, so it is not in the env context.
+      - name: Compute vcpkg cache key
+        id: vcpkg-key
+        shell: pwsh
+        run: |
+          if (-not $env:ImageVersion) { throw "ImageVersion is not set on this runner" }
+          "key=vcpkg-bin-win-x64-${{ env.GPC_VCPKG_COMMIT }}-openblas-lapack-ref-ifx2025-$env:ImageVersion" >> $env:GITHUB_OUTPUT
+
       # Split restore/save: actions/cache's implicit post-save only runs when
       # the whole job succeeds, so any Build failure threw away the ~8-12 min
       # OpenBLAS/LAPACK build and every run started cold.
@@ -122,10 +133,9 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ${{ env.GPC_VCPKG_BINARY_CACHE }}
-          key: vcpkg-bin-win-x64-${{ env.GPC_VCPKG_COMMIT }}-openblas-lapack-ref-ifx2025
+          key: ${{ steps.vcpkg-key.outputs.key }}
           restore-keys: |
-            vcpkg-bin-win-x64-${{ env.GPC_VCPKG_COMMIT }}-
-            vcpkg-bin-win-x64-
+            vcpkg-bin-win-x64-${{ env.GPC_VCPKG_COMMIT }}-openblas-lapack-ref-ifx2025-
 
       - name: Bootstrap vcpkg
         shell: cmd
@@ -151,7 +161,7 @@ jobs:
         uses: actions/cache/save@v5
         with:
           path: ${{ env.GPC_VCPKG_BINARY_CACHE }}
-          key: vcpkg-bin-win-x64-${{ env.GPC_VCPKG_COMMIT }}-openblas-lapack-ref-ifx2025
+          key: ${{ steps.vcpkg-key.outputs.key }}
 
       - name: Configure CMake (MSVC cl + ifx + OpenBLAS)
         run: |

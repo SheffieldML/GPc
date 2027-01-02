@@ -1,0 +1,24 @@
+python compare_svc.py ivm 2 5000
+
+N=5000 q=2, 0% of training labels flipped, 5 training sets
+  gpc.SVM, C from 3 values  fit  0.045 s  predict 0.004 s  error 0.004 (0.002 to 0.007)
+  gpc.IVM entropy, M=50     fit  0.015 s  predict 0.004 s  error 0.019 (0.005 to 0.036)
+  gpc.IVM entropy, M=200    fit  0.081 s  predict 0.021 s  error 0.005 (0.003 to 0.006)
+  gpc.IVM entropy, M=500    fit  0.276 s  predict 0.086 s  error 0.003 (0.002 to 0.005)
+  gpc.IVM expected, M=50    fit  0.028 s  predict 0.004 s  error 0.029 (0.019 to 0.036)
+  gpc.IVM expected, M=200   fit  0.136 s  predict 0.021 s  error 0.010 (0.009 to 0.012)
+  gpc.IVM expected, M=500   fit  0.415 s  predict 0.087 s  error 0.004 (0.002 to 0.006)
+  gpc.IVM random, M=50      fit  0.015 s  predict 0.004 s  error 0.033 (0.022 to 0.048)
+  gpc.IVM random, M=200     fit  0.077 s  predict 0.021 s  error 0.018 (0.013 to 0.023)
+  gpc.IVM random, M=500     fit  0.265 s  predict 0.087 s  error 0.013 (0.007 to 0.016)
+N=5000 q=2, 10% of training labels flipped, 5 training sets
+  gpc.SVM, C from 3 values  fit  0.207 s  predict 0.031 s  error 0.008 (0.006 to 0.011)
+  gpc.IVM entropy, M=50     fit  0.015 s  predict 0.004 s  error 0.595 (0.513 to 0.749)
+  gpc.IVM entropy, M=200    fit  0.075 s  predict 0.021 s  error 0.500 (0.210 to 0.640)
+  gpc.IVM entropy, M=500    fit  0.260 s  predict 0.087 s  error 0.388 (0.297 to 0.507)
+  gpc.IVM expected, M=50    fit  0.027 s  predict 0.004 s  error 0.104 (0.048 to 0.175)
+  gpc.IVM expected, M=200   fit  0.131 s  predict 0.021 s  error 0.014 (0.010 to 0.021)
+  gpc.IVM expected, M=500   fit  0.398 s  predict 0.087 s  error 0.005 (0.004 to 0.006)
+  gpc.IVM random, M=50      fit  0.015 s  predict 0.004 s  error 0.058 (0.027 to 0.085)
+  gpc.IVM random, M=200     fit  0.076 s  predict 0.021 s  error 0.026 (0.010 to 0.042)
+  gpc.IVM random, M=500     fit  0.266 s  predict 0.087 s  error 0.024 (0.020 to 0.027)

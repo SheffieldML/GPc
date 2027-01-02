@@ -24,23 +24,27 @@ Training time as a fraction of `SVC`'s (below 1 is faster). Each range covers th
 
 ## Against `gpc.IVM`
 
-Same RBF kernel, parameters not learnt, N=5,000, q=2. The error is against the true boundary.
+Same RBF kernel, parameters not learnt, N=5,000, q=2. The error is against the true boundary, as the mean over five training sets. Full output: [`ivm_2027-01-02_m2.txt`](./ivm_2027-01-02_m2.txt).
 
 | Model | Fit (s) | Predict 5,000 (s) | Error, clean labels | Error, 10% flipped |
 |---|---|---|---|---|
-| `gpc.SVM`, `C` from 3 values | 0.09 / 0.39 | 0.02 / 0.06 | 0.005 | 0.010 |
-| `gpc.IVM` entropy, M=50 | 0.08 | 0.007 | 0.024 | 0.512 |
-| `gpc.IVM` entropy, M=200 | 0.34 | 0.04 | 0.005 | 0.471 |
-| `gpc.IVM` entropy, M=500 | 1.07 | 0.15 | 0.005 | 0.281 |
-| `gpc.IVM` random, M=50 | 0.08 | 0.007 | 0.036 | 0.111 |
-| `gpc.IVM` random, M=200 | 0.34 | 0.04 | 0.007 | 0.028 |
-| `gpc.IVM` random, M=500 | 1.07 | 0.15 | 0.015 | 0.017 |
+| `gpc.SVM`, `C` from 3 values | 0.05 / 0.21 | 0.004 / 0.03 | 0.004 | 0.008 |
+| `gpc.IVM` entropy, M=50 | 0.02 | 0.004 | 0.019 | 0.595 |
+| `gpc.IVM` entropy, M=200 | 0.08 | 0.02 | 0.005 | 0.500 |
+| `gpc.IVM` entropy, M=500 | 0.26 | 0.09 | 0.003 | 0.388 |
+| `gpc.IVM` expected, M=50 | 0.03 | 0.004 | 0.029 | 0.104 |
+| `gpc.IVM` expected, M=200 | 0.13 | 0.02 | 0.010 | 0.014 |
+| `gpc.IVM` expected, M=500 | 0.40 | 0.09 | 0.004 | 0.005 |
+| `gpc.IVM` random, M=50 | 0.02 | 0.004 | 0.033 | 0.058 |
+| `gpc.IVM` random, M=200 | 0.08 | 0.02 | 0.018 | 0.026 |
+| `gpc.IVM` random, M=500 | 0.27 | 0.09 | 0.013 | 0.024 |
 
-The SVM's two times are for clean and flipped labels. Its fit time covers all three values of `C`.
+The SVM's two times are for clean and flipped labels. Its fit time covers all three values of `C`. Times are the best of the five training sets.
 
-- On clean labels the two agree. The IVM needs fewer points for prediction, and gives probabilities
-- With flipped labels, the default entropy criterion does badly here: mislabelled points look the most informative, so it selects them. In a separate check at N=1,000, they were 18 of 50 active points, against 10% of the data. Random selection does not have this problem
+- **With enough points, the IVM matches the SVM.** At M=500, `expected` has an error of 0.004 on clean labels and 0.005 with flips, against 0.004 and 0.008. It also gives probabilities, but takes about twice as long to fit with flipped labels
+- **The default `entropy` criterion fails with flipped labels,** because mislabelled points look the most informative. `expected` ([CIP-0072](../../cip/cip0072.md)) and `random` do not seek them out
+- The kernel parameters suit this problem. When they have to be learnt, more points are needed: see [Choosing how the IVM selects its points](../../docs/tutorials/ivm_selection.md)
 
 ## Conditions and limits
 
-Apple M2, one thread, 200 MB cache, tolerance 1e-3; scikit-learn 1.10.0; GCC 16 `-O3`, Homebrew OpenBLAS. Times are CPU seconds, best of at least two interleaved repeats (the IVM rows are single runs), because other jobs were running on the machine. Synthetic data only, and not yet repeated on Linux.
+Apple M2, one thread, 200 MB cache, tolerance 1e-3; scikit-learn 1.10.0; GCC 16 `-O3`, Homebrew OpenBLAS. Times are CPU seconds, best of at least two interleaved repeats (the best of five training sets for the comparison with the IVM), because other jobs were running on the machine. Synthetic data only, and not yet repeated on Linux.

@@ -42,7 +42,7 @@ C, ell = min(errors, key=errors.get)
 
 ## Speed
 
-`fit(tol=1e-3, cache_mb=200, shrinking=True)` uses the algorithm of LIBSVM, as scikit-learn's `SVC` does. `cache_mb` and `shrinking` change the time taken, not the solution. [`bench/cip0071_svm`](../../bench/cip0071_svm/README.md) has the comparison with `SVC` and `gpc.IVM`.
+`fit(tol=1e-3, cache_mb=200, shrinking=True)` uses the algorithm of LIBSVM, as scikit-learn's `SVC` does. `cache_mb` and `shrinking` change the time taken, not the solution. [`bench/cip0071_svm`](../../bench/cip0071_svm/README.md) has the comparison with `SVC` and `gpc.IVM`. For the IVM, [the choice of `select_crit`](./ivm_selection.md) matters a great deal.
 
 Radial, linear, polynomial and MLP kernels, and their sums, have a fast path. Products, ARD kernels and kernels with active dimensions work, but are slower per kernel row.
 

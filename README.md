@@ -289,7 +289,7 @@ Help for each command, for example:
 $ ./ivm learn -h
 ```
 
-Maintained IVM tutorials: [`docs/tutorials/ivm_unitsquare.md`](docs/tutorials/ivm_unitsquare.md), [`ivm_ard_clusters`](docs/tutorials/ivm_ard_clusters.md), [`ivm_semisupervised`](docs/tutorials/ivm_semisupervised.md).
+Maintained IVM tutorials: [`docs/tutorials/ivm_unitsquare.md`](docs/tutorials/ivm_unitsquare.md), [`ivm_ard_clusters`](docs/tutorials/ivm_ard_clusters.md), [`ivm_semisupervised`](docs/tutorials/ivm_semisupervised.md). If labels may be wrong, read [`ivm_selection`](docs/tutorials/ivm_selection.md) first.
 
 All the tutorial optimisations are suggested take less than 1/2 hour to run on my less than 2GHz Pentium IV machine. The first oil example runs in a couple of minutes. Below I suggest using the highest verbosity options `-v 3` in each of the examples so that you can track the iterations.
 

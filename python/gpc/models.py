@@ -2058,9 +2058,11 @@ class IVM:
     select_crit : str, default 'entropy'
         Selection criterion: 'entropy', 'random' or 'expected'. 'entropy'
         prefers points the model gets badly wrong, so a few wrong labels can
-        ruin the fit. 'expected' averages over the label the model predicts,
-        which avoids this (CIP-0072). 'random' is also robust, and can be the
-        better choice for small active sets.
+        ruin the fit. It also often fails when ``optimize`` learns the kernel
+        parameters, even with clean labels. 'expected' averages over the label
+        the model predicts, and is the most accurate given enough points.
+        'random' is more reliable with few. See
+        docs/tutorials/ivm_selection.md (CIP-0072).
     verbosity : int, default 0
         Verbosity level passed to CIvm (0 = silent).
     """

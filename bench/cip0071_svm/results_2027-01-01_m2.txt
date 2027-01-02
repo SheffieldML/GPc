@@ -32,19 +32,4 @@
 compound N=2000 q=2: gpc 0.061 s, SVC with precomputed K 0.162 s (ratio 0.38), d_obj 6e-09
 compound N=2000 q=20: gpc 0.122 s, SVC with precomputed K 0.181 s (ratio 0.67), d_obj 4e-09
 
-N=5000 q=2, 0% of training labels flipped
-  gpc.SVM C=1              fit  0.022 s (all three C: 0.087 s)  predict 0.015 s  error 0.005  415 support vectors
-  gpc.IVM entropy M=50    fit  0.075 s  predict 0.007 s  error 0.024
-  gpc.IVM entropy M=200   fit  0.348 s  predict 0.042 s  error 0.005
-  gpc.IVM entropy M=500   fit  1.089 s  predict 0.153 s  error 0.005
-  gpc.IVM random  M=50    fit  0.075 s  predict 0.007 s  error 0.036
-  gpc.IVM random  M=200   fit  0.339 s  predict 0.037 s  error 0.007
-  gpc.IVM random  M=500   fit  1.070 s  predict 0.146 s  error 0.015
-N=5000 q=2, 10% of training labels flipped
-  gpc.SVM C=10             fit  0.162 s (all three C: 0.390 s)  predict 0.057 s  error 0.010  1618 support vectors
-  gpc.IVM entropy M=50    fit  0.076 s  predict 0.006 s  error 0.512
-  gpc.IVM entropy M=200   fit  0.341 s  predict 0.037 s  error 0.471
-  gpc.IVM entropy M=500   fit  1.066 s  predict 0.144 s  error 0.281
-  gpc.IVM random  M=50    fit  0.077 s  predict 0.007 s  error 0.111
-  gpc.IVM random  M=200   fit  0.345 s  predict 0.037 s  error 0.028
-  gpc.IVM random  M=500   fit  1.064 s  predict 0.147 s  error 0.017
+The IVM comparison was rerun on 2027-01-02: see ivm_2027-01-02_m2.txt

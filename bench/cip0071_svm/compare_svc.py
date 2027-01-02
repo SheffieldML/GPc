@@ -100,36 +100,41 @@ def run_compound(q, n):
           f"(ratio {tg/ts:.2f}), d_obj {rel:.0e}")
 
 
-def run_ivm(q, n):
+def run_ivm(q, n, sets=5):
     """Kernel parameters are not learnt: both use gpc.IVM's defaults, an RBF with unit
     variance and lengthscale (the IVM adds White). C is chosen on held-out data, as a user
-    would have to. Test labels are clean, so the error is against the true boundary."""
-    Xv, _ = data(2000, q, 0.0, seed=2)
+    would have to. Test labels are clean, so the error is against the true boundary.
+    Errors are means over `sets` training sets, with the range; times are the best."""
     Xt, yt = data(5000, q, 0.0, seed=3)
+    k = gpc.kern.RBF(q, variance=1.0, lengthscale=1.0)
     for noise in (0.0, 0.1):
-        X, y = data(n, q, noise)
-        yv = data(2000, q, noise, seed=2)[1]
-        k = gpc.kern.RBF(q, variance=1.0, lengthscale=1.0)
-        grid = []
-        for C in (0.1, 1.0, 10.0):
-            m, t = cpu(lambda: gpc.SVM(X, y, kernel=k, C=C).fit())
-            grid.append((np.mean(m.predict(Xv) != yv), C, m, t))
-        _, C, m, t = min(grid, key=lambda g: g[:2])
-        e, tp = cpu(lambda: np.mean(m.predict(Xt) != yt))
-        print(f"N={n} q={q}, {noise:.0%} of training labels flipped")
-        print(f"  gpc.SVM C={C:<4g}           fit {t:6.3f} s (all three C: {sum(g[3] for g in grid):.3f} s)  "
-              f"predict {tp:.3f} s  error {e:.3f}  {len(m.support_)} support vectors")
-        for crit in ("entropy", "random"):
-            for M in (50, 200, 500):
-                def fit():
-                    v = gpc.IVM(X, y, num_active=M, select_crit=crit)
-                    v.select_points()
-                    return v
+        rows = {}
+        for s in range(sets):
+            X, y = data(n, q, noise, seed=100 + s)
+            Xv, yv = data(2000, q, noise, seed=200 + s)
+            grid = []
+            for C in (0.1, 1.0, 10.0):
+                m, t = cpu(lambda: gpc.SVM(X, y, kernel=k, C=C).fit())
+                grid.append((np.mean(m.predict(Xv) != yv), C, m, t))
+            m = min(grid, key=lambda g: g[:2])[2]
+            e, tp = cpu(lambda: np.mean(m.predict(Xt) != yt))
+            rows.setdefault("gpc.SVM, C from 3 values", []).append((sum(g[3] for g in grid), tp, e))
+            for crit in ("entropy", "expected", "random"):
+                for M in (50, 200, 500):
+                    def fit():
+                        v = gpc.IVM(X, y, num_active=M, select_crit=crit)
+                        v.select_points()
+                        return v
 
-                v, t = cpu(fit)
-                p, tp = cpu(lambda: v.predict_proba(Xt)[:, 0])
-                print(f"  gpc.IVM {crit:7s} M={M:<4d}  fit {t:6.3f} s  predict {tp:.3f} s  "
-                      f"error {np.mean(np.where(p > 0.5, 1, -1) != yt):.3f}", flush=True)
+                    v, t = cpu(fit)
+                    p, tp = cpu(lambda: v.predict_proba(Xt)[:, 0])
+                    rows.setdefault(f"gpc.IVM {crit}, M={M}", []).append(
+                        (t, tp, np.mean(np.where(p > 0.5, 1, -1) != yt)))
+        print(f"N={n} q={q}, {noise:.0%} of training labels flipped, {sets} training sets")
+        for name, r in rows.items():
+            t, tp, e = np.array(r).T
+            print(f"  {name:25s} fit {t.min():6.3f} s  predict {tp.min():.3f} s  "
+                  f"error {e.mean():.3f} ({e.min():.3f} to {e.max():.3f})", flush=True)
 
 
 if __name__ == "__main__":

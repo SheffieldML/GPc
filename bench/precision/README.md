@@ -1,6 +1,6 @@
 # CIP-0068 Phase 0: single precision by stage
 
-Evidence for [CIP-0068](../../cip/cip0068.md): what single precision (FP32) would gain in speed and cost in accuracy, for each stage of a sparse GP. The library is not changed. Results for the M2 are in [`results/`](./results/README.md).
+Evidence for [CIP-0068](../../cip/cip0068.md): what single precision (FP32) would gain in speed and cost in accuracy, for each stage of a sparse GP. The library is not changed. Results are in [`results/`](./results/README.md) for the M2 and [`results/2027-01-01_ubuntu.md`](./results/2027-01-01_ubuntu.md) for Ubuntu.
 
 ## How it works
 

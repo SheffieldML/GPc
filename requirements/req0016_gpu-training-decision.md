@@ -4,7 +4,7 @@ title: "GPU training route is chosen against a concrete use case before a backen
 status: "Proposed"
 priority: "Low"
 created: "2026-11-19"
-last_updated: "2026-11-19"
+last_updated: "2027-01-01"
 related_tenets: ["flexibility-with-performance", "lapack-owns-linear-algebra", "assert-and-verify", "ecosystem-interoperability", "compose-through-interfaces"]
 stakeholders: ["maintainers", "modellers"]
 tags: ["gpu", "decision-record", "performance", "jax", "pytorch"]
@@ -44,3 +44,11 @@ HOW is deferred until Accept. Starting material: CIP-002D Part B options table a
 
 ### 2026-11-19
 Requirement drafted as Proposed from CIP-002D Phase 4 (QW8 / GPU decision record). No GPU implementation in scope.
+
+### 2027-01-01
+Precision evidence from [CIP-0068](../cip/cip0068.md), measured on CPUs only. It does not choose an option.
+
+- **Minibatch SVGP:** the solve, and solve and product, are safe in FP32 at noise sd of 0.1 or more (unit signal variance) and jitter of at least 1e-6. Rule 10 of [`docs/target-architecture.md`](../docs/target-architecture.md) now allows this, with limits.
+- **The kernel \(K_{uf}\) is not,** and \(K_{uu}\) and its factorisation stay in FP64. A device without FP64 would need those on the CPU, or new evidence.
+- **Collapsed bounds:** every stage stays FP64, because gradients missed the limit.
+- **Not covered:** timing on a GPU, \(M\) above 100 for SVGP accuracy, and kernels other than RBF in SVGP.

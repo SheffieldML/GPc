@@ -1,6 +1,6 @@
 # Results: Apple M2, macOS, 2026-12-29
 
-One thread, OpenBLAS 0.3.30, GCC 16.2, `RELEASE=1`. Method in [the README above](../README.md). x86 is not measured yet.
+One thread, OpenBLAS 0.3.30, GCC 16.2, `RELEASE=1`. Method in [the README above](../README.md). Ubuntu results are in [`2027-01-01_ubuntu.md`](./2027-01-01_ubuntu.md).
 
 **Load.** Other jobs shared the machine. Speeds are CPU time with the two precisions interleaved. Runs 4 to 6 (five passes) were taken as the one-minute load average fell to 24 to 30, and agree to about 1% in the N=10,000 rows; these are the main result. Runs 1 to 3 (six passes) had a load of 200 to 260 on 8 cores and took nearly three times longer in CPU time, and are kept as a cross-check. Accuracy does not depend on load.
 

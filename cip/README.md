@@ -113,6 +113,7 @@ Code Improvement Proposals (CIPs) document design decisions, track implementatio
 - [CIP-0070](./cip0070.md): Match GPy's conventions for `RatQuad`, `MLP` and `Poly`, with saved models unchanged (**Closed** 2026-12-30). Implements [REQ-0008](../requirements/req0008_gpy-like-parameter-access.md).
 - [CIP-0071](./cip0071.md): Support vector machine on GPc kernels, with our own SMO solver, as a baseline for the IVM and GP classifiers (**In Progress**, Accepted 2027-01-01; [prototype](./cip0071/prototype/)). Implements [REQ-002B](../requirements/req002B_svm-baseline.md).
 - [CIP-0072](./cip0072.md): Faster IVM selection (noise updates, kernel columns, matrix product), with an optional expected-entropy criterion that does not seek out mislabelled points (**Implemented** 2027-01-02; [experiments](./cip0072/experiments/)). Implements [REQ-002C](../requirements/req002C_ivm-selection.md).
+- [CIP-0073](./cip0073.md): Usable default settings for `gpc.IVM`: learn on random points, choose the final ones with `expected`, and use 100 points (**Proposed**; [experiments](./cip0073/experiments/)). Implements [REQ-002D](../requirements/req002D_ivm-usable-defaults.md).
 
 ## Creating a Good CIP
 

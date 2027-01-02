@@ -6,7 +6,7 @@ priority: "High"
 created: "2027-01-02"
 last_updated: "2027-01-02"
 category: "features"
-related_cips: ["0072"]
+related_cips: ["0072", "0073"]
 owner: "Neil Lawrence"
 dependencies: []
 tags:
@@ -32,4 +32,4 @@ CIP-0072 left the default alone, because changing it changes existing results.
 
 ## Related
 
-- CIP: 0072
+- CIP: 0072, 0073 (proposes the change)

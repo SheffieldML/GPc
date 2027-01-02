@@ -176,7 +176,7 @@ Compute \(K_{uB}\) per minibatch rather than \(K_{uf}\) for all \(N\); this is r
 
 **B4. Precision.**
 - FP64 throughout; consumer GPUs run FP64 at 1/32–1/64 of FP32 throughput.
-- A mixed-precision plan would keep the Cholesky, log-determinants and triangular solves in FP64 and run features and GEMMs in FP32. Whether that is safe depends on conditioning.
+- A mixed-precision plan would keep the Cholesky, log-determinants and triangular solves in FP64 and run features and GEMMs in FP32. Whether that is safe depends on conditioning. [CIP-0068](./cip0068.md) later allowed FP32 solves in minibatch SVGP, with limits.
 - Kernel-free, well-conditioned \(K_{uu}\) (white-noise inducing in [CIP-001C](./cip001C.md); directional VIKs in the [CIP-0028](./cip0028.md) update, \(\kappa(K_{uu})\le10^4\)) is the friendliest case.
 
 **B5. Granularity.** GP workloads at \(M\le1000\) are many small operations, so kernel-launch overhead matters. Throughput needs batching across output dimensions, Monte Carlo samples and deep-GP layers, plus fusion of feature maps with reductions. QW6's batched form is the starting point.

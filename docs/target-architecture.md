@@ -41,7 +41,12 @@ The parameters of every part form **one parameter tree** with constraint transfo
 7. **Canonical parameter tree, GPy1 names as aliases.** Paths are structural (e.g. `likelihood.variance`); GPy1 spellings (`Gaussian_noise.variance`) map onto them ([CIP-0014](../cip/cip0014.md)). Each quantity has one canonical parameterisation (Gaussian noise: variance), with derived forms (precision \(\beta\)) computed internally where the algebra wants them.
 8. **Gradients cross-check.** GPc's hand-derived adjoints and GPy2's autodiff test each other. Shared fixtures record values and gradients at fixed parameters, data and \(\boldsymbol\epsilon\).
 9. **Serialisation separates parameters from data.** Model files hold configuration plus the parameter tree; data is a separate, optional block. Readers keep accepting older formats.
-10. **Precision is explicit.** FP64 by default (GPy2 enables 64-bit floats). Any mixed-precision path keeps factorisations, log-determinants and triangular solves in FP64 ([CIP-002D](../cip/cip002D.md) B4).
+10. **Precision is explicit.** FP64 by default (GPy2 enables 64-bit floats). Any mixed-precision path keeps factorisations, log-determinants and triangular solves in FP64 ([CIP-002D](../cip/cip002D.md) B4). **One exception** ([CIP-0068](../cip/cip0068.md)): in minibatch SVGP the solve \(L^{-1}K_{uf}\) may run in FP32, alone or with the matrix products, when all of these hold:
+    - the noise variance is at least 0.01 times the signal variance (noise sd 0.1 at unit signal variance);
+    - \(K_{uu}\) carries jitter of at least 1e-6 times the signal variance, set explicitly, because `CSvgp` adds none unless a factorisation fails;
+    - \(K_{uf}\) is computed in FP64.
+
+    Otherwise the solve stays in FP64. The evidence is for RBF kernels, Gaussian noise and \(M\le100\); measure before relying on it elsewhere. Collapsed bounds have no exception.
 
 ## GPc today → change
 
